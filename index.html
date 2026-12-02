@@ -1902,6 +1902,8 @@ function start() {
     if (start) return `since ${dayTxt(start)}`;
     return c.dates || 'dates not listed';
   }
+  // hand-typed names sometimes carry a stray capital ("Yampa RIver"); fix those without touching acronyms such as SWA or ATVs
+  const fixCase = s => s.replace(/\b([A-Z])([A-Z])([a-z]{2,})\b/g, (m, a, b, c) => a + (b + c).toLowerCase());
   // a closure often appears twice, as a point and as the river stretch; count it once
   const closKey = c => `${c.c}|${c.water.toLowerCase()}|${c.loc.toLowerCase()}`;
   async function loadClosures() {
@@ -1918,7 +1920,7 @@ function start() {
       for (const f of r.value) {
         const p = f.properties || {}, water = cleanTxt(p.Water);
         if (!f.geometry || !water) continue;
-        const c = {c: kind || (/^m/i.test(cleanTxt(p.Type)) ? 'm' : 'v'), g: f.geometry.type === 'Point' ? 'p' : 'l', water: capsFix(water), loc: capsFix(cleanTxt(p.Location)),
+        const c = {c: kind || (/^m/i.test(cleanTxt(p.Type)) ? 'm' : 'v'), g: f.geometry.type === 'Point' ? 'p' : 'l', water: fixCase(capsFix(water)), loc: fixCase(capsFix(cleanTxt(p.Location))),
           dates: cleanTxt(p.Dates), d: closDates(p.Dates), reason: cleanTxt(p.Reason), url: safeUrl(cleanTxt(p.URL)), geom: f.geometry};
         // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
         if (yes(p.End_) || (c.d.end && ymdKey(c.d.end) < TODAY_KEY)) { ended.add(closKey(c)); continue; }
