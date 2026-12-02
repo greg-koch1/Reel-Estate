@@ -73,6 +73,7 @@ a{color:var(--water);font-weight:600}
 .ib svg{width:18px;height:18px}
 .lyinfo{display:grid;gap:6px;margin:2px 0 8px 27px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:12.5px;line-height:1.45}
 .lyinfo p{margin:0}
+.lyinfo .defs{display:grid;gap:4px;padding-left:9px;border-left:2px solid var(--line)}
 .lyinfo b{font-weight:700}
 .grp.off .it,.grp.off .key{opacity:.5}
 .mk{display:block;width:22px;height:14px;border-radius:3px;border:1px solid var(--line);background:var(--soft)}
@@ -99,6 +100,15 @@ a{color:var(--water);font-weight:600}
 .mk.spot{border:0;background:radial-gradient(circle,#fff 0 3px,#0b7a5a 3.5px 5.5px,transparent 6px)}
 .mk.satsnow{border:0;background:linear-gradient(90deg,#a5d8ff,#4dabf7,#1971c2)}
 .mk.cutt{border:0;background:linear-gradient(rgba(194,37,92,.5),rgba(194,37,92,.5)) center/100% 8px no-repeat}
+.mk.clos{border:0;background:linear-gradient(90deg,#c92a2a 0 55%,transparent 55% 62%,#e67700 62%) center/100% 4px no-repeat}
+.mk.ans{border:0;background:radial-gradient(circle at 25% 50%,#8c510a 0 3.2px,transparent 3.8px),radial-gradient(circle at 75% 50%,#343a40 0 3.2px,transparent 3.8px)}
+.mk.wild{background:rgba(255,255,190,.8);border:1.5px solid #737300}
+.wvl{display:grid;margin:0 0 6px 27px}
+.wv{display:grid;grid-template-columns:18px 22px minmax(0,1fr);align-items:center;gap:9px;min-height:30px;font-size:13.5px;line-height:1.25;cursor:pointer}
+.wv input{width:16px;height:16px;margin:0;accent-color:var(--water)}
+.wv small{display:block;font-size:12px;color:var(--muted)}
+.b.vol{background:#fff1d6;border-color:#f2b45d;color:#6b4300}
+.b.ans{background:#f3e6d6;border-color:#d4a373;color:#5c3a0b}
 .key{display:flex;flex-wrap:wrap;gap:3px 12px;margin:0 0 6px 27px;font-size:13px;color:var(--muted)}
 .chip{display:inline-flex;align-items:center;gap:5px}
 .chip img{width:14px;height:14px}
@@ -249,6 +259,11 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="key"><span class="chip"><i class="band" style="--c:#c2255c"></i>Cutthroat crucial habitat</span><span class="chip"><i class="band" style="--c:#f06595"></i>Other native fish waters</span></div>
           <p class="cap">Colorado Parks and Wildlife designations, drawn as the stream plus 500 ft on each side. Dots mark cutthroat habitat when you're zoomed out. Check the regulations before you keep a fish.</p>
         </div>
+        <label class="it"><input type="checkbox" data-l="ans"><i class="mk ans"></i><span>Invasive species in the water</span><em data-note="ans"></em></label>
+        <div data-key="ans" hidden>
+          <div class="key" id="anskey"></div>
+          <p class="cap">One dot for each place Colorado Parks and Wildlife has confirmed the species. Mudsnails ride on waders and boots, so clean, drain and dry your gear before the next water.</p>
+        </div>
         <label class="it"><input type="checkbox" data-l="ntemp"><i class="mk ntemp"></i><span>Summer water temperature</span><em data-note="ntemp"></em></label>
         <div data-key="ntemp" hidden>
           <div class="scale"><span style="--c:#2c5aa0">Under 50°F</span><span style="--c:#4a9fd8">50–54°</span><span style="--c:#3fae6a">54–59°</span><span style="--c:#f0a32a">59–64°</span><span style="--c:#d1495b">64°+</span></div>
@@ -272,6 +287,11 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <input class="tog" type="checkbox" data-g="access" aria-label="Show the Can I legally get there? layers">
       </div>
       <div class="gb" id="gb-access">
+        <label class="it"><input type="checkbox" data-l="closures"><i class="mk clos"></i><span>Fishing closures and salvages</span><em data-note="closures"></em></label>
+        <div data-key="closures" hidden>
+          <div class="key" id="closkey"></div>
+          <p class="cap">From the CPW Fishing Atlas. Closures past their end date are hidden. Check the CPW notice before you go.</p>
+        </div>
         <label class="it"><input type="checkbox" data-l="land"><i class="mk land"></i><span>Public land</span><em data-note="land"></em></label>
         <div class="key" data-key="land" hidden></div>
         <label class="it"><input type="checkbox" data-l="cpw"><i class="mk cpw"></i><span>CPW wildlife areas and access</span><em data-note="cpw"></em></label>
@@ -297,6 +317,27 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="usfs"><i class="mk usfs"></i><span>National Forest trails</span><em data-note="usfs"></em></label>
         <label class="it"><input type="checkbox" data-l="nps"><i class="mk nps"></i><span>National Park trails</span><em data-note="nps"></em></label>
         <label class="it"><input type="checkbox" data-l="other"><i class="mk other"></i><span>Other trails (BLM, state, local)</span><em data-note="other"></em></label>
+      </div>
+    </section>
+    <section class="grp" data-grp="wild">
+      <div class="gh">
+        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-wild"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Wildlife</span><span class="gcount"></span></button>
+        <input class="tog" type="checkbox" data-g="wild" aria-label="Show the Wildlife layers">
+      </div>
+      <div class="gb" id="gb-wild">
+        <p class="cap" style="margin-left:0">Ranges and seasonal areas mapped by Colorado Parks and Wildlife. Turn on an animal, then pick which of its layers to show.</p>
+        <label class="it"><input type="checkbox" data-l="moose"><i class="mk wild"></i><span>Moose</span><em data-note="moose"></em></label>
+        <div data-key="moose" hidden></div>
+        <label class="it"><input type="checkbox" data-l="elk"><i class="mk wild"></i><span>Elk</span><em data-note="elk"></em></label>
+        <div data-key="elk" hidden></div>
+        <label class="it"><input type="checkbox" data-l="bear"><i class="mk wild"></i><span>Black bear</span><em data-note="bear"></em></label>
+        <div data-key="bear" hidden></div>
+        <label class="it"><input type="checkbox" data-l="lion"><i class="mk wild"></i><span>Mountain lion</span><em data-note="lion"></em></label>
+        <div data-key="lion" hidden></div>
+        <label class="it"><input type="checkbox" data-l="turkey"><i class="mk wild"></i><span>Wild turkey</span><em data-note="turkey"></em></label>
+        <div data-key="turkey" hidden></div>
+        <label class="it"><input type="checkbox" data-l="rattle"><i class="mk wild"></i><span>Rattlesnakes</span><em data-note="rattle"></em></label>
+        <div data-key="rattle" hidden></div>
       </div>
     </section>
     <section class="grp" data-grp="elev">
@@ -330,6 +371,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
     <div class="row"><dt>Flows</dt><dd id="r-flow"></dd></div>
     <div class="row"><dt>Weather</dt><dd id="r-wx"></dd></div>
     <div class="row"><dt>Snow</dt><dd><div id="r-ssat"></div><div id="r-snow"></div></dd></div>
+    <div class="row"><dt>Wildlife</dt><dd id="r-wild"></dd></div>
     <div class="row"><dt>Trail</dt><dd id="r-trail"></dd></div>
     <div class="row"><dt>Nearby</dt><dd id="r-spots"></dd></div>
   </dl>
@@ -460,7 +502,11 @@ function start() {
     norwest: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_NorWeST_StreamTemperatures_01/MapServer',
     hr: 'https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer',
     parcels: 'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer',
-    hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer'
+    hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer',
+    species: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWSpeciesData/FeatureServer',
+    closures: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/Drought_Related_Fishing_Regulations/FeatureServer',
+    ans: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/ANS_MasterList_OnePer_Prohibited_3/FeatureServer',
+    wash: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/wader_updated_(2)/FeatureServer'
   };
   const USGS = 'https://api.waterdata.usgs.gov/ogcapi/v0/collections';
   const DWR = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrystation/?format=json&parameter=DISCHRG&pageSize=5000';
@@ -551,10 +597,11 @@ function start() {
 
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
-  const st = {base: 'topo', g: {elev: true, trails: true, water: true, char: true, access: true},
+  const st = {base: 'topo', g: {elev: true, trails: true, water: true, char: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
-      cutt: false, ntemp: false, slope: false, burn: false, land: false, cpw: false, parcels: false, mvum: false, rec: false, spots: false},
-    open: {water: true, char: false, access: false, trails: false, elev: false}, view: null};
+      cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, parcels: false, mvum: false, rec: false, spots: false,
+      moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
+    open: {water: true, char: false, access: false, trails: false, wild: false, elev: false}, view: null};
   let firstRun = true;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
@@ -586,15 +633,24 @@ function start() {
     gold: {g: 'water', ids: ['goldlake', 'gold-case', 'gold', 'gold-label']},
     regs: {g: 'water', ids: ['regs']},
     cutt: {g: 'char', ids: ['cutt2-fill', 'cutt2-line', 'cutt-fill', 'cutt-line', 'cutt-dot']},
+    ans: {g: 'char', ids: ['ans', 'ans-wash']},
     ntemp: {g: 'char', ids: ['ntemp']},
     slope: {g: 'char', ids: ['slope']},
     burn: {g: 'char', ids: ['burn-fill', 'burn-line', 'burn-label']},
+    closures: {g: 'access', ids: ['clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
     land: {g: 'access', ids: ['land']},
     cpw: {g: 'access', ids: ['cpw']},
     parcels: {g: 'access', ids: ['parcel-line', 'parcel-label']},
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
     rec: {g: 'access', ids: ['rec']},
-    spots: {g: 'access', ids: ['spots']}
+    spots: {g: 'access', ids: ['spots']},
+    // each animal is one switch; which of its CPW layers show is picked in the list under it (see WVAR)
+    moose: {g: 'wild', ids: []},
+    elk: {g: 'wild', ids: []},
+    bear: {g: 'wild', ids: []},
+    lion: {g: 'wild', ids: []},
+    turkey: {g: 'wild', ids: []},
+    rattle: {g: 'wild', ids: []}
   };
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
@@ -624,6 +680,89 @@ function start() {
   const SNOWRAMP = ['#a5d8ff', '#4dabf7', '#1971c2'];
   const snowBand = v => v < 34 ? 0 : v < 67 ? 1 : 2;
   const SNOWBANDTXT = ['thin or patchy snow', 'partial snow cover', 'snow-covered'];
+  // fishing closures: m mandatory, v voluntary, s emergency fish salvage (limits lifted)
+  const CLOSCOL = {m: '#c92a2a', v: '#e67700', s: '#2f9e44'};
+  const CLOSTAG = {m: 'Closed to fishing', v: 'Voluntary closure', s: 'Fish salvage'};
+  const CLOSCARD = {m: 'Mandatory fishing closure', v: 'Voluntary fishing closure', s: 'Emergency fish salvage'};
+  // invasive (aquatic nuisance) species CPW tracks; a place with several shows the first in this order
+  const ANSSP = {nzms: {col: '#8c510a', label: 'New Zealand mudsnail'}, zm: {col: '#343a40', label: 'Zebra mussel'}, rc: {col: '#e8590c', label: 'Rusty crayfish'}, ewm: {col: '#2f9e44', label: 'Eurasian watermilfoil'}, other: {col: '#868e96', label: 'Other'}};
+  const ANSORDER = ['nzms', 'zm', 'rc', 'ewm', 'other'];
+  const ansCode = s => /mudsnail/i.test(s) ? 'nzms' : /mussel/i.test(s) ? 'zm' : /crayfish/i.test(s) ? 'rc' : /milfoil/i.test(s) ? 'ewm' : 'other';
+
+  // ---------- wildlife: CPW species activity mapping. One switch per animal; its CPW layers are picked in the list under it ----------
+  const WSP = [['moose', 'Moose'], ['elk', 'Elk'], ['bear', 'Black bear'], ['lion', 'Mountain lion'], ['turkey', 'Wild turkey'], ['rattle', 'Rattlesnakes']];
+  const WSPNAME = Object.fromEntries(WSP);
+  // CPW draws each kind of area the same way for every animal; these follow its colors, a little stronger so they read on the topo map
+  const WKIND = {
+    overall: {fc: '#ffffbe', fo: 0.3, lc: '#737300', tc: '#4d4d00', z: 0},
+    summer: {fc: '#ffbee8', fo: 0.35, lc: '#e600a9', tc: '#99006f', z: 1},
+    winter: {fc: '#bcdcf7', fo: 0.4, lc: '#4f95f0', tc: '#1d5aa8', z: 1},
+    resident: {fc: '#d7c29e', fo: 0.35, lc: '#6b6b6b', tc: '#4e4e4e', z: 1},
+    limited: {fc: '#a87000', fo: 0.22, lc: '#734c00', tc: '#5c3d00', z: 1},
+    priority: {fc: '#a900e6', fo: 0.1, lc: '#a900e6', tc: '#6f0099', z: 2, lw: 1.6},
+    potential: {fc: '#e8beff', fo: 0.4, lc: '#c264ff', tc: '#7a2ea8', z: 2},
+    sumconc: {fc: '#df73ff', fo: 0.35, lc: '#b44ae0', tc: '#7a1fa3', z: 3},
+    fallconc: {fc: '#e69800', fo: 0.35, lc: '#a87000', tc: '#7a5200', z: 3},
+    prod: {fc: '#a3ff73', fo: 0.4, lc: '#00734c', tc: '#00593b', z: 3},
+    conc: {pat: 'wl-vg', fc: '#38a800', lc: '#38a800', tc: '#2b7a00', z: 3},
+    wconc: {pat: 'wl-vn', fc: '#002673', lc: '#002673', tc: '#002673', z: 4},
+    severe: {pat: 'wl-hb', fc: '#005ce6', lc: '#005ce6', tc: '#004bb8', z: 4},
+    roost: {fc: '#ffff73', fo: 0.6, lc: '#e69800', tc: '#8a5c00', z: 5},
+    corridor: {fc: '#e60000', fo: 0.08, lc: '#e60000', tc: '#a30000', z: 5, lw: 1.8},
+    crossing: {fc: '#ff730e', fo: 0.25, lc: '#ff730e', tc: '#b34d00', z: 6, lw: 1.6},
+    conflict: {fc: '#730000', fo: 0.3, lc: '#730000', tc: '#730000', z: 6, lw: 1.4},
+    pattern: {lc: '#e60000', tc: '#a30000', z: 7, line: true}
+  };
+  // [CPW layer id, animal, kind, name in the list, name on the map and in the spot card, season as [month, day, month, day] where CPW gives fixed dates]
+  const WVAR = [
+    [85, 'moose', 'overall', 'Overall range', 'overall range'],
+    [83, 'moose', 'summer', 'Summer range', 'summer range'],
+    [84, 'moose', 'winter', 'Winter range', 'winter range'],
+    [82, 'moose', 'conc', 'Concentration areas', 'concentration area'],
+    [81, 'moose', 'priority', 'Priority habitat', 'priority habitat'],
+    [80, 'moose', 'pattern', 'Migration patterns', 'migration pattern'],
+    [44, 'elk', 'overall', 'Overall range', 'overall range'],
+    [36, 'elk', 'summer', 'Summer range', 'summer range'],
+    [35, 'elk', 'sumconc', 'Summer concentration areas', 'summer concentration area', [6, 15, 8, 15]],
+    [37, 'elk', 'prod', 'Calving areas', 'calving area', [5, 15, 6, 15]],
+    [43, 'elk', 'winter', 'Winter range', 'winter range'],
+    [42, 'elk', 'wconc', 'Winter concentration areas', 'winter concentration area'],
+    [41, 'elk', 'severe', 'Severe winter range', 'severe winter range'],
+    [39, 'elk', 'resident', 'Year-round herds', 'year-round herd area'],
+    [38, 'elk', 'limited', 'Limited use areas', 'limited use area'],
+    [40, 'elk', 'corridor', 'Migration corridors', 'migration corridor'],
+    [33, 'elk', 'pattern', 'Migration patterns', 'migration pattern'],
+    [34, 'elk', 'crossing', 'Highway crossings', 'highway crossing'],
+    [22, 'bear', 'overall', 'Overall range', 'overall range'],
+    [21, 'bear', 'sumconc', 'Summer concentration areas', 'summer concentration area', [6, 15, 8, 15]],
+    [19, 'bear', 'fallconc', 'Fall concentration areas', 'fall concentration area', [8, 15, 9, 30]],
+    [20, 'bear', 'conflict', 'Human conflict areas', 'human conflict area'],
+    [95, 'lion', 'overall', 'Overall range', 'overall range'],
+    [94, 'lion', 'resident', 'Peripheral range', 'peripheral range'],
+    [93, 'lion', 'conflict', 'Human conflict areas', 'human conflict area'],
+    [203, 'turkey', 'overall', 'Overall range', 'overall range'],
+    [202, 'turkey', 'winter', 'Winter range', 'winter range', [11, 1, 4, 1]],
+    [201, 'turkey', 'wconc', 'Winter concentration areas', 'winter concentration area'],
+    [200, 'turkey', 'prod', 'Nesting areas', 'nesting area', [3, 15, 8, 15]],
+    [199, 'turkey', 'roost', 'Roost sites', 'roost site'],
+    [160, 'rattle', 'overall', 'Prairie and western rattlesnakes', 'prairie and western rattlesnake range'],
+    [147, 'rattle', 'overall', 'Massasauga', 'massasauga range'],
+    [148, 'rattle', 'potential', 'Massasauga potential habitat', 'massasauga potential habitat']
+  ].map(([id, sp, k, n, s, w]) => ({id, sp, k, n, s, w: w || null}));
+  const WBYID = new Map(WVAR.map(v => [v.id, v]));
+  // the rattlesnake layers name the snake themselves; the others get the animal's name in front
+  const wildLabel = v => v.sp === 'rattle' ? v.s[0].toUpperCase() + v.s.slice(1) : `${WSPNAME[v.sp]} ${v.s}`;
+  // a few features in the elk highway crossing and corridor layers carry CPW's mule deer codes; leave those out
+  const WDEF = {34: "ACTIVITYCO IS NULL OR ACTIVITYCO NOT LIKE 'MD%'", 40: "ACTIVITYCO IS NULL OR ACTIVITYCO NOT LIKE 'MD%'"};
+  const wv = {}, wvSet = new Set();
+  const winTxt = w => `${MON[w[0] - 1]} ${w[1]}–${MON[w[2] - 1]} ${w[3]}`;
+  const hexA = (c, a) => `rgba(${parseInt(c.slice(1, 3), 16)},${parseInt(c.slice(3, 5), 16)},${parseInt(c.slice(5, 7), 16)},${a})`;
+  function wildSwatch(k) {
+    const K = WKIND[k];
+    if (K.line) return `border:0;background:repeating-linear-gradient(90deg,${K.lc} 0 5px,transparent 5px 8px) center/100% 2.5px no-repeat`;
+    if (K.pat) return `border:1.5px solid ${K.lc};background:repeating-linear-gradient(${K.pat === 'wl-hb' ? '0deg' : '90deg'},${K.fc} 0 1.5px,transparent 1.5px 4px)`;
+    return `border:1.5px solid ${K.lc};background:${hexA(K.fc, Math.min(1, K.fo * 1.8 + 0.1))}`;
+  }
 
   // ---------- snow seen from satellite: the latest cloud-free pass in recent days, from NASA GIBS tiles ----------
   // GIBS serves palette PNGs whose palette index is the value: 0-100 is the snow index, higher indexes are classes (cloud, night, water...)
@@ -785,6 +924,10 @@ function start() {
     cutt: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife'},
     cutt2: {type: 'geojson', data: EMPTY},
     cuttpts: {type: 'geojson', data: EMPTY},
+    closures: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife'},
+    ans: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife'},
+    wash: {type: 'geojson', data: EMPTY},
+    wild: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife species activity mapping'},
     hl: {type: 'geojson', data: EMPTY},
     pin: {type: 'geojson', data: EMPTY}
   };
@@ -810,7 +953,13 @@ function start() {
     {id: 'contour-line', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 10, layout: vis('contour-line'), paint: {'line-color': cc.line, 'line-width': ['match', ['get', 'level'], 1, 1.1, 0.5]}},
     {id: 'contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 11, filter: ['>', ['get', 'level'], 0], layout: {...vis('contour-label'), 'symbol-placement': 'line', 'text-size': 10, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], "'"], 'text-font': ['Open Sans Semibold']}, paint: {'text-color': cc.text, 'text-halo-color': cc.halo, 'text-halo-width': 1.2}}
   );
+  // wildlife areas sit under the streams so the water stays readable; one source holds every CPW layer that's switched on
+  const wildWidth = ['interpolate', ['linear'], ['zoom'], 6, ['*', 0.7, ['get', 'lw']], 12, ['*', 1.5, ['get', 'lw']]];
   layers.push(
+    {id: 'wild-fill', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['==', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo']}},
+    {id: 'wild-hatch', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['!=', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-pattern': ['get', 'pat'], 'fill-opacity': 0.85}},
+    {id: 'wild-line', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'p'], layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': ['get', 'lc'], 'line-opacity': 0.85, 'line-width': wildWidth}},
+    {id: 'wild-mig', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'l'], layout: {visibility: 'none', 'line-join': 'round'}, paint: {'line-color': ['get', 'lc'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.3, 12, 2.6], 'line-dasharray': [2.2, 1.6]}},
     {id: 'hydro', type: 'raster', source: 'hydro', layout: vis('hydro')},
     {id: 'regs', type: 'raster', source: 'regs', layout: vis('regs'), paint: {'raster-opacity': 0.9}},
     {id: 'cutt2-fill', type: 'fill', source: 'cutt2', layout: vis('cutt2-fill'), paint: {'fill-color': CUTCOL.ns, 'fill-opacity': 0.16}},
@@ -825,6 +974,9 @@ function start() {
     {id: 'goldlake', type: 'fill', source: 'goldlake', layout: vis('goldlake'), paint: {'fill-color': '#f2c230', 'fill-opacity': 0.4, 'fill-outline-color': '#8a6400'}},
     {id: 'gold-case', type: 'line', source: 'gold', layout: {...vis('gold-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#3d2e00', 'line-opacity': 0.45, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 11, 7, 15, 11]}},
     {id: 'gold', type: 'line', source: 'gold', layout: {...vis('gold'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#f2c230', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 11, 4.5, 15, 7]}},
+    {id: 'clos-case', type: 'line', source: 'closures', filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 4.5, 11, 8, 15, 11.5]}},
+    {id: 'clos-line', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['==', ['get', 'c'], 'm']], layout: {...vis('clos-line'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': CLOSCOL.m, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7]}},
+    {id: 'clos-vol', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['!=', ['get', 'c'], 'm']], layout: {...vis('clos-vol'), 'line-join': 'round'}, paint: {'line-color': CLOSCOL.v, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7], 'line-dasharray': [1.6, 1]}},
     {id: 'mvum-case', type: 'line', source: 'mvum', minzoom: 10, layout: {...vis('mvum-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.8, 14, 5.2, 17, 8]}},
     {id: 'mvum', type: 'line', source: 'mvum', minzoom: 10, filter: ['match', ['get', 'c'], ['car', 'hc', 'unk'], true, false], layout: {...vis('mvum'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ['match', ['get', 'c'], 'car', MVUMCOL.car, 'hc', MVUMCOL.hc, MVUMCOL.unk], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6]}},
     {id: 'mvum-ohv', type: 'line', source: 'mvum', minzoom: 10, filter: ['==', ['get', 'c'], 'ohv'], layout: {...vis('mvum-ohv'), 'line-join': 'round'}, paint: {'line-color': MVUMCOL.ohv, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6], 'line-dasharray': [2.4, 1.4]}},
@@ -837,10 +989,15 @@ function start() {
     {id: 'b-lbl', type: 'raster', source: 'b-lbl', layout: vis('b-lbl')},
     ...['usfs', 'nps'].map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 360, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK[k], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     {id: 'gold-label', type: 'symbol', source: 'gold', minzoom: 9, layout: {...vis('gold-label'), 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Gold Medal', 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': '#4a3700', 'text-halo-color': '#fff3c4', 'text-halo-width': 1.6}},
+    {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
+    {id: 'wild-label', type: 'symbol', source: 'wild', minzoom: 10, layout: {visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 460, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-max-angle': 30}, paint: {'text-color': ['get', 'tc'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
     {id: 'mvum-label', type: 'symbol', source: 'mvum', minzoom: 12.5, layout: {...vis('mvum-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5}, paint: {'text-color': '#3d2a12', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
     {id: 'parcel-label', type: 'symbol', source: 'parcels', minzoom: 15, layout: {...vis('parcel-label'), 'text-field': ['get', 'o'], 'text-font': ['Open Sans Semibold'], 'text-size': 10, 'text-max-width': 8, 'text-padding': 4}, paint: {'text-color': PARCEL(st.base).text, 'text-halo-color': PARCEL(st.base).halo, 'text-halo-width': 1.4}},
     {id: 'burn-label', type: 'symbol', source: 'burnlbl', minzoom: 9, layout: {...vis('burn-label'), 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-max-width': 9}, paint: {'text-color': '#7a1d12', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.6}},
     {id: 'spots', type: 'circle', source: 'spots', minzoom: 7, layout: vis('spots'), paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 2.5, 11, 4.5, 15, 7], 'circle-color': '#ffffff', 'circle-stroke-color': '#0b7a5a', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 1.2, 12, 2.2]}},
+    {id: 'ans', type: 'circle', source: 'ans', minzoom: 5, layout: vis('ans'), paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.8, 10, 4.6, 14, 6.5], 'circle-color': ['match', ['get', 's'], ...ANSORDER.slice(0, 4).flatMap(k => [k, ANSSP[k].col]), ANSSP.other.col], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.3}},
+    {id: 'ans-wash', type: 'symbol', source: 'wash', minzoom: 8, layout: {...vis('ans-wash'), 'icon-image': 'an-wash', 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.75, 12, 1], 'icon-padding': 1,
+      'text-field': ['step', ['zoom'], '', 12.5, ['get', 'n']], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-anchor': 'top', 'text-offset': [0, 1.15], 'text-max-width': 9, 'text-optional': true}, paint: {'text-color': '#0b4f5c', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5}},
     {id: 'rec', type: 'symbol', source: 'rec', minzoom: 8, layout: {...vis('rec'), 'icon-image': ['concat', 'rc-', ['get', 'k']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.72, 12, 1], 'icon-padding': 1,
       'text-field': ['step', ['zoom'], '', 12.5, ['get', 'n']], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-anchor': 'top', 'text-offset': [0, 1.15], 'text-max-width': 9, 'text-optional': true}, paint: {'text-color': '#2b2b2b', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5}},
     {id: 'snotel', type: 'symbol', source: 'snotel', layout: {...vis('snotel'), 'icon-image': ['get', 'ic'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 1.15], 'icon-allow-overlap': true,
@@ -850,6 +1007,9 @@ function start() {
       'icon-offset': ['step', ['get', 'r'], ['literal', [-11, 0]], 5, ['literal', [-13, 0]], 7, ['literal', [-16, 0]], 9, ['literal', [-18, 0]]]}},
     {id: 'gauge-label', type: 'symbol', source: 'gauges', minzoom: 9.5, filter: ['==', ['get', 'fresh'], true], layout: {...vis('gauge-label'), 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.2], 'text-optional': true}, paint: {'text-color': '#0b3a63', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
     {id: 'wtemp', type: 'symbol', source: 'gauges', minzoom: 7.5, filter: ['has', 'tt'], layout: {...vis('wtemp'), 'text-field': ['get', 'tt'], 'text-font': ['Open Sans Semibold'], 'text-size': 11.5, 'text-anchor': 'left', 'text-offset': [1.1, 0]}, paint: {'text-color': ['get', 'tc'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.8}},
+    {id: 'clos-pt', type: 'symbol', source: 'closures', filter: ['==', ['get', 'g'], 'p'], layout: {...vis('clos-pt'), 'icon-image': ['concat', 'cl-', ['get', 'c']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.85, 12, 1.1], 'icon-allow-overlap': true,
+      'text-field': ['step', ['zoom'], '', 9, ['get', 'n']], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 9, 'text-optional': true},
+      paint: {'text-color': ['match', ['get', 'c'], 's', '#1f5c2e', 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
     {id: 'pin', type: 'circle', source: 'pin', paint: {'circle-radius': 8, 'circle-color': 'rgba(255,255,255,0.2)', 'circle-stroke-color': '#111111', 'circle-stroke-width': 2.5}}
   );
 
@@ -881,6 +1041,7 @@ function start() {
     const z = map.getZoom();
     const hint = {other: z < 10 ? 'zoom in' : '', contour: z < 10 ? 'zoom in' : '', spots: z < 7 ? 'zoom in' : '', rec: z < 8 ? 'zoom in' : '', wtemp: z < 7.5 ? 'zoom in' : ''};
     for (const k in VEC) if (!VEC[k].lay) hint[k] = z < VEC[k].min ? 'zoom in' : '';
+    for (const [k] of WSP) hint[k] = WVAR.some(v => v.sp === k && wv[v.id]) ? '' : 'none picked';
     for (const el of $$('[data-note]')) { const k = el.dataset.note; el.textContent = errs[k] || (isOn(k) ? ((busy[k] ? 'loading…' : '') || hint[k] || '') : ''); }
   }
   const LEG = {land: {svc: SVC.sma, ids: [23, 21, 22, 24, 25, 20, 26, 27, 28, 29], list: true}, cpw: {svc: SVC.land, ids: [0], list: true},
@@ -925,6 +1086,7 @@ function start() {
     const on = isOn(k);
     if (k === 't3d') set3d(on);
     for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    if (WSPNAME[k]) { if (on) wildDefaults(k); applyWild(); }
     if (on) ensureLegend(k);
     if (on && VEC[k]) refreshVec();
     if (on && LOADERS[k]) ensure(k);
@@ -992,6 +1154,66 @@ function start() {
     if (now) put(); else vecDrawT[k] = setTimeout(put, 400);
   }
 
+  // ---------- wildlife layers: each CPW layer loads statewide once, the first time it's picked, simplified to about 40 m ----------
+  const WILD_IDS = ['wild-fill', 'wild-hatch', 'wild-line', 'wild-mig', 'wild-label'];
+  const wildData = new Map(), wildReq = new Map(), wildFailed = new Map();
+  let wildEdit = NaN, wildMetaP = null;
+  // the first time an animal is switched on, its overall range is picked
+  function wildDefaults(sp) {
+    if (wvSet.has(sp)) return;
+    wvSet.add(sp);
+    for (const v of WVAR) if (v.sp === sp && v.k === 'overall') wv[v.id] = true;
+  }
+  const wildShown = () => WVAR.filter(v => isOn(v.sp) && wv[v.id]);
+  // an animal's note reads "trouble loading" while any of its picked layers failed
+  function wildErr(sp) {
+    if (WVAR.some(x => x.sp === sp && wv[x.id] && wildFailed.has(x.id))) errs[sp] = 'trouble loading';
+    else if (errs[sp] === 'trouble loading') delete errs[sp];
+  }
+  function applyWild() {
+    const shown = wildShown();
+    for (const v of shown) ensureWild(v);
+    drawWild();
+    for (const id of WILD_IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown.length ? 'visible' : 'none');
+  }
+  let wildKey = '';
+  function drawWild() {
+    const shown = wildShown().filter(v => wildData.has(v.id)).sort((a, b) => WKIND[a.k].z - WKIND[b.k].z);
+    const key = shown.map(v => v.id).join(',');
+    if (key === wildKey) return;
+    wildKey = key;
+    map.getSource('wild').setData({type: 'FeatureCollection', features: shown.flatMap(v => wildData.get(v.id))});
+  }
+  function ensureWild(v) {
+    if (wildData.has(v.id) || wildReq.has(v.id) || Date.now() - (wildFailed.get(v.id) || 0) < 60000) return;
+    const K = WKIND[v.k], props = {v: v.id, g: K.line ? 'l' : 'p', fc: K.fc || K.lc, fo: K.fo || 0, lc: K.lc, lw: K.lw || 1, pat: K.pat || '', z: K.z, tc: K.tc, lbl: wildLabel(v)};
+    busy[v.sp] = (busy[v.sp] || 0) + 1;
+    updateNotes();
+    // all CPW species layers are published together, so one layer's edit date dates them all
+    if (!wildMetaP) wildMetaP = arc(`${SVC.species}/${v.id}?f=json`, 20000).then(j => { const e = (j && j.editingInfo) || {}; wildEdit = Number(e.dataLastEditDate || e.lastEditDate); }).catch(() => { wildMetaP = null; });
+    const url = `${SVC.species}/${v.id}/query?where=${encodeURIComponent(WDEF[v.id] || '1=1')}&outFields=FID&returnGeometry=true&outSR=4326&maxAllowableOffset=0.0004&geometryPrecision=5&f=geojson`;
+    wildReq.set(v.id, arcAll(url, 3, 45000).then(feats => {
+      wildData.set(v.id, feats.filter(f => f.geometry).map(f => ({type: 'Feature', geometry: f.geometry, properties: props})));
+      wildFailed.delete(v.id);
+    }).catch(e => { console.warn('CPW wildlife layer', v.id, e); wildFailed.set(v.id, Date.now()); }).then(() => {
+      wildReq.delete(v.id);
+      busy[v.sp] = Math.max(0, (busy[v.sp] || 1) - 1);
+      wildErr(v.sp);
+      drawWild();
+      updateNotes();
+    }));
+  }
+  // the list of CPW layers under each animal, with a swatch drawn the way the map draws it
+  function buildWildLists() {
+    for (const [sp, name] of WSP) {
+      const box = $(`[data-key="${sp}"]`);
+      if (!box) continue;
+      box.replaceChildren(h('div', {class: 'wvl', role: 'group', 'aria-label': `${name} layers`}, WVAR.filter(v => v.sp === sp).map(v =>
+        h('label', {class: 'wv'}, h('input', {type: 'checkbox', 'data-wv': v.id}), h('i', {class: 'mk', style: wildSwatch(v.k)}),
+          h('span', {}, v.n, v.w ? h('small', {}, winTxt(v.w)) : null)))));
+    }
+  }
+
   // ---------- Forest Service road rules for today (MVUM) ----------
   const isOpenVal = v => /open|^y(es)?$/i.test(String(v == null ? '' : v).trim());
   function ranges(s) {
@@ -1028,6 +1250,7 @@ function start() {
       $('.gcount', sec).textContent = !n ? '' : st.g[g] ? `${n} on` : `${n} hidden`;
     }
     for (const cb of $$('[data-l]')) cb.checked = !!st.l[cb.dataset.l];
+    for (const cb of $$('[data-wv]')) cb.checked = !!wv[cb.dataset.wv];
     for (const b of $$('[data-base]')) b.setAttribute('aria-checked', String(b.dataset.base === st.base));
     for (const box of $$('[data-key]')) box.hidden = !isOn(box.dataset.key);
   }
@@ -1063,11 +1286,30 @@ function start() {
     else applyLayer(k);
     syncUI(); updateNotes(); save();
   });
+  buildWildLists();
+  for (const cb of $$('[data-wv]')) cb.addEventListener('change', () => {
+    const v = WBYID.get(Number(cb.dataset.wv));
+    if (!v) return;
+    wv[v.id] = cb.checked;
+    wildErr(v.sp);
+    applyWild(); updateNotes();
+  });
   // ---------- (i) buttons: what each layer shows, where it comes from, how fresh it is ----------
   const ATLAS = ['CPW Fishing Atlas', 'https://ndismaps.nrel.colostate.edu/fishingatlas/'];
   const TERRAIN = ['Terrain Tiles on AWS Open Data', 'https://registry.opendata.aws/terrain-tiles/'];
   const USGSWD = ['USGS Water Data for the Nation', 'https://waterdata.usgs.gov/'], DWRST = ['Colorado DWR stations', 'https://dwr.state.co.us/Tools/Stations'];
   const DWRAPI = ['DWR telemetry API', 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/'];
+  const longDate = ms => new Date(ms).toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
+  // the (i) note for one animal's CPW layers, with CPW's own definition of each kind of area
+  function sam(noun, item, defs, upd) {
+    return {what: `Where Colorado Parks and Wildlife maps ${noun}, from its species activity mapping. Pick the layers to show in the list under the switch, and click the map to see which ones cover a spot.`,
+      defs, src: [['CPW maps and GIS data', 'https://cpw.state.co.us/maps-and-gis'], ['CPW Species Map Viewer', 'https://cpw.maps.arcgis.com/apps/instant/interactivelegend/index.html?appid=b3e1f4c17e98481c85f9683b02e91250'],
+        [`CPW's definitions for ${noun}`, `https://cpw.maps.arcgis.com/home/item.html?id=${item}`]],
+      feeds: [['CPW species data service', SVC.species]],
+      upd: upd || 'CPW re-maps one of its four regions each year, so each part of the state is redone every four years, and publishes the statewide update in December.',
+      note: "Biologists drew these from field knowledge at many map scales, so the edges are approximate and animals don't stay inside the lines. CPW says not to rely on them for site-specific decisions.",
+      live: () => Number.isFinite(wildEdit) ? `CPW last published the species data on ${longDate(wildEdit)}.` : ''};
+  }
   const INFO = {
     hydro: {what: 'Rivers, creeks, lakes and reservoirs from the USGS National Hydrography Dataset, drawn as map images by The National Map.',
       src: [['USGS National Hydrography Dataset', 'https://www.usgs.gov/national-hydrography/national-hydrography-dataset']],
@@ -1103,6 +1345,17 @@ function start() {
       src: [['Colorado Parks and Wildlife', 'https://cpw.state.co.us/']], feeds: [['CPW high-priority habitat service', SVC.hph]],
       upd: 'The current version is dated December 2025.', note: 'Check the regulations before you keep a fish.',
       live: () => cuttCount ? `${cuttCount} cutthroat habitat areas statewide.` : ''},
+    ans: {what: "Waters where Colorado Parks and Wildlife has confirmed a prohibited invasive species: New Zealand mudsnails, zebra mussels, rusty crayfish and Eurasian watermilfoil. CPW maps one point for each place it found them, so a dot marks the water rather than the exact spot. Teal squares are CPW's wader and boat cleaning stations, many of them at fly shops. Click a dot for the species and the year.",
+      src: [['CPW aquatic nuisance species', 'https://cpw.state.co.us/aquatic-nuisance-species'], ['CPW invasive species map', 'https://cpw.maps.arcgis.com/apps/instant/interactivelegend/index.html?appid=3626bb1676194ad4a180dc65f3112308'], ['Clean your gear', 'https://cpw.state.co.us/activities/clean-your-gear']],
+      feeds: [['CPW known locations service', SVC.ans], ['CPW cleaning stations service', SVC.wash]],
+      upd: 'CPW adds places as it confirms new finds.',
+      note: 'These species are very hard to get rid of once they reach a water. Mudsnails are tiny and ride on waders, boots and dogs, so clean, drain and dry everything before your next water.',
+      live: () => ansState === 'ok' ? ansLive() : ansState === 'failed' ? 'The invasive species service did not answer.' : ''},
+    closures: {what: "Fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage lifts bag and possession limits, and sometimes other rules, where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained. Click one for the details and the notice.",
+      src: [['CPW fishing page', 'https://cpw.state.co.us/fishing'], ATLAS], feeds: [['CPW closures and salvages service', SVC.closures]],
+      upd: 'CPW edits the list by hand as closures and salvages start and end.',
+      note: "A closure can stay listed after it's lifted, or start before it's mapped, so read the notice. Closures whose listed end date has passed are hidden here.",
+      live: () => closState === 'ok' ? closLive() : closState === 'failed' ? 'The closures service did not answer.' : ''},
     ntemp: {what: 'Modeled average August water temperature from the Forest Service NorWeST project, using its 1993–2011 baseline. The model combines years of stream sensor records with stream and climate data.',
       src: [['USFS NorWeST stream temperatures', 'https://www.fs.usda.gov/rm/boise/AWAE/projects/NorWeST.html']], feeds: [['NorWeST map service', SVC.norwest]],
       upd: 'A fixed historical baseline.', note: "It describes a typical summer, not today's water. Tailwaters below dams and spring-fed creeks can run colder than shown."},
@@ -1144,13 +1397,54 @@ function start() {
     contour: {what: 'Contour lines drawn in your browser from the same elevation tiles, labeled in feet. The spacing tightens as you zoom in. Shown when you zoom in.',
       src: [TERRAIN], upd: 'Fixed elevation data.'},
     t3d: {what: 'Tilts the map into 3D using the same elevation tiles, with heights exaggerated 1.6 times. Right-drag, or hold Ctrl and drag, to tilt and turn.',
-      src: [TERRAIN]}
+      src: [TERRAIN]},
+    moose: sam('moose', '15d88e859b9942ea813824467b365d33', [
+      ['Overall range', 'everywhere CPW knows moose to use in any season.'],
+      ['Summer range', 'where 90% of moose spend the summer. The dates differ by herd, for example May 1 to Sep 15, and summer and winter range can overlap.'],
+      ['Winter range', 'where 90% of moose spend the winter, for example Nov 15 to Apr 1 depending on the herd.'],
+      ['Concentration areas', 'where moose are at least twice as dense as in the land around them during a season.'],
+      ['Priority habitat', 'the food and cover moose depend on, such as willow-lined streams and mixed or dense conifer forest. Losing it would change where moose live.'],
+      ['Migration patterns', "CPW's sketch of the general direction moose move."]]),
+    elk: sam('elk', '04b6e531159e44ce8ea195eb44cda8c9', [
+      ['Overall range', 'everywhere CPW knows elk to use in any season.'],
+      ['Summer range', 'where 90% of elk are between spring green-up and the first heavy snow. It can overlap winter range.'],
+      ['Summer concentration areas', 'where elk gather from mid-June to mid-August for forage, cover and quiet while raising calves.'],
+      ['Calving areas', 'where cows calve from May 15 to June 15. CPW maps only the areas it knows.'],
+      ['Winter range', 'where 90% of elk are in an average winter (five winters out of ten), from the first heavy snow to spring green-up. Not mapped on the eastern plains.'],
+      ['Winter concentration areas', 'the parts of winter range at least twice as dense as the rest.'],
+      ['Severe winter range', 'where 90% of elk are in the two worst winters out of ten, when snow is deepest or the cold is worst.'],
+      ['Year-round herds', "areas a herd uses all year that can't be split into seasonal ranges."],
+      ['Limited use areas', 'parts of the range with only occasional elk or a few scattered ones.'],
+      ['Migration corridors', 'routes between seasonal ranges that get more use than the land around them; losing them would disrupt migration. Since 2023 CPW adds corridors modeled from collar data where it has them.'],
+      ['Migration patterns', "CPW's sketch of the general direction elk move."],
+      ['Highway crossings', 'where elk traditionally cross roads, a collision risk for drivers.']]),
+    bear: sam('black bears', 'b5ea978b45e64ea9903e6c1340f2a951', [
+      ['Overall range', 'everywhere CPW knows black bears to use in any season.'],
+      ['Summer concentration areas', 'more bear activity than the surrounding range from June 15 to August 15.'],
+      ['Fall concentration areas', 'where bears feed heavily on acorns and berries from August 15 to September 30, fattening up for hibernation.'],
+      ['Human conflict areas', 'where CPW received two or more confirmed bear complaints in a season that led to an investigation, damage to people or property, or removal of the bear. Livestock losses are not counted.']]),
+    lion: sam('mountain lions', 'cf63085630dc44ceb67cee49eb5741b7', [
+      ['Overall range', 'everywhere CPW knows mountain lions to use.'],
+      ['Peripheral range', 'edges of the range where habitat is limited and lions are fewer and more isolated.'],
+      ['Human conflict areas', 'where lions have been involved in incidents with people, including an attack on a person or the killing of pets, or of livestock kept close to homes.']]),
+    turkey: sam('wild turkeys', 'ed8f0e698764424c95917782df08b44b', [
+      ['Overall range', 'everywhere CPW knows wild turkeys to use in any season.'],
+      ['Winter range', 'where 90% of turkeys are from November 1 to April 1 in an average winter.'],
+      ['Winter concentration areas', 'the parts of winter range at least twice as dense as the rest.'],
+      ['Nesting areas', 'where turkeys nest from March 15 to August 15. CPW says human activity there should be limited during that time.'],
+      ['Roost sites', 'ponderosa pines and cottonwoods at least 10 inches across that turkeys perch in by day and night.']]),
+    rattle: sam('rattlesnakes', '89f3eacd17204de48f3ae027b384fc1e', [
+      ['Prairie and western rattlesnakes', 'the range CPW maps for these two rattlesnakes together.'],
+      ['Massasauga', 'the range of the massasauga, a small rattlesnake of the southeastern plains.'],
+      ['Massasauga potential habitat', 'land with the conditions the massasauga needs to survive.']],
+      'CPW updates reptile ranges as needed after review, not on a schedule.')
   };
   const infoLink = ([t, u]) => h('a', {href: u, target: '_blank', rel: 'noopener'}, t);
   const infoList = list => list.flatMap((x, i) => i ? [' · ', infoLink(x)] : [infoLink(x)]);
   function infoKids(k) {
     const I = INFO[k], live = I.live ? I.live() : '';
     return [h('p', {}, I.what),
+      I.defs ? h('div', {class: 'defs'}, I.defs.map(([t, d]) => h('p', {}, h('b', {}, `${t}: `), d))) : null,
       I.src ? h('p', {}, h('b', {}, 'Source: '), infoList(I.src)) : null,
       I.feeds ? h('p', {}, h('b', {}, I.feeds.length > 1 ? 'Data feeds: ' : 'Data feed: '), infoList(I.feeds)) : null,
       I.upd ? h('p', {}, h('b', {}, 'Updated: '), I.upd) : null,
@@ -1431,7 +1725,7 @@ function start() {
 
   // ---------- statewide layers loaded once: snowpack, trailheads and campgrounds, burn scars, cutthroat habitat dots ----------
   let snow = [], recs = [], burns = [], cuttCount = 0;
-  const LOADERS = {snotel: loadSnotel, rec: loadRec, burn: loadBurns, cutt: loadCuttDots};
+  const LOADERS = {snotel: loadSnotel, rec: loadRec, burn: loadBurns, cutt: loadCuttDots, closures: loadClosures, ans: loadAns};
   const loaded = {}, failedAt = {};
   function ensure(k) {
     if (!loaded[k] && Date.now() - (failedAt[k] || 0) < 60000) return Promise.resolve();
@@ -1588,6 +1882,128 @@ function start() {
       map.getSource('cuttpts').setData(fc(pts.map(f => ({type: 'Feature', geometry: {type: 'Point', coordinates: [f.centroid.x, f.centroid.y]}, properties: {}}))));
     } catch (e) { errs.cutt = 'trouble loading'; updateNotes(); throw e; }
   }
+  const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
+  const cleanTxt = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+
+  // ---------- fishing closures and emergency salvages, as CPW lists them on its Fishing Atlas ----------
+  let closures = [], closEnded = 0, closEdit = NaN, closState = 'idle';
+  const ymdKey = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  const TODAY_KEY = ymdKey(NOW);
+  // CPW types the dates by hand: "10/2/2025 - current", "7/25/26 - 9/19/26", "6/1/2026 - Current"
+  function closDates(s) {
+    const ds = [...String(s || '').matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/g)].map(m => new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2])).filter(d => !isNaN(d));
+    return {start: ds[0] || null, end: ds.length > 1 ? ds[1] : null};
+  }
+  const dayTxt = d => d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
+  function closWhen(c) {
+    const {start, end} = c.d;
+    if (start && ymdKey(start) > TODAY_KEY) return `starts ${dayTxt(start)}${end ? `, ends ${dayTxt(end)}` : ''}`;
+    if (start && end) return `${dayTxt(start)} to ${dayTxt(end)}`;
+    if (start) return `since ${dayTxt(start)}`;
+    return c.dates || 'dates not listed';
+  }
+  // a closure often appears twice, as a point and as the river stretch; count it once
+  const closKey = c => `${c.c}|${c.water.toLowerCase()}|${c.loc.toLowerCase()}`;
+  async function loadClosures() {
+    closState = 'loading'; busy.closures = true; updateNotes();
+    const q = id => arcAll(`${SVC.closures}/${id}/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000);
+    const [sal, pts, lines, meta] = await Promise.allSettled([q(0), q(1), q(2), arc(`${SVC.closures}/layers?f=json`, 20000)]);
+    busy.closures = false;
+    const got = [sal, pts, lines].filter(r => r.status === 'fulfilled').length;
+    if (!got) { closState = 'failed'; errs.closures = 'trouble loading'; updateNotes(); throw new Error('Fishing closures did not load'); }
+    if (got < 3) errs.closures = 'partly loaded'; else delete errs.closures;
+    const out = [], ended = new Set();
+    const take = (r, kind) => {
+      if (r.status !== 'fulfilled') return;
+      for (const f of r.value) {
+        const p = f.properties || {}, water = cleanTxt(p.Water);
+        if (!f.geometry || !water) continue;
+        const c = {c: kind || (/^m/i.test(cleanTxt(p.Type)) ? 'm' : 'v'), g: f.geometry.type === 'Point' ? 'p' : 'l', water: capsFix(water), loc: capsFix(cleanTxt(p.Location)),
+          dates: cleanTxt(p.Dates), d: closDates(p.Dates), reason: cleanTxt(p.Reason), url: safeUrl(cleanTxt(p.URL)), geom: f.geometry};
+        // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
+        if (yes(p.End_) || (c.d.end && ymdKey(c.d.end) < TODAY_KEY)) { ended.add(closKey(c)); continue; }
+        out.push(c);
+      }
+    };
+    take(sal, 's'); take(pts, ''); take(lines, '');
+    closures = out; closEnded = ended.size; closState = 'ok';
+    if (meta.status === 'fulfilled') closEdit = Math.max(0, ...((meta.value && meta.value.layers) || []).map(L => Number((L.editingInfo || {}).dataLastEditDate || (L.editingInfo || {}).lastEditDate) || 0));
+    map.getSource('closures').setData(fc(closures.map((c, i) => ({type: 'Feature', geometry: c.geom, properties: {i, g: c.g, c: c.c, n: c.water,
+      lbl: c.c === 'm' ? 'Closed to fishing' : c.c === 's' ? 'Fish salvage' : /noon/i.test(c.reason) ? 'Voluntary closure, noon to midnight' : 'Voluntary fishing closure'}}))));
+    updateNotes();
+  }
+  function closLive() {
+    const n = k => new Set(closures.filter(c => c.c === k).map(closKey)).size;
+    return `${plural(n('m'), 'mandatory closure')}, ${plural(n('v'), 'voluntary closure')} and ${plural(n('s'), 'fish salvage')} listed now.` +
+      (closEnded ? ` ${plural(closEnded, 'more listing')} ${closEnded === 1 ? 'is' : 'are'} past the end date and hidden.` : '') +
+      (closEdit > 0 ? ` CPW last edited the list on ${longDate(closEdit)}.` : '');
+  }
+  // closures at a clicked spot: a river stretch within the click tolerance, or a lake point within about a mile and a half
+  function closNear(P, tol) {
+    const best = new Map();
+    for (const c of closures) {
+      const d = geomDist(P, c.geom);
+      if (!(c.g === 'l' ? d <= tol : d <= 2500)) continue;
+      const k = closKey(c), o = best.get(k);
+      if (!o || d < o.d) best.set(k, {c, d});
+    }
+    return [...best.values()].sort((a, b) => a.d - b.d).slice(0, 3);
+  }
+
+  // ---------- invasive species: CPW's known locations, merged to one dot per place, and its cleaning stations ----------
+  let ansPts = [], washes = [], ansEdit = NaN, ansState = 'idle';
+  const ansName = s => cleanTxt(s).replace(/^Hybrid\s*-\s*/i, 'Hybrid ');
+  async function loadAns() {
+    ansState = 'loading'; busy.ans = true; updateNotes();
+    const [a, w, meta] = await Promise.allSettled([
+      arcAll(`${SVC.ans}/0/query?where=1%3D1&outFields=WaterBody,CommonName,Year&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 3, 30000),
+      arcAll(`${SVC.wash}/0/query?where=${encodeURIComponent("Status IN ('Active','Open')")}&outFields=Station_Na,Website,Address,Type,Station_Type&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000),
+      arc(`${SVC.ans}/0?f=json`, 20000)
+    ]);
+    busy.ans = false;
+    if (a.status !== 'fulfilled') { ansState = 'failed'; errs.ans = 'trouble loading'; updateNotes(); throw a.reason; }
+    // CPW lists a place once per species and year; keep one dot per place and the first year each species was recorded there
+    const byPlace = new Map();
+    for (const f of a.value) {
+      const g = f.geometry, p = f.properties || {};
+      if (!g || g.type !== 'Point' || !Number.isFinite(g.coordinates[0]) || !Number.isFinite(g.coordinates[1])) continue;
+      const water = titleCase(cleanTxt(p.WaterBody)) || 'Unnamed water', key = `${water}|${g.coordinates[0].toFixed(4)}|${g.coordinates[1].toFixed(4)}`;
+      let o = byPlace.get(key);
+      if (!o) byPlace.set(key, o = {water, ll: g.coordinates.slice(0, 2), sp: new Map()});
+      const name = ansName(p.CommonName) || 'Invasive species', y = Number(p.Year), cur = o.sp.get(name);
+      if (cur === undefined) o.sp.set(name, y > 0 ? y : 0);
+      else if (y > 0 && (!cur || y < cur)) o.sp.set(name, y);
+    }
+    ansPts = [...byPlace.values()].map(o => ({water: o.water, ll: o.ll, list: [...o.sp].map(([n, y]) => ({n, y, c: ansCode(n)})).sort((x, z) => ANSORDER.indexOf(x.c) - ANSORDER.indexOf(z.c))}));
+    washes = w.status !== 'fulfilled' ? [] : w.value.filter(f => f.geometry && f.geometry.type === 'Point').map(f => {
+      const p = lc(f.properties);
+      return {name: cleanTxt(p.station_na) || 'Cleaning station', boat: /boat/i.test(p.station_type || ''), addr: cleanTxt(p.address), url: safeUrl(cleanTxt(p.website)), who: cleanTxt(p.type), ll: f.geometry.coordinates.slice(0, 2)};
+    });
+    if (w.status !== 'fulfilled') errs.ans = 'partly loaded'; else delete errs.ans;
+    if (meta.status === 'fulfilled') { const e = (meta.value && meta.value.editingInfo) || {}; ansEdit = Number(e.dataLastEditDate || e.lastEditDate); }
+    ansState = 'ok';
+    map.getSource('ans').setData(fc(ansPts.map((o, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: o.ll}, properties: {i, s: o.list[0].c}}))));
+    map.getSource('wash').setData(fc(washes.map((x, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: x.ll}, properties: {i, n: x.name}}))));
+    updateNotes();
+  }
+  function ansLive() {
+    const n = c => ansPts.filter(o => o.list.some(x => x.c === c)).length;
+    return `${plural(n('nzms'), 'place')} with New Zealand mudsnails, ${fmt(n('zm'))} with zebra mussels, ${fmt(n('rc'))} with rusty crayfish and ${fmt(n('ewm'))} with Eurasian watermilfoil. ` +
+      `${plural(washes.length, 'cleaning station')} listed as active.` + (ansEdit > 0 ? ` CPW last updated the list on ${longDate(ansEdit)}.` : '');
+  }
+  // the nearest recorded place within about a mile and a half, or within 5 miles on the same stream
+  function ansNear(P, stream) {
+    const core = streamCore(stream);
+    let best = null;
+    for (const o of ansPts) {
+      const d = hav(P, o.ll), oc = streamCore(o.water.replace(/#.*$/, '')), same = !!core && !!oc && (` ${oc} `.includes(` ${core} `) || ` ${core} `.includes(` ${oc} `));
+      if (d > (same ? 8047 : 2500)) continue;
+      const score = d - (same ? 6000 : 0);
+      if (!best || score < best.score) best = {o, d, same, score};
+    }
+    return best;
+  }
+  const nearWash = P => washes.map(x => ({x, d: hav(P, x.ll)})).filter(o => o.d < 40234).sort((a, b) => a.d - b.d)[0] || null;
   // ---------- map symbols drawn on a canvas ----------
   const ICONURL = {};
   function rrect(x, a, b, w, hh, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + hh, r); x.arcTo(a + w, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
@@ -1624,12 +2040,32 @@ function start() {
     };
     put('tr-up', 12, 12, arrow(true));
     put('tr-dn', 12, 12, arrow(false));
+    // closures: a white bar on red (closed) or amber (voluntary); a salvage is a white fish on green
+    const disc = (col, glyph) => x => { x.beginPath(); x.arc(10, 10, 8.3, 0, Math.PI * 2); x.fillStyle = col; x.fill(); x.lineWidth = 1.8; x.strokeStyle = '#ffffff'; x.stroke(); x.fillStyle = '#ffffff'; glyph(x); };
+    const bar = x => { rrect(x, 5, 8.5, 10, 3, 1.2); x.fill(); };
+    const fish = x => { x.beginPath(); x.ellipse(8.8, 10, 4, 2.5, 0, 0, Math.PI * 2); x.fill(); x.beginPath(); x.moveTo(12.2, 10); x.lineTo(15.4, 7.4); x.lineTo(15.4, 12.6); x.closePath(); x.fill(); };
+    put('cl-m', 20, 20, disc(CLOSCOL.m, bar));
+    put('cl-v', 20, 20, disc(CLOSCOL.v, bar));
+    put('cl-s', 20, 20, disc(CLOSCOL.s, fish));
+    // cleaning station: a white water drop on teal
+    put('an-wash', 20, 20, x => {
+      rrect(x, 1.5, 1.5, 17, 17, 4.5); x.fillStyle = '#0b7285'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#ffffff'; x.stroke(); x.fillStyle = '#ffffff';
+      x.beginPath(); x.moveTo(10, 4.2); x.bezierCurveTo(10, 4.2, 14.6, 9.4, 14.6, 12.2); x.arc(10, 12.2, 4.6, 0, Math.PI); x.bezierCurveTo(5.4, 9.4, 10, 4.2, 10, 4.2); x.fill();
+    });
+    // wildlife hatching, the way CPW draws severe winter range and concentration areas
+    const hatch = (col, vertical) => x => { x.fillStyle = col; if (vertical) x.fillRect(3.2, 0, 1.6, 8); else x.fillRect(0, 3.2, 8, 1.6); };
+    for (const k of Object.values(WKIND)) if (k.pat) put(k.pat, 8, 8, hatch(k.fc, k.pat !== 'wl-hb'));
   }
   function fillKeys() {
     $('#burnscale').replaceChildren(h('span', {style: `--c:${BURNCOL.b0}`}, `${YEAR - 2}–${YEAR}`), h('span', {style: `--c:${BURNCOL.b1}`}, `${YEAR - 7}–${YEAR - 3}`), h('span', {style: `--c:${BURNCOL.b2}`}, `2010–${YEAR - 8}`));
     $('#reckey').replaceChildren(...Object.entries(REC).map(([k, v]) => h('span', {class: 'chip'}, ICONURL[`rc-${k}`] ? h('img', {src: ICONURL[`rc-${k}`], alt: ''}) : null, v.label)));
     const sw = $('[data-l="rec"] ~ .mk');
     if (sw && ICONURL['rc-th']) { sw.style.backgroundImage = `url("${ICONURL['rc-th']}")`; sw.classList.add('img'); }
+    const img = id => ICONURL[id] ? h('img', {src: ICONURL[id], alt: ''}) : null;
+    $('#closkey').replaceChildren(h('span', {class: 'chip'}, h('i', {style: `--c:${CLOSCOL.m}`}), 'Closed stretch'), h('span', {class: 'chip'}, h('i', {class: 'dash', style: `--c:${CLOSCOL.v}`}), 'Voluntary stretch'),
+      h('span', {class: 'chip'}, img('cl-m'), 'Closed'), h('span', {class: 'chip'}, img('cl-v'), 'Voluntary'), h('span', {class: 'chip'}, img('cl-s'), 'Salvage, limits lifted'));
+    $('#anskey').replaceChildren(...ANSORDER.slice(0, 4).map(k => h('span', {class: 'chip'}, h('span', {class: 'dot', style: `background:${ANSSP[k].col};margin:0`}), ANSSP[k].label)),
+      h('span', {class: 'chip'}, img('an-wash'), 'Cleaning station'));
   }
 
   // ---------- cursor elevation from the terrain tiles ----------
@@ -1732,6 +2168,8 @@ function start() {
     pending($('#r-road'), 'Checking Forest Service roads…');
     pending($('#r-water'), 'Looking for water…');
     pending($('#r-trail'), 'Looking for trails…');
+    pending($('#r-wild'), 'Checking CPW wildlife ranges…');
+    arc(wildQ(ll), 20000).then(j => { if (t === tok) renderWild(j); }).catch(e => { console.warn('CPW wildlife ranges', e); if (t === tok) renderWild(null); });
     renderFlows(); renderSpots(); renderSnow();
     ensure('rec').then(() => { if (t === tok) renderSpots(); });
     ensure('snotel').then(() => { if (t === tok) renderSnow(); });
@@ -1762,7 +2200,7 @@ function start() {
       renderRoad(best, false, tol.road);
     }).catch(() => { if (t === tok) renderRoad(null, true, tol.road); });
 
-    const ws = {done: false};
+    const ws = {done: false, P, tolC: Math.max(tol.stream, 150)};
     Promise.allSettled([arc(qUrl(`${SVC.nhd}/6`, ll, tol.stream, 'gnis_name,fcode', true), 20000), arc(qUrl(`${SVC.nd}/5`, ll, tol.regs, 'LOC_ID', false)), arc(qUrl(`${SVC.nd}/12`, ll, 0, 'LOC_ID', false))])
       .then(([fl, rs, rl]) => {
         if (t !== tok) return;
@@ -1792,6 +2230,8 @@ function start() {
       renderWater(ws);
     });
     ensure('burn').then(() => { if (t === tok) { ws.burn = burnNear(P); renderWater(ws); } });
+    ensure('closures').then(() => { if (t === tok) renderWater(ws); });
+    ensure('ans').then(() => { if (t === tok) renderWater(ws); });
     Promise.allSettled([arc(qUrl(`${SVC.hph}/0`, ll, 40, 'OBJECTID', false), 15000), arc(qUrl(`${SVC.hph}/2`, ll, 40, 'OBJECTID', false), 15000)]).then(([a, b]) => {
       if (t !== tok) return;
       const hit = r => r.status === 'fulfilled' && (r.value.features || []).length > 0;
@@ -1896,6 +2336,7 @@ function start() {
     }
     if (more.length) out.push(h('div', {class: 'tags'}, more));
     const tags = [];
+    if (closState === 'ok') for (const {c, d} of closNear(ws.P, ws.tolC)) tags.push(h('div', {}, h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSTAG[c.c]), ' ', closText(c, d)));
     if (ws.gold) tags.push(h('div', {}, h('span', {class: 'b gold'}, 'Gold Medal'), ' ', ws.gold));
     if (ws.regs) tags.push(h('div', {}, h('span', {class: 'b warn'}, 'Special regulations'), ' Check CPW rules for this water.'));
     if (ws.cutt === 'ct') tags.push(h('div', {}, h('span', {class: 'b cut'}, 'Native cutthroat'), ' CPW crucial habitat for native cutthroat trout. Check the regulations before you keep a fish.'));
@@ -1905,8 +2346,46 @@ function start() {
       tags.push(h('div', {}, h('span', {class: 'b fire'}, 'Burn scar'), ' ', ws.burn.inside ? `Inside the ${x.year} ${x.name} (${fmt(x.acres)} acres).` : `The ${x.year} ${x.name} burned ${distTxt(ws.burn.d)} away.`,
         YEAR - x.year <= 5 ? ' Recent burns flood easily, so heavy rain upstream can muddy the water for days.' : ''));
     }
+    const an = ansState === 'ok' ? ansNear(ws.P, name) : null;
+    if (an) {
+      const w = nearWash(ws.P);
+      tags.push(h('div', {}, h('span', {class: 'b ans'}, 'Invasive species'), ' ',
+        `${an.o.list.map(x => x.y ? `${x.n} (${x.y})` : x.n).join(', ')} recorded ${an.d < 300 ? 'here' : `${distTxt(an.d)} away`}, in ${an.o.water}. Clean, drain and dry your gear before the next water.`,
+        w ? ` Nearest cleaning station: ${w.x.name}, ${distTxt(w.d)} away.` : ''));
+    }
     if (tags.length) out.push(h('div', {class: 'tags'}, tags));
     $('#r-water').replaceChildren(...out);
+  }
+  const CLOSBADGE = {m: 'bad', v: 'vol', s: 'ok'};
+  const notJustCpw = s => s && !/^cpw fishing closure\.?$/i.test(s) ? s : '';
+  function closText(c, d) {
+    const why = notJustCpw(c.reason);
+    return [`${[c.water, c.loc].filter(Boolean).join(', ')}${c.g === 'p' && d > 200 ? ` (${distTxt(d)} away)` : ''}: ${closWhen(c)}.${why ? ` ${/[.!]$/.test(why) ? why : why + '.'}` : ''} `,
+      c.url ? h('a', {href: c.url, target: '_blank', rel: 'noopener'}, 'Notice') : null];
+  }
+  // every CPW wildlife polygon layer checked at the clicked spot in one request; the migration pattern lines are left out
+  const WQ_DEFS = encodeURIComponent(JSON.stringify(Object.fromEntries(WVAR.filter(v => !WKIND[v.k].line).map(v => [v.id, WDEF[v.id] || '1=1']))));
+  const wildQ = ll => `${SVC.species}/query?layerDefs=${WQ_DEFS}&geometry=${encodeURIComponent(JSON.stringify({x: +ll.lng.toFixed(6), y: +ll.lat.toFixed(6), spatialReference: {wkid: 4326}}))}` +
+    '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&returnCountOnly=true&f=json';
+  function renderWild(j) {
+    const el = $('#r-wild');
+    if (!j || !Array.isArray(j.layers)) { pending(el, 'The CPW wildlife service did not answer.'); return; }
+    const hit = new Set(j.layers.filter(l => Number(l.count) > 0).map(l => Number(l.id))), out = [], tags = [];
+    for (const [sp, name] of WSP) {
+      const vs = WVAR.filter(v => v.sp === sp && hit.has(v.id));
+      if (!vs.length) continue;
+      // an overall range only says the animal lives here, so it's left out when a more specific area is listed; each rattlesnake layer names its own snake
+      const show = sp === 'rattle' || vs.every(v => v.k === 'overall') ? vs : vs.filter(v => v.k !== 'overall');
+      out.push(h('div', {}, h('span', {class: 't'}, name), ': ', show.map(v => {
+        const now = v.w && inRange(TODAY_DOY, [doy(v.w[0], v.w[1]), doy(v.w[2], v.w[3])]);
+        return `${v.s}${v.w ? ` (${winTxt(v.w)}${now ? ', now' : ''})` : ''}`;
+      }).join(', ')));
+      if (vs.some(v => v.k === 'conflict')) tags.push(h('div', {}, h('span', {class: 'b bad'}, `${name} conflict area`), ' ',
+        sp === 'bear' ? 'CPW has logged two or more confirmed bear complaints in a season around here.' : 'CPW has recorded mountain lion incidents with people, pets or livestock around here.'));
+    }
+    if (!out.length) { pending(el, 'No CPW-mapped range here for moose, elk, black bears, mountain lions, wild turkeys or rattlesnakes.'); return; }
+    if (tags.length) out.push(h('div', {class: 'tags'}, tags));
+    el.replaceChildren(...out);
   }
   function renderTrail(c, failed, tolM) {
     const el = $('#r-trail');
@@ -2125,6 +2604,29 @@ function start() {
     else if (id === 'spots') spotCard(p);
     else if (id === 'gold' || id === 'gold-case') featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, p.WATERNAME || 'Gold Medal stream'), p.Gold_Medal_Stretch ? h('div', {class: 's'}, p.Gold_Medal_Stretch) : null);
     else if (id === 'goldlake') featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, p.NAME || p.DOW_NAME || 'Gold Medal lake'));
+    else if (id === 'clos-pt' || id === 'clos-line' || id === 'clos-vol') closureCard(closures[p.i]);
+    else if (id === 'ans') ansCard(ansPts[p.i]);
+    else if (id === 'ans-wash') washCard(washes[p.i]);
+  }
+  function closureCard(c) {
+    if (!c) return;
+    const when = closWhen(c), why = notJustCpw(c.reason);
+    featBox(h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSCARD[c.c]), h('h2', {}, c.water), c.loc ? h('div', {class: 's'}, c.loc) : null,
+      h('div', {class: 's'}, when[0].toUpperCase() + when.slice(1)), why ? h('div', {class: 's'}, why) : null,
+      c.url ? h('a', {href: c.url, target: '_blank', rel: 'noopener'}, /cpw\.state\.co\.us/i.test(c.url) ? 'CPW notice' : 'Notice') : null);
+  }
+  function ansCard(o) {
+    if (!o) return;
+    featBox(h('span', {class: 'b ans'}, 'Invasive species'), h('h2', {}, o.water),
+      o.list.map(x => h('div', {class: 's'}, h('span', {class: 'dot', style: `background:${ANSSP[x.c].col}`}), h('span', {class: 't'}, x.n), x.y ? `, recorded ${x.y}` : '')),
+      h('div', {class: 's'}, 'Clean, drain and dry waders, boots, boats and dogs before your next water.'),
+      h('a', {href: 'https://cpw.state.co.us/aquatic-nuisance-species', target: '_blank', rel: 'noopener'}, 'CPW invasive species page'));
+  }
+  function washCard(x) {
+    if (!x) return;
+    featBox(h('span', {class: 'b ok'}, x.boat ? 'Boat cleaning station' : 'Wader cleaning station'), h('h2', {}, x.name), x.addr ? h('div', {class: 's'}, x.addr) : null,
+      h('div', {class: 's'}, x.boat ? 'For canoes, kayaks, paddleboards and other boats without motors' : 'For cleaning waders, boots and fishing gear'),
+      x.url ? h('a', {href: x.url, target: '_blank', rel: 'noopener'}, 'Website') : null);
   }
   // ---------- gauge card: 7-day graph, change since yesterday, NWS river forecast ----------
   async function flowSeries(g) {
@@ -2367,7 +2869,7 @@ function start() {
     try { await navigator.clipboard.writeText($('#i-ll').textContent); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Copy failed'; }
     setTimeout(() => { b.textContent = 'Copy'; }, 1400);
   });
-  const CLICKABLE = ['gauges', 'snotel', 'rec', 'spots', 'gold', 'gold-case', 'goldlake'];
+  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'gold', 'gold-case', 'goldlake'];
   map.on('click', e => {
     const ids = CLICKABLE.filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
     let f = null;
