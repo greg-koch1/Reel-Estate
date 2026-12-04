@@ -1,0 +1,75 @@
+# One-time job: copies the exact npm releases the map uses into vendor/, so the site
+# serves its own copies instead of loading them from unpkg and Google Fonts.
+# It runs once, when this file is pushed, and is removed in the next commit.
+# To update a library later, put this file back with the new version numbers.
+name: Copy map libraries into vendor
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/vendor.yml']
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the packages from npm and commit the files the map needs
+        env:
+          TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          W=$(mktemp -d)
+          LOG=vendor/SOURCES.md
+          mkdir -p vendor/maplibre-gl/5.24.1 vendor/maplibre-contour/0.1.1 vendor/public-sans
+          {
+            echo "# Vendored files"
+            echo
+            echo "Copied from the npm registry on $(date -u '+%Y-%m-%d %H:%M UTC') by a one-time GitHub Action."
+            echo "npm checks each package against the registry's published integrity hash when it downloads it."
+            echo
+          } > "$LOG"
+          get() {  # npm spec, work folder
+            mkdir -p "$W/$2"
+            ( cd "$W/$2" && npm pack "$1" --json > pack.json 2> err.txt && tar -xzf ./*.tgz ) || { echo "- $1: download failed: $(tail -3 "$W/$2/err.txt")" >> "$LOG"; return 1; }
+            local tgz; tgz=$(ls "$W/$2"/*.tgz)
+            node -e '
+              const p = require(process.argv[1])[0], fs = require("fs"), c = require("crypto");
+              const mine = "sha512-" + c.createHash("sha512").update(fs.readFileSync(process.argv[2])).digest("base64");
+              console.log(`- ${p.name}@${p.version}: registry integrity ${p.integrity}; tarball hashes to ${mine === p.integrity ? "the same value" : "A DIFFERENT VALUE " + mine}`);
+            ' "$W/$2/pack.json" "$tgz" >> "$LOG"
+            echo "  registry says: $(npm view "$1" dist.integrity 2>/dev/null | tail -1)" >> "$LOG"
+          }
+          take() {  # source file, destination folder
+            if [ -f "$1" ]; then cp "$1" "$2/" && echo "  copied ${1#$W/*/package/} to $2" >> "$LOG"; else echo "  MISSING ${1#$W/*/package/}" >> "$LOG"; fi
+          }
+          if get maplibre-gl@5.24.1 ml; then
+            take "$W/ml/package/dist/maplibre-gl.js" vendor/maplibre-gl/5.24.1
+            take "$W/ml/package/dist/maplibre-gl.css" vendor/maplibre-gl/5.24.1
+            for f in "$W"/ml/package/LICENSE*; do take "$f" vendor/maplibre-gl/5.24.1; done
+          fi
+          if get maplibre-contour@0.1.1 mc; then
+            take "$W/mc/package/dist/index.min.js" vendor/maplibre-contour/0.1.1
+            for f in "$W"/mc/package/LICENSE*; do take "$f" vendor/maplibre-contour/0.1.1; done
+          fi
+          if get @fontsource/public-sans@5 ps; then
+            for wt in 400 500 600 700; do for sub in latin latin-ext; do take "$W/ps/package/files/public-sans-$sub-$wt-normal.woff2" vendor/public-sans; done; done
+            for f in "$W"/ps/package/LICENSE*; do take "$f" vendor/public-sans; done
+            take "$W/ps/package/400.css" vendor/public-sans
+          fi
+          {
+            echo
+            echo "## Package contents seen"
+            echo
+            echo '```'
+            for d in ml mc ps; do [ -d "$W/$d/package" ] && (cd "$W/$d/package" && find . -maxdepth 2 | sort | head -80); done
+            echo '```'
+          } >> "$LOG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add vendor
+          git commit -m "Copy MapLibre GL JS 5.24.1, maplibre-contour 0.1.1 and Public Sans from npm into vendor/"
+          git push origin HEAD:main
