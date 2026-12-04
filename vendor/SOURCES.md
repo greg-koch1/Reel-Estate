@@ -23,7 +23,18 @@ npm checks each package against the registry's published integrity hash when it 
   copied files/public-sans-latin-700-normal.woff2 to vendor/public-sans
   copied files/public-sans-latin-ext-700-normal.woff2 to vendor/public-sans
   copied LICENSE to vendor/public-sans
-  copied 400.css to vendor/public-sans
+  copied 400.css to vendor/public-sans (used only for its unicode ranges, then removed)
+
+## Added by hand
+
+- `public-sans/public-sans.css`: `@font-face` rules for the Latin and Latin Extended files above, with the unicode ranges from Fontsource's `400.css`.
+- `glyphs/Open Sans Semibold/`: the 256 map label glyph files (SDF protobuf, `{range}.pbf`) that MapLibre's demo server, demotiles.maplibre.org, serves. Copied from the `gh-pages` branch of github.com/maplibre/demotiles at commit 601ae60796ceceda2cbd2ed3d2ea92d17a84be4b. `Open Sans LICENSE.txt` is the Apache License 2.0 that github.com/openmaptiles/fonts lists for Open Sans.
+
+## Licenses
+
+- MapLibre GL JS and maplibre-contour: BSD 3-Clause (`LICENSE.txt`, `LICENSE` next to each file).
+- Public Sans: SIL Open Font License 1.1 (`public-sans/LICENSE`).
+- Open Sans glyphs: Apache License 2.0 (`glyphs/Open Sans LICENSE.txt`).
 
 ## Package contents seen
 

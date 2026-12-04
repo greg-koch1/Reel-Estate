@@ -4,10 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Reel Estate · Colorado trout water</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<!-- The page font and the map library are served from this site (vendor/). A copy of this file opened on its own, without that folder, falls back to Google Fonts and unpkg. -->
+<link rel="stylesheet" href="vendor/public-sans/public-sans.css" onerror="this.onerror=null;this.href='https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;display=swap'">
+<link rel="stylesheet" href="vendor/maplibre-gl/5.24.1/maplibre-gl.css" onerror="this.onerror=null;this.href='https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css'">
 <style>
 /* VOICE   everyday field tool: calm, exact, the map does the talking
    IDEA    the legend card of a USGS quad clipped onto a live map: water blue, Gold Medal gold, trail red, land tints
@@ -102,7 +101,9 @@ a{color:var(--water);font-weight:600}
 .mk.cutt{border:0;background:linear-gradient(rgba(194,37,92,.5),rgba(194,37,92,.5)) center/100% 8px no-repeat}
 .mk.clos{border:0;background:linear-gradient(90deg,#c92a2a 0 55%,transparent 55% 62%,#e67700 62%) center/100% 4px no-repeat}
 .mk.ans{border:0;background:radial-gradient(circle at 25% 50%,#8c510a 0 3.2px,transparent 3.8px),radial-gradient(circle at 75% 50%,#343a40 0 3.2px,transparent 3.8px)}
-.mk.wild{background:rgba(255,255,190,.8);border:1.5px solid #737300}
+.mk.wild{background:#f6f4ee;border:1.5px solid #868e96}
+.key.wkey{margin:0 0 8px}
+.wkey .mk{width:18px;height:12px;border-radius:2px}
 .wvl{display:grid;margin:0 0 6px 27px}
 .wv{display:grid;grid-template-columns:18px 22px minmax(0,1fr);align-items:center;gap:9px;min-height:30px;font-size:13.5px;line-height:1.25;cursor:pointer}
 .wv input{width:16px;height:16px;margin:0;accent-color:var(--water)}
@@ -325,7 +326,8 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <input class="tog" type="checkbox" data-g="wild" aria-label="Show the Wildlife layers">
       </div>
       <div class="gb" id="gb-wild">
-        <p class="cap" style="margin-left:0">Ranges and seasonal areas mapped by Colorado Parks and Wildlife. Turn on an animal, then pick which of its layers to show.</p>
+        <p class="cap" style="margin-left:0">Ranges and seasonal areas mapped by Colorado Parks and Wildlife. Turn on an animal, then pick which of its layers to show. Each animal has its own color, and the hatching shows the kind of area. Tighter hatching marks a concentration area.</p>
+        <div class="key wkey" id="wildkey"></div>
         <label class="it"><input type="checkbox" data-l="moose"><i class="mk wild"></i><span>Moose</span><em data-note="moose"></em></label>
         <div data-key="moose" hidden></div>
         <label class="it"><input type="checkbox" data-l="elk"><i class="mk wild"></i><span>Elk</span><em data-note="elk"></em></label>
@@ -381,8 +383,10 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 
 <div id="status" aria-hidden="true"><span id="s-ll">Point at the map</span><span id="s-el"></span></div>
 
-<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-<script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"></script>
+<script src="vendor/maplibre-gl/5.24.1/maplibre-gl.js"></script>
+<script>window.maplibregl || document.write('<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"><\/script>');</script>
+<script src="vendor/maplibre-contour/0.1.1/index.min.js"></script>
+<script>window.mlcontour || document.write('<script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"><\/script>');</script>
 <script>
 {
 const $ = (s, r = document) => r.querySelector(s);
@@ -692,28 +696,48 @@ function start() {
   // ---------- wildlife: CPW species activity mapping. One switch per animal; its CPW layers are picked in the list under it ----------
   const WSP = [['moose', 'Moose'], ['elk', 'Elk'], ['bear', 'Black bear'], ['lion', 'Mountain lion'], ['turkey', 'Wild turkey'], ['rattle', 'Rattlesnakes']];
   const WSPNAME = Object.fromEntries(WSP);
-  // CPW draws each kind of area the same way for every animal; these follow its colors, a little stronger so they read on the topo map
-  const WKIND = {
-    overall: {fc: '#ffffbe', fo: 0.3, lc: '#737300', tc: '#4d4d00', z: 0},
-    summer: {fc: '#ffbee8', fo: 0.35, lc: '#e600a9', tc: '#99006f', z: 1},
-    winter: {fc: '#bcdcf7', fo: 0.4, lc: '#4f95f0', tc: '#1d5aa8', z: 1},
-    resident: {fc: '#d7c29e', fo: 0.35, lc: '#6b6b6b', tc: '#4e4e4e', z: 1},
-    limited: {fc: '#a87000', fo: 0.22, lc: '#734c00', tc: '#5c3d00', z: 1},
-    priority: {fc: '#a900e6', fo: 0.1, lc: '#a900e6', tc: '#6f0099', z: 2, lw: 1.6},
-    potential: {fc: '#e8beff', fo: 0.4, lc: '#c264ff', tc: '#7a2ea8', z: 2},
-    sumconc: {fc: '#df73ff', fo: 0.35, lc: '#b44ae0', tc: '#7a1fa3', z: 3},
-    fallconc: {fc: '#e69800', fo: 0.35, lc: '#a87000', tc: '#7a5200', z: 3},
-    prod: {fc: '#a3ff73', fo: 0.4, lc: '#00734c', tc: '#00593b', z: 3},
-    conc: {pat: 'wl-vg', fc: '#38a800', lc: '#38a800', tc: '#2b7a00', z: 3},
-    wconc: {pat: 'wl-vn', fc: '#002673', lc: '#002673', tc: '#002673', z: 4},
-    severe: {pat: 'wl-hb', fc: '#005ce6', lc: '#005ce6', tc: '#004bb8', z: 4},
-    roost: {fc: '#ffff73', fo: 0.6, lc: '#e69800', tc: '#8a5c00', z: 5},
-    corridor: {fc: '#e60000', fo: 0.08, lc: '#e60000', tc: '#a30000', z: 5, lw: 1.8},
-    crossing: {fc: '#ff730e', fo: 0.25, lc: '#ff730e', tc: '#b34d00', z: 6, lw: 1.6},
-    conflict: {fc: '#730000', fo: 0.3, lc: '#730000', tc: '#730000', z: 6, lw: 1.4},
-    pattern: {lc: '#e60000', tc: '#a30000', z: 7, line: true}
+  // each animal has its own color, and the hatching says what kind of area it is: dots for the overall range, ／ summer, ＼ winter,
+  // ✕ severe winter and human conflict, ＋ calving and nesting, — year-round and habitat, | corridors; tighter lines mark concentration areas.
+  // Every stroke has a thin white edge, so the hatching reads on the topo map, on satellite imagery and over the other layers
+  const WCOL = {moose: '#0b7285', elk: '#c2410c', bear: '#343a40', lion: '#a16207', turkey: '#7e22ce', rattle: '#4d7c0f'};
+  // hatch tiles in CSS pixels, drawn at twice that size: n is the tile size (h its height if different), a the line angles, w the line width.
+  // Overall ranges cover much of the state, so their dots stay small and sparse
+  const WTEX = {
+    dots: {n: 12, dots: true},
+    fwd: {n: 10, a: [45]},
+    fwdD: {n: 7, a: [45], w: 1.4},
+    back: {n: 10, a: [135]},
+    backD: {n: 7, a: [135], w: 1.4},
+    cross: {n: 8, a: [45, 135], w: 1.1},
+    plus: {n: 8, a: [0, 90], w: 1.1},
+    horiz: {n: 7.5, a: [0]},
+    vert: {n: 7.5, a: [90]},
+    vertD: {n: 5, a: [90], w: 1.4},
+    dash: {n: 12, h: 7.5, dash: true}
   };
-  // [CPW layer id, animal, kind, name in the list, name on the map and in the spot card, season as [month, day, month, day] where CPW gives fixed dates]
+  // the hatching for each kind of area and its drawing order; the very small areas (highway crossings, roost sites) are solid so they don't vanish
+  const WKIND = {
+    overall: {t: 'dots', z: 0},
+    limited: {t: 'dash', z: 1},
+    resident: {t: 'horiz', z: 1},
+    priority: {t: 'horiz', z: 1},
+    potential: {t: 'horiz', z: 1},
+    summer: {t: 'fwd', z: 2},
+    winter: {t: 'back', z: 2},
+    corridor: {t: 'vert', z: 3},
+    prod: {t: 'plus', z: 3},
+    sumconc: {t: 'fwdD', z: 4},
+    wconc: {t: 'backD', z: 4},
+    fallconc: {t: 'vertD', z: 4},
+    conc: {t: 'vertD', z: 4},
+    severe: {t: 'cross', z: 5},
+    conflict: {t: 'cross', z: 6, lw: 1.5},
+    crossing: {solid: true, z: 6, lw: 1.3},
+    roost: {solid: true, z: 6, lw: 1.3},
+    pattern: {line: true, z: 7}
+  };
+  // [CPW layer id, animal, kind, name in the list, name on the map and in the spot card, season as [month, day, month, day] where CPW gives fixed dates,
+  //  hatching when it differs from its kind's]
   const WVAR = [
     [85, 'moose', 'overall', 'Overall range', 'overall range'],
     [83, 'moose', 'summer', 'Summer range', 'summer range'],
@@ -746,9 +770,11 @@ function start() {
     [200, 'turkey', 'prod', 'Nesting areas', 'nesting area', [3, 15, 8, 15]],
     [199, 'turkey', 'roost', 'Roost sites', 'roost site'],
     [160, 'rattle', 'overall', 'Prairie and western rattlesnakes', 'prairie and western rattlesnake range'],
-    [147, 'rattle', 'overall', 'Massasauga', 'massasauga range'],
+    [147, 'rattle', 'overall', 'Massasauga', 'massasauga range', null, 'vert'],
     [148, 'rattle', 'potential', 'Massasauga potential habitat', 'massasauga potential habitat']
-  ].map(([id, sp, k, n, s, w]) => ({id, sp, k, n, s, w: w || null}));
+  ].map(([id, sp, k, n, s, w, t]) => ({id, sp, k, n, s, w: w || null, t: t || null}));
+  const wildTex = v => v.t || WKIND[v.k].t || '';
+  const wildPatId = v => WKIND[v.k].line || WKIND[v.k].solid ? '' : `wp-${v.sp}-${wildTex(v)}`;
   const WBYID = new Map(WVAR.map(v => [v.id, v]));
   // the rattlesnake layers name the snake themselves; the others get the animal's name in front
   const wildLabel = v => v.sp === 'rattle' ? v.s[0].toUpperCase() + v.s.slice(1) : `${WSPNAME[v.sp]} ${v.s}`;
@@ -757,12 +783,48 @@ function start() {
   const wv = {}, wvSet = new Set();
   const winTxt = w => `${MON[w[0] - 1]} ${w[1]}–${MON[w[2] - 1]} ${w[3]}`;
   const hexA = (c, a) => `rgba(${parseInt(c.slice(1, 3), 16)},${parseInt(c.slice(3, 5), 16)},${parseInt(c.slice(5, 7), 16)},${a})`;
-  function wildSwatch(k) {
-    const K = WKIND[k];
-    if (K.line) return `border:0;background:repeating-linear-gradient(90deg,${K.lc} 0 5px,transparent 5px 8px) center/100% 2.5px no-repeat`;
-    if (K.pat) return `border:1.5px solid ${K.lc};background:repeating-linear-gradient(${K.pat === 'wl-hb' ? '0deg' : '90deg'},${K.fc} 0 1.5px,transparent 1.5px 4px)`;
-    return `border:1.5px solid ${K.lc};background:${hexA(K.fc, Math.min(1, K.fo * 1.8 + 0.1))}`;
+  // one hatch tile drawn on a canvas, shared by the map and the swatches in the panel
+  const wildPats = new Map();
+  function wildPat(col, tex) {
+    const key = `${col}|${tex}`;
+    if (wildPats.has(key)) return wildPats.get(key);
+    const T = WTEX[tex], R = 2, W = T.n, H = T.h || T.n, w = T.w || 1.2, e = 0.6, halo = 'rgba(255,255,255,0.85)';
+    const c = document.createElement('canvas');
+    c.width = Math.round(W * R); c.height = Math.round(H * R);
+    const x = c.getContext('2d');
+    x.scale(R, R);
+    if (T.dots) {
+      for (const [r, st] of [[1.05 + e, halo], [1.05, col]]) for (const [px, py] of [[W / 4, H / 4], [3 * W / 4, 3 * H / 4]]) { x.beginPath(); x.arc(px, py, r, 0, 2 * Math.PI); x.fillStyle = st; x.fill(); }
+    } else {
+      // one line of each angle per tile, so the tiles join seamlessly: ／ is x + y = k, ＼ is x − y = k
+      const segs = T.dash ? [[W * 0.15, H / 2, W * 0.65, H / 2]] : [];
+      for (const a of T.a || []) {
+        if (a === 0) segs.push([-1, H / 2, W + 1, H / 2]);
+        else if (a === 90) segs.push([W / 2, -1, W / 2, H + 1]);
+        else if (a === 45) for (const k of [W / 2, 1.5 * W]) segs.push([k + 1, -1, k - W - 1, W + 1]);
+        else for (const k of [-W / 2, W / 2]) segs.push([k - 1, -1, k + W + 1, W + 1]);
+      }
+      x.lineCap = T.dash ? 'round' : 'butt';
+      for (const [lw, st] of [[w + 2 * e, halo], [w, col]]) {
+        x.lineWidth = lw; x.strokeStyle = st;
+        for (const [x0, y0, x1, y1] of segs) { x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke(); }
+      }
+    }
+    const o = {c, url: c.toDataURL(), w: W, h: H};
+    wildPats.set(key, o);
+    return o;
   }
+  // swatches sit on a light, map-like background in both light and dark mode
+  const WSWBG = '#f6f4ee';
+  function texSwatch(col, tex) { const P = wildPat(col, tex); return `border:1.5px solid ${col};background:${WSWBG} url("${P.url}") 0 0/${P.w}px ${P.h}px repeat`; }
+  function wildSwatch(v) {
+    const col = WCOL[v.sp], K = WKIND[v.k];
+    if (K.line) return `border:0;background:repeating-linear-gradient(90deg,${col} 0 5px,transparent 5px 8px) center/100% 2.5px no-repeat`;
+    if (K.solid) return `border:1.5px solid ${col};background:linear-gradient(${hexA(col, 0.4)},${hexA(col, 0.4)}),${WSWBG}`;
+    return texSwatch(col, wildTex(v));
+  }
+  // the key under the Wildlife heading, in a neutral gray
+  const WKEY = [['dots', 'Overall range'], ['fwd', 'Summer'], ['back', 'Winter'], ['cross', 'Severe winter, conflict'], ['plus', 'Calving, nesting'], ['horiz', 'Year-round, habitat']];
 
   // ---------- snow seen from satellite: the latest cloud-free pass in recent days, from NASA GIBS tiles ----------
   // GIBS serves palette PNGs whose palette index is the value: 0-100 is the snow index, higher indexes are classes (cloud, night, water...)
@@ -953,13 +1015,16 @@ function start() {
     {id: 'contour-line', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 10, layout: vis('contour-line'), paint: {'line-color': cc.line, 'line-width': ['match', ['get', 'level'], 1, 1.1, 0.5]}},
     {id: 'contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 11, filter: ['>', ['get', 'level'], 0], layout: {...vis('contour-label'), 'symbol-placement': 'line', 'text-size': 10, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], "'"], 'text-font': ['Open Sans Semibold']}, paint: {'text-color': cc.text, 'text-halo-color': cc.halo, 'text-halo-width': 1.2}}
   );
-  // wildlife areas sit under the streams so the water stays readable; one source holds every CPW layer that's switched on
-  const wildWidth = ['interpolate', ['linear'], ['zoom'], 6, ['*', 0.7, ['get', 'lw']], 12, ['*', 1.5, ['get', 'lw']]];
+  // wildlife areas sit under the streams so the water stays readable; one source holds every CPW layer that's switched on.
+  // Hatching (or a solid tint for tiny areas), then a white casing and the animal's colored edge
+  const wildWidth = ['interpolate', ['linear'], ['zoom'], 6, ['*', 0.9, ['get', 'lw']], 12, ['*', 1.8, ['get', 'lw']]];
+  const wildCase = ['interpolate', ['linear'], ['zoom'], 6, ['+', 1.6, ['*', 0.9, ['get', 'lw']]], 12, ['+', 2.6, ['*', 1.8, ['get', 'lw']]]];
   layers.push(
-    {id: 'wild-fill', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['==', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-color': ['get', 'fc'], 'fill-opacity': ['get', 'fo']}},
-    {id: 'wild-hatch', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['!=', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-pattern': ['get', 'pat'], 'fill-opacity': 0.85}},
-    {id: 'wild-line', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'p'], layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': ['get', 'lc'], 'line-opacity': 0.85, 'line-width': wildWidth}},
-    {id: 'wild-mig', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'l'], layout: {visibility: 'none', 'line-join': 'round'}, paint: {'line-color': ['get', 'lc'], 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.3, 12, 2.6], 'line-dasharray': [2.2, 1.6]}},
+    {id: 'wild-fill', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['==', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-color': ['get', 'lc'], 'fill-opacity': ['get', 'fo']}},
+    {id: 'wild-hatch', type: 'fill', source: 'wild', filter: ['all', ['==', ['get', 'g'], 'p'], ['!=', ['get', 'pat'], '']], layout: {visibility: 'none', 'fill-sort-key': ['get', 'z']}, paint: {'fill-pattern': ['get', 'pat']}},
+    {id: 'wild-case', type: 'line', source: 'wild', layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': wildCase}},
+    {id: 'wild-line', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'p'], layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': ['get', 'lc'], 'line-width': wildWidth}},
+    {id: 'wild-mig', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'l'], layout: {visibility: 'none', 'line-join': 'round'}, paint: {'line-color': ['get', 'lc'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.4, 12, 2.8], 'line-dasharray': [2.2, 1.6]}},
     {id: 'hydro', type: 'raster', source: 'hydro', layout: vis('hydro')},
     {id: 'regs', type: 'raster', source: 'regs', layout: vis('regs'), paint: {'raster-opacity': 0.9}},
     {id: 'cutt2-fill', type: 'fill', source: 'cutt2', layout: vis('cutt2-fill'), paint: {'fill-color': CUTCOL.ns, 'fill-opacity': 0.16}},
@@ -1015,9 +1080,12 @@ function start() {
 
   const hadHash = !!location.hash;
   const startView = (!hadHash && st.view) ? {center: st.view.c, zoom: st.view.z} : {center: [EXAMPLE.lng, EXAMPLE.lat], zoom: 11.5};
+  // label glyphs are served with the page (vendor/glyphs). A copy opened straight from disk can't fetch files, so it uses MapLibre's demo server;
+  // if a range is missing anyway, MapLibre draws those letters itself with a local font
+  const GLYPHS = location.protocol === 'file:' ? 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf' : `${new URL('vendor/glyphs/', location.href).href}{fontstack}/{range}.pbf`;
   let map;
   try {
-    map = new maplibregl.Map({container: 'map', style: {version: 8, glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf', sources, layers},
+    map = new maplibregl.Map({container: 'map', style: {version: 8, glyphs: GLYPHS, sources, layers},
       center: startView.center, zoom: startView.zoom, minZoom: 4.5, maxZoom: 18, maxPitch: 75, hash: true, attributionControl: {compact: true}});
   } catch (e) {
     console.error(e);
@@ -1155,7 +1223,7 @@ function start() {
   }
 
   // ---------- wildlife layers: each CPW layer loads statewide once, the first time it's picked, simplified to about 40 m ----------
-  const WILD_IDS = ['wild-fill', 'wild-hatch', 'wild-line', 'wild-mig', 'wild-label'];
+  const WILD_IDS = ['wild-fill', 'wild-hatch', 'wild-case', 'wild-line', 'wild-mig', 'wild-label'];
   const wildData = new Map(), wildReq = new Map(), wildFailed = new Map();
   let wildEdit = NaN, wildMetaP = null;
   // the first time an animal is switched on, its overall range is picked
@@ -1186,7 +1254,7 @@ function start() {
   }
   function ensureWild(v) {
     if (wildData.has(v.id) || wildReq.has(v.id) || Date.now() - (wildFailed.get(v.id) || 0) < 60000) return;
-    const K = WKIND[v.k], props = {v: v.id, g: K.line ? 'l' : 'p', fc: K.fc || K.lc, fo: K.fo || 0, lc: K.lc, lw: K.lw || 1, pat: K.pat || '', z: K.z, tc: K.tc, lbl: wildLabel(v)};
+    const K = WKIND[v.k], props = {v: v.id, g: K.line ? 'l' : 'p', lc: WCOL[v.sp], fo: K.solid ? 0.4 : 0, lw: K.lw || 1, pat: wildPatId(v), z: K.z, tc: WCOL[v.sp], lbl: wildLabel(v)};
     busy[v.sp] = (busy[v.sp] || 0) + 1;
     updateNotes();
     // all CPW species layers are published together, so one layer's edit date dates them all
@@ -1203,13 +1271,17 @@ function start() {
       updateNotes();
     }));
   }
-  // the list of CPW layers under each animal, with a swatch drawn the way the map draws it
+  // the list of CPW layers under each animal, with a swatch drawn the way the map draws it; the animal's own swatch shows its color
   function buildWildLists() {
+    const key = $('#wildkey');
+    if (key) key.replaceChildren(...WKEY.map(([t, label]) => h('span', {class: 'chip'}, h('i', {class: 'mk', style: texSwatch('#5c6670', t)}), label)));
     for (const [sp, name] of WSP) {
+      const sw = $(`[data-l="${sp}"] ~ .mk`);
+      if (sw) sw.style.cssText = texSwatch(WCOL[sp], 'fwd');
       const box = $(`[data-key="${sp}"]`);
       if (!box) continue;
       box.replaceChildren(h('div', {class: 'wvl', role: 'group', 'aria-label': `${name} layers`}, WVAR.filter(v => v.sp === sp).map(v =>
-        h('label', {class: 'wv'}, h('input', {type: 'checkbox', 'data-wv': v.id}), h('i', {class: 'mk', style: wildSwatch(v.k)}),
+        h('label', {class: 'wv'}, h('input', {type: 'checkbox', 'data-wv': v.id}), h('i', {class: 'mk', style: wildSwatch(v)}),
           h('span', {}, v.n, v.w ? h('small', {}, winTxt(v.w)) : null)))));
     }
   }
@@ -2054,9 +2126,13 @@ function start() {
       rrect(x, 1.5, 1.5, 17, 17, 4.5); x.fillStyle = '#0b7285'; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#ffffff'; x.stroke(); x.fillStyle = '#ffffff';
       x.beginPath(); x.moveTo(10, 4.2); x.bezierCurveTo(10, 4.2, 14.6, 9.4, 14.6, 12.2); x.arc(10, 12.2, 4.6, 0, Math.PI); x.bezierCurveTo(5.4, 9.4, 10, 4.2, 10, 4.2); x.fill();
     });
-    // wildlife hatching, the way CPW draws severe winter range and concentration areas
-    const hatch = (col, vertical) => x => { x.fillStyle = col; if (vertical) x.fillRect(3.2, 0, 1.6, 8); else x.fillRect(0, 3.2, 8, 1.6); };
-    for (const k of Object.values(WKIND)) if (k.pat) put(k.pat, 8, 8, hatch(k.fc, k.pat !== 'wl-hb'));
+    // wildlife hatching: one tile for each animal and kind of hatching it uses, the same tiles as the panel swatches
+    for (const v of WVAR) {
+      const id = wildPatId(v);
+      if (!id || map.hasImage(id)) continue;
+      const P = wildPat(WCOL[v.sp], wildTex(v));
+      map.addImage(id, P.c.getContext('2d').getImageData(0, 0, P.c.width, P.c.height), {pixelRatio: 2});
+    }
   }
   function fillKeys() {
     $('#burnscale').replaceChildren(h('span', {style: `--c:${BURNCOL.b0}`}, `${YEAR - 2}–${YEAR}`), h('span', {style: `--c:${BURNCOL.b1}`}, `${YEAR - 7}–${YEAR - 3}`), h('span', {style: `--c:${BURNCOL.b2}`}, `2010–${YEAR - 8}`));
@@ -2378,7 +2454,7 @@ function start() {
       if (!vs.length) continue;
       // an overall range only says the animal lives here, so it's left out when a more specific area is listed; each rattlesnake layer names its own snake
       const show = sp === 'rattle' || vs.every(v => v.k === 'overall') ? vs : vs.filter(v => v.k !== 'overall');
-      out.push(h('div', {}, h('span', {class: 't'}, name), ': ', show.map(v => {
+      out.push(h('div', {}, h('span', {class: 'dot', style: `background:${WCOL[sp]}`}), h('span', {class: 't'}, name), ': ', show.map(v => {
         const now = v.w && inRange(TODAY_DOY, [doy(v.w[0], v.w[1]), doy(v.w[2], v.w[3])]);
         return `${v.s}${v.w ? ` (${winTxt(v.w)}${now ? ', now' : ''})` : ''}`;
       }).join(', ')));
