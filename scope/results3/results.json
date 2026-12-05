@@ -1,0 +1,104 @@
+{
+ "started": "2026-12-05T15:35:43.718Z",
+ "bbox": "-109.1,36.95,-102.0,41.05",
+ "layers": {
+  "sma": {
+   "url": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/1",
+   "uses": "Public land layer and the Land row agency",
+   "group": null,
+   "z": [
+    5,
+    13
+   ],
+   "name": "Surface Management Agency",
+   "geometry": "esriGeometryPolygon",
+   "maxRecordCount": 2000,
+   "edited": null,
+   "copyrightText": "Bureau of Land Management, Headquarters (HQ)",
+   "description": "This feature supports the Bureau of Land Management (BLM) Surface Management Agency (SMA) National data.",
+   "count": 39,
+   "countMs": 922,
+   "small": 0,
+   "ids": 39,
+   "downloaded": 39,
+   "batches": 39,
+   "batchesDone": 39,
+   "reqs": 39,
+   "fails": 0,
+   "capped": false,
+   "geojson": true,
+   "dlMs": 17149,
+   "rawMB": 87.32,
+   "ndjsonMB": 87.32,
+   "gzMB": 24.13,
+   "file": "/home/runner/work/Reel-Estate/Reel-Estate/scope-out/geo/sma.ndjson",
+   "pmtilesMB": 62.01,
+   "tileMs": 132953,
+   "z5_12": {
+    "pmtilesMB": 39.33,
+    "tileMs": 118519
+   },
+   "z5_11": {
+    "pmtilesMB": 26.11,
+    "tileMs": 115581
+   }
+  },
+  "streams_all": {
+   "url": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer/3",
+   "uses": "Every flowline: steepness layer, Water row name, intermittent flag, slope and flow (small unnamed streams from zoom 13)",
+   "group": null,
+   "z": [
+    9,
+    14
+   ],
+   "name": "NetworkNHDFlowline",
+   "geometry": "esriGeometryPolyline",
+   "maxRecordCount": 2000,
+   "edited": null,
+   "copyrightText": "",
+   "description": "",
+   "count": 1014686,
+   "countMs": 150178,
+   "cells": 135,
+   "cellFails": 0,
+   "small": 716315,
+   "ids": 1014686,
+   "downloaded": 1014686,
+   "batches": 2030,
+   "batchesDone": 2030,
+   "reqs": 2030,
+   "fails": 0,
+   "capped": false,
+   "geojson": true,
+   "dlMs": 277746,
+   "rawMB": 555,
+   "ndjsonMB": 563.45,
+   "gzMB": 128.17,
+   "file": "/home/runner/work/Reel-Estate/Reel-Estate/scope-out/geo/streams_all.ndjson",
+   "pmtilesMB": 218.17,
+   "tileMs": 88099
+  }
+ },
+ "groups": {},
+ "services": {
+  "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer": {
+   "copyrightText": "USGS TNM – National Hydrography Dataset Plus High Resolution (NHDPlus HR). Data refreshed October, 2022.",
+   "description": "The USGS NHDPlus High Resolution service, NHDPlus_HR, a part of The National Map, is a comprehensive set of digital spatial data comprising a nationally seamless network of stream reaches, elevation-based catchment areas, flow surfaces, and value-added attributes that enhance stream network navigation, analysis, and data display. NHDPlus High Resolution (NHDPlus HR) is a scalable geospatial hydrography framework built from the high resolution National Hydrography Dataset, nationally complete Watershed The USGS NHDPlus High Resolution service, NHDPlus_HR, a part of The National Map, is a compre",
+   "iteminfo": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer/info/iteminfo?f=pjson",
+   "licenseInfo": "",
+   "accessInformation": "USGS TNM – National Hydrography Dataset Plus High Resolution (NHDPlus HR). Data refreshed October, 2022."
+  },
+  "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer": {
+   "copyrightText": "BLM Energy, Minerals & Realty Management, Headquarters (HQ)",
+   "description": "This is Service displays a Map Cache without the Private Unknown feature for the Bureau of Land Management (BLM) Surface Management Agency (SMA) Geographic Information System (GIS) dataset. The Surface Management Agency (SMA) Geographic Information System (GIS) dataset depicts Federal land for the United States and classifies this land by its active Federal surface managing agency. The Surface Management Agency (SMA) covers the continental United States, Alaska, Hawaii, Puerto Rico, Guam, American Samoa and the Virgin Islands. A Federal SMA agency refers to a Federal agency with administrative",
+   "iteminfo": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/info/iteminfo?f=pjson",
+   "licenseInfo": "PUBLIC. BLM. These data are considered public domain. These data are provided by Bureau of Land Management (BLM) “as is” and might contain errors or omissions. The User assumes the entire risk associated with its use of these data and bears all responsibility in determining whether these data are fit for the User’s intended use. The information contained in these data is dynamic and may change over time. The data are not better than the sources from which they were derived, and both scale and accuracy may vary across the data set. These data might not have the accuracy, resolution, completeness, timeliness, or other characteristics appropriate for applications that potential users of the data may contemplate. The User is encouraged to carefully consider the content of the metadata file associated with these data. These data are neither legal documents nor land surveys, and must not be used as such. Official records may be referenced at most BLM offices. Please report any errors in the data to the BLM office from which it was obtained. The BLM should be cited as the data source in any products derived from these data. Any Users wishing to modify the data should describe the types of modifications they have performed. The User should not misrepresent the data, nor imply that changes made were approved or endorsed by BLM. This data may be updated by the BLM without notification. The SMA data contained in this dataset are extracted from Federal land status records. The official F",
+   "accessInformation": "BLM Energy, Minerals & Realty Management, Headquarters (HQ)"
+  }
+ },
+ "epqs": [],
+ "hu4": [],
+ "notes": [],
+ "finished": "2026-12-05T15:56:44.484Z",
+ "minutes": 21
+}
