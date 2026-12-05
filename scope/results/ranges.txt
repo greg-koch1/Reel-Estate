@@ -1,0 +1,288 @@
+=== https://greg-koch1.github.io/Reel-Estate/vendor/glyphs/Open%20Sans%20Semibold/0-255.pbf
+--- no range
+HTTP/2 200 
+content-type: application/octet-stream
+access-control-allow-origin: *
+etag: W/"6b141035-12f03"
+cache-control: max-age=600
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 42211
+body bytes: 42211
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/octet-stream
+access-control-allow-origin: *
+etag: W/"6b141035-12f03"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 0-15/42211
+x-cache: HIT
+x-cache-hits: 0
+content-length: 16
+body bytes: 16
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/octet-stream
+access-control-allow-origin: *
+etag: W/"6b141035-12f03"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 100-199/42211
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/octet-stream
+access-control-allow-origin: *
+etag: W/"6b141035-12f03"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 42111-42210/42211
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+=== https://greg-koch1.github.io/Reel-Estate/data/snow/20261205132223/8/52/96.png
+--- no range
+HTTP/2 200 
+content-type: image/png
+access-control-allow-origin: *
+etag: "6b141036-c494"
+cache-control: max-age=600
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 50324
+body bytes: 50324
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: image/png
+access-control-allow-origin: *
+etag: "6b141036-c494"
+accept-ranges: bytes
+age: 0
+content-range: bytes 0-15/50324
+x-cache: HIT
+x-cache-hits: 0
+content-length: 16
+body bytes: 16
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: image/png
+access-control-allow-origin: *
+etag: "6b141036-c494"
+accept-ranges: bytes
+age: 0
+content-range: bytes 100-199/50324
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: image/png
+access-control-allow-origin: *
+etag: "6b141036-c494"
+accept-ranges: bytes
+age: 0
+content-range: bytes 50224-50323/50324
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+=== https://greg-koch1.github.io/Reel-Estate/vendor/maplibre-gl/5.24.1/maplibre-gl.js
+--- no range
+HTTP/2 200 
+content-type: application/javascript; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-10250b"
+cache-control: max-age=600
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 279859
+body bytes: 279859
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/javascript; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-10250b"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 0-15/279859
+x-cache: HIT
+x-cache-hits: 0
+content-length: 16
+body bytes: 16
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/javascript; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-10250b"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 100-199/279859
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/javascript; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-10250b"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 279759-279858/279859
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+=== https://greg-koch1.github.io/Reel-Estate/data/burns.json
+--- no range
+HTTP/2 200 
+content-type: application/json; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-caa0c"
+cache-control: max-age=600
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 204282
+body bytes: 204282
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/json; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-caa0c"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 0-15/204282
+x-cache: HIT
+x-cache-hits: 0
+content-length: 16
+body bytes: 16
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/json; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-caa0c"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 100-199/204282
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 206 
+content-type: application/json; charset=utf-8
+access-control-allow-origin: *
+etag: W/"6b141036-caa0c"
+content-encoding: gzip
+accept-ranges: bytes
+age: 0
+content-range: bytes 204182-204281/204282
+x-cache: HIT
+x-cache-hits: 0
+content-length: 100
+body bytes: 100
+=== https://protomaps.github.io/PMTiles/protomaps(vector)ODbL_firenze.pmtiles
+--- no range
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 162
+body bytes: 162
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162
+=== https://protomaps.github.io/PMTiles/stamen_toner(raster)CC-BY+ODbL_z3.pmtiles
+--- no range
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: MISS
+x-cache-hits: 0
+vary: Accept-Encoding
+content-length: 162
+body bytes: 162
+--- Range: bytes=0-15 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162
+--- Range: bytes=100-199 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162
+--- Range: bytes=-100 (from another origin, with compression offered)
+HTTP/2 301 
+content-type: text/html
+accept-ranges: bytes
+age: 0
+x-cache: HIT
+x-cache-hits: 0
+content-length: 162
+body bytes: 162

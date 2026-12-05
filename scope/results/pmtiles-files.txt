@@ -1,0 +1,16 @@
+total 221332
+drwxr-xr-x 2 runner runner      4096 Dec  5 07:45 .
+drwxr-xr-x 4 runner runner      4096 Dec  5 07:45 ..
+-rw-r--r-- 1 runner runner   2919988 Dec  5 07:33 cpw_land.pmtiles
+-rw-r--r-- 1 runner runner   3226228 Dec  5 07:33 hph_cutthroat.pmtiles
+-rw-r--r-- 1 runner runner   9695659 Dec  5 07:33 hph_native.pmtiles
+-rw-r--r-- 1 runner runner  13627842 Dec  5 07:33 mvum.pmtiles
+-rw-r--r-- 1 runner runner 112124874 Dec  5 07:43 nhdplus_hr.pmtiles
+-rw-r--r-- 1 runner runner  30142767 Dec  5 07:34 norwest.pmtiles
+-rw-r--r-- 1 runner runner    771380 Dec  5 07:33 regs_areas.pmtiles
+-rw-r--r-- 1 runner runner   3700161 Dec  5 07:45 regs_display.pmtiles
+-rw-r--r-- 1 runner runner   1867273 Dec  5 07:33 regs_lines.pmtiles
+-rw-r--r-- 1 runner runner    693914 Dec  5 07:32 trails_nps.pmtiles
+-rw-r--r-- 1 runner runner  24858810 Dec  5 07:33 trails_tnm.pmtiles
+-rw-r--r-- 1 runner runner  10909097 Dec  5 07:33 trails_usfs.pmtiles
+-rw-r--r-- 1 runner runner  12066765 Dec  5 07:44 wildlife.pmtiles
