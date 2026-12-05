@@ -105,6 +105,12 @@ export async function run(opt) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +
       rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n');
   }
+  // annotations show on the run's page, signed in or not: one line for the run, a warning for each set that wasn't refreshed
+  if (process.env.GITHUB_ACTIONS === 'true' && !opt.quiet) {
+    const esc = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    log(`::notice title=Data build::${esc(rows.map(r => `${r[0]} ${r[1]}${r[2] !== '' ? ` (${r[2]})` : ''}`).join(', '))}`);
+    for (const r of rows) if (r[1] === 'missing' || r[1] === 'kept' || r[1] === 'partial') log(`::warning title=${r[0]} data ${r[1]}::${esc(r[6] || 'see the build log')}`);
+  }
   return status;
 }
 
