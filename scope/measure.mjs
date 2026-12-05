@@ -85,7 +85,14 @@ const SET2 = [
   {key: 'cpw_admin', host: 'agol', url: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWAdminData/FeatureServer/5', countOnly: true,
     uses: 'CPW managed properties in CPW\'s admin data (terms check)'}
 ];
+const SET3 = [
+  {key: 'streams_all', host: 'hydro', url: `${SVC.hr}/3`, fields: 'gnis_name,fcode,slope,qama,streamorde', off: 0.00001, z: [9, 14], grid: 0.5, maxFeats: 1200000,
+    smallMinzoom: 13, uses: 'Every flowline: steepness layer, Water row name, intermittent flag, slope and flow (small unnamed streams from zoom 13)'},
+  {key: 'sma', host: 'blm', url: `${SVC.sma}/1`, fields: 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME', off: 0.00002, z: [5, 13], poly: true, batch: 1, ms: 600000, variants: [[5, 12], [5, 11]],
+    uses: 'Public land layer and the Land row agency'}
+];
 if (process.env.SCOPE_SET === '2') LAYERS.splice(0, LAYERS.length, ...SET2);
+if (process.env.SCOPE_SET === '3') LAYERS.splice(0, LAYERS.length, ...SET3);
 
 // ArcGIS JSON geometry to GeoJSON, for services without f=geojson (rings kept in one polygon; good enough for sizing)
 function esriToGeo(g) {
@@ -114,12 +121,28 @@ async function measure(L) {
     save();
     if (L.countOnly || !R.count) return;
     // the object ids, then the features in batches, three requests at a time, until done or out of time
-    const ids = ((await getJSON(`${L.url}/query?where=${where}&${ENV}&returnIdsOnly=true&f=json`, {ms: 300000})).j.objectIds || []).sort((a, b) => a - b);
+    let ids;
+    if (L.grid) {
+      // list ids cell by cell, then drop the repeats from features crossing cell edges
+      const cells = [], seen = new Set();
+      for (let x = W; x < E; x += L.grid) for (let y = S; y < N; y += L.grid) cells.push([x, y, Math.min(x + L.grid, E), Math.min(y + L.grid, N)]);
+      let ci = 0, cellFails = 0;
+      await Promise.all([1, 2, 3].map(async () => {
+        while (ci < cells.length) {
+          const c = cells[ci++], env = `geometry=${encodeURIComponent(c.join(','))}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects`;
+          try { for (const id of (await getJSON(`${L.url}/query?where=${where}&${env}&returnIdsOnly=true&f=json`, {ms: 300000})).j.objectIds || []) seen.add(id); }
+          catch (e) { cellFails++; log(L.key, 'cell failed', c.join(','), e.message); }
+        }
+      }));
+      ids = [...seen].sort((a, b) => a - b);
+      Object.assign(R, {cells: cells.length, cellFails});
+      log(L.key, `${cells.length} cells listed ${ids.length} ids`);
+    } else ids = ((await getJSON(`${L.url}/query?where=${where}&${ENV}&returnIdsOnly=true&f=json`, {ms: 300000})).j.objectIds || []).sort((a, b) => a - b);
     const batch = L.batch || Math.max(50, Math.min(meta.maxRecordCount || 1000, L.poly ? 250 : 500));
     const chunks = [];
     for (let i = 0; i < ids.length; i += batch) chunks.push(ids.slice(i, i + batch));
     const file = path.join(OUT, 'geo', `${L.key}.ndjson`), fd = fs.openSync(file, 'w'), t0 = Date.now();
-    let next = 0, feats = 0, raw = 0, reqs = 0, fails = 0, capped = false, geojson = true;
+    let next = 0, feats = 0, raw = 0, reqs = 0, fails = 0, capped = false, geojson = true, small = 0;
     const worker = async () => {
       while (next < chunks.length) {
         if (Date.now() - t0 > LAYER_MS || feats >= (L.maxFeats || MAX_FEATS)) { capped = true; return; }
@@ -134,7 +157,10 @@ async function measure(L) {
           for (const f of j.features || []) {
             const g = geojson ? f.geometry : esriToGeo(f.geometry);
             if (!g) continue;
-            s += JSON.stringify({type: 'Feature', properties: (geojson ? f.properties : f.attributes) || {}, geometry: g}) + '\n';
+            const pr = (geojson ? f.properties : f.attributes) || {}, ft = {type: 'Feature', properties: pr, geometry: g};
+            // small unnamed streams only at the deepest zooms, where clicks read them
+            if (L.smallMinzoom && !pr.gnis_name && !(Number(pr.streamorde) >= 3)) { ft.tippecanoe = {minzoom: L.smallMinzoom}; small++; }
+            s += JSON.stringify(ft) + '\n';
             feats++;
           }
           fs.writeSync(fd, s);
@@ -145,11 +171,12 @@ async function measure(L) {
     fs.closeSync(fd);
     const size = fs.statSync(file).size;
     const gz = zlib.gzipSync(fs.readFileSync(file)).length;
-    Object.assign(R, {ids: ids.length, downloaded: feats, batches: chunks.length, batchesDone: Math.min(next, chunks.length), reqs, fails, capped, geojson,
+    Object.assign(R, {small, ids: ids.length, downloaded: feats, batches: chunks.length, batchesDone: Math.min(next, chunks.length), reqs, fails, capped, geojson,
       dlMs: Date.now() - t0, rawMB: +(raw / 1e6).toFixed(2), ndjsonMB: +(size / 1e6).toFixed(2), gzMB: +(gz / 1e6).toFixed(2), file});
     log(L.key, `downloaded ${feats} of ${ids.length} in ${((Date.now() - t0) / 1000).toFixed(0)} s, ${R.ndjsonMB} MB${capped ? ' (capped)' : ''}`);
     save();
     if (!L.group) tile(L.key, [[L.key, file]], L.z, L.poly, R);
+    for (const v of L.variants || []) { const V = R[`z${v[0]}_${v[1]}`] = {}; tile(`${L.key}_z${v[0]}_${v[1]}`, [[L.key, file]], v, L.poly, V); }
   } catch (e) { R.error = String(e.message || e); log(L.key, 'error', R.error); }
   save();
 }
@@ -257,7 +284,7 @@ async function hu4() {
 // ---------- run: hosts side by side, layers on one host one after another ----------
 const hosts = {};
 for (const L of LAYERS) (hosts[L.host] = hosts[L.host] || []).push(L);
-const SECOND = process.env.SCOPE_SET === '2';
+const SECOND = Boolean(process.env.SCOPE_SET);   // later runs skip elevation, HU4 sizes and the grouped archives
 await Promise.all([
   ...Object.values(hosts).map(async list => { for (const L of list) { await terms(L); await measure(L); } }),
   ...(SECOND ? [] : [elevation(), hu4()])
