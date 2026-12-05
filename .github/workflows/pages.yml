@@ -1,0 +1,59 @@
+# Builds Reel Estate's data files and publishes the site to GitHub Pages.
+# Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time
+# (or when started by hand with "Rebuild the daily data files") and otherwise copied from the published site.
+# Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions.
+name: Data and site
+
+on:
+  push:
+  schedule:
+    # hourly, off the top of the hour when GitHub's scheduler is busiest; runs can still start late
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: Rebuild the daily data files too
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: America/Denver
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build the data files
+        run: node build/build.mjs --out _site/data --site https://greg-koch1.github.io/Reel-Estate/ ${{ inputs.daily && '--daily' || '' }}
+      - name: Add the page and its libraries
+        run: |
+          cp index.html _site/
+          cp -r vendor _site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -387,6 +387,522 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 <script>window.maplibregl || document.write('<script src="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.js"><\/script>');</script>
 <script src="vendor/maplibre-contour/0.1.1/index.min.js"></script>
 <script>window.mlcontour || document.write('<script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"><\/script>');</script>
+<script id="reel-data">
+// ReelData: how Reel Estate fetches and shapes its statewide data (gauges, fishing closures, CPW spots, Gold Medal waters, SNOTEL,
+// trailheads and campgrounds, burn scars, cutthroat habitat dots and invasive species). The site's build (build/build.mjs) runs this
+// script in Node every hour and publishes the results in data/; the page reads those files first and calls these same functions
+// itself when a file is missing or too old. Nothing here touches the page or the map.
+var ReelData = (function () {
+  'use strict';
+  // the version of the files in data/; the page ignores files written for another version
+  const V = 1;
+  const SVC = {
+    usfs: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer',
+    nps: 'https://mapservices.nps.gov/arcgis/rest/services/NationalDatasets/NPS_Public_Trails/MapServer',
+    tnm: 'https://carto.nationalmap.gov/arcgis/rest/services/transportation/MapServer',
+    nhd: 'https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer',
+    sma: 'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer',
+    fish: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/FishingInfo2025/MapServer',
+    land: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/LandAccess2025/MapServer',
+    nd: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/NonDisplay2025/MapServer',
+    base: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/BaseData2025/MapServer',
+    mvum: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer',
+    rec: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer',
+    norwest: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_NorWeST_StreamTemperatures_01/MapServer',
+    hr: 'https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer',
+    parcels: 'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer',
+    hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer',
+    species: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWSpeciesData/FeatureServer',
+    closures: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/Drought_Related_Fishing_Regulations/FeatureServer',
+    ans: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/ANS_MasterList_OnePer_Prohibited_3/FeatureServer',
+    wash: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/wader_updated_(2)/FeatureServer'
+  };
+  const USGS = 'https://api.waterdata.usgs.gov/ogcapi/v0/collections';
+  // DWR stream gages only, with just the fields the map uses: about 150 KB instead of the 1.3 MB full station list
+  const DWR = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrystation/?format=json&parameter=DISCHRG&stationType=Stream%20Gage' +
+    '&fields=abbrev,stationName,stationType,waterSource,usgsStationId,latitude,longitude,measValue,measDateTime,stage&pageSize=5000';
+  const DWR_TS = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrytimeseriesraw/';
+  const DWR_HOUR = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrytimeserieshour/';
+  const NWPS = 'https://api.water.noaa.gov/nwps/v1';
+  const STATS = 'https://api.waterdata.usgs.gov/statistics/v0/observationNormals';
+  const AWDB = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
+  const FIRE_HIST = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0';
+  const FIRE_NEW = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0';
+  const CO_BBOX = '-109.1,36.95,-102.0,41.05';
+  const DAY = 864e5;
+
+  // ---------- small helpers, shared with the page ----------
+  const pad2 = n => String(n).padStart(2, '0');
+  const safeUrl = u => (typeof u === 'string' && /^https?:\/\//i.test(u.trim())) ? u.trim() : null;
+  const yes = v => /^(y|yes|true|1)$/i.test(String(v == null ? '' : v).trim());
+  const SMALL = new Set(['at', 'near', 'nr', 'of', 'the', 'la', 'and', 'below', 'above', 'abv', 'blw', 'bl', 'ab', 'in', 'on', 'to', 'from', 'for', 'de']);
+  const titleCase = s => String(s || '').toLowerCase().replace(/[a-z][a-z'.]*/g, (w, i) => (i > 0 && SMALL.has(w)) ? w : w[0].toUpperCase() + w.slice(1)).replace(/,\s*co\.?$/i, ', CO');
+  const capsFix = s => { const v = String(s || '').trim(); return v && v === v.toUpperCase() ? titleCase(v) : v; };
+  const cleanTxt = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  // hand-typed names sometimes carry a stray capital ("Yampa RIver"); fix those without touching acronyms such as SWA or ATVs
+  const fixCase = s => s.replace(/\b([A-Z])([A-Z])([a-z]{2,})\b/g, (m, a, b, c) => a + (b + c).toLowerCase());
+  const lc = p => { const o = {}; for (const k in p || {}) o[k.toLowerCase()] = p[k]; return o; };
+  const envQ = (w, s, e, n) => `geometry=${encodeURIComponent(JSON.stringify({xmin: w, ymin: s, xmax: e, ymax: n, spatialReference: {wkid: 4326}}))}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects`;
+  const CO_ENV = envQ(-109.1, 36.95, -102.0, 41.05);
+  const isoZ = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
+  const r6 = n => Math.round(n * 1e6) / 1e6;
+  const fc = feats => ({type: 'FeatureCollection', features: (feats || []).filter(f => f && f.geometry)});
+  // dates and clock times in Colorado, wherever this runs
+  function denver(ms) {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ms))) p[x.type] = x.value;
+    return p;
+  }
+  const denverStamp = ms => { const p = denver(ms); return `${p.month}/${p.day}/${p.year} ${p.hour}:${p.minute}`; };
+  const denverDay = ms => { const p = denver(ms); return `${p.year}-${p.month}-${p.day}`; };
+  const trendOf = (v, v0) => { const d = v - v0, rel = v0 > 0 ? d / v0 : d > 0 ? 1 : 0; return {rel, tr: rel >= 0.1 && d >= 1 ? 'up' : rel <= -0.1 && d <= -1 ? 'down' : 'flat'}; };
+  // invasive (aquatic nuisance) species CPW tracks; a place with several shows the first in this order
+  const ANSORDER = ['nzms', 'zm', 'rc', 'ewm', 'other'];
+  const ansCode = s => /mudsnail/i.test(s) ? 'nzms' : /mussel/i.test(s) ? 'zm' : /crayfish/i.test(s) ? 'rc' : /milfoil/i.test(s) ? 'ewm' : 'other';
+  const ansName = s => cleanTxt(s).replace(/^Hybrid\s*-\s*/i, 'Hybrid ');
+  const REC_LABEL = {th: 'Trailhead', day: 'Day use or parking', fish: 'Fishing site', boat: 'Boat launch', camp: 'Campground'};
+
+  // ---------- fetching, with a time limit on every request ----------
+  // fetchFn is the page's fetch or Node's; minMs raises every time limit (the build can wait longer than a visitor); headers go on every request
+  function io(fetchFn, opt) {
+    const minMs = (opt && opt.minMs) || 0, headers = opt && opt.headers;
+    async function json(url, ms = 20000) {
+      const c = new AbortController();
+      const t = setTimeout(() => c.abort(), Math.max(ms, minMs));
+      try {
+        const r = await fetchFn(url, headers ? {signal: c.signal, headers} : {signal: c.signal});
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } finally { clearTimeout(t); }
+    }
+    async function arc(url, ms) {
+      const j = await json(url, ms);
+      if (j && j.error) throw new Error(j.error.message || 'Service error');
+      return j;
+    }
+    // ArcGIS query that follows "exceededTransferLimit" with resultOffset; a failed later page keeps what arrived
+    async function arcAll(url, pages = 5, ms = 30000) {
+      const out = [];
+      for (let i = 0; i < pages; i++) {
+        let j;
+        try { j = await arc(i ? `${url}&resultOffset=${out.length}` : url, ms); } catch (e) { if (i) break; throw e; }
+        const fs = j.features || [];
+        out.push(...fs);
+        if (!fs.length || !(j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit))) break;
+      }
+      return out;
+    }
+    // USGS is moving its OGC API from v0 to v1; try v0 first, then v1
+    let usgsBase = USGS;
+    async function usgs(path, ms) {
+      try { return await json(`${usgsBase}/${path}`, ms); } catch (e) {
+        const alt = USGS.replace('/v0/', '/v1/');
+        if (usgsBase === alt) throw e;
+        const j = await json(`${alt}/${path}`, ms);
+        usgsBase = alt;
+        return j;
+      }
+    }
+    return {json, arc, arcAll, usgs};
+  }
+
+  // ---------- tables: one list of field names over rows of values, so the data files stay small ----------
+  const table = (list, k) => ({k, r: list.map(o => k.map(f => { const v = o[f]; return v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? null : v; }))});
+  const rows = t => t && Array.isArray(t.k) && Array.isArray(t.r) ? t.r.map(r => { const o = {}; t.k.forEach((f, i) => { o[f] = r[i]; }); return o; }) : [];
+  const flat = o => Object.assign({}, o, {lng: r6(o.ll[0]), lat: r6(o.ll[1])});
+  const withLL = o => { const x = Object.assign({}, o, {ll: [o.lng, o.lat]}); delete x.lng; delete x.lat; return x; };
+
+  // ---------- gauges: USGS and Colorado DWR flow, water temperature, normal flow for the date, and the change since yesterday ----------
+  const gaugeLink = g => g.src === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${encodeURIComponent(g.id)}/` : g.id ? `https://dwr.state.co.us/Tools/Stations/${encodeURIComponent(g.id)}` : null;
+  // every gauge with its latest flow; a DWR gauge that repeats a reporting USGS gauge is left out
+  async function gaugeList(io, now) {
+    const [u, d] = await Promise.allSettled([
+      io.usgs(`latest-continuous/items?f=json&bbox=${CO_BBOX}&parameter_code=00060&limit=2000`, 30000),
+      io.json(DWR, 30000)
+    ]);
+    const list = [], fresh = new Set();
+    if (u.status === 'fulfilled' && u.value && u.value.features) {
+      const best = new Map();
+      for (const f of u.value.features) {
+        const p = f.properties || {};
+        if (!f.geometry || !p.monitoring_location_id) continue;
+        const o = best.get(p.monitoring_location_id);
+        if (!o || Date.parse(p.time) > Date.parse(o.properties.time)) best.set(p.monitoring_location_id, f);
+      }
+      for (const f of best.values()) {
+        const p = f.properties, v = parseFloat(p.value), t = Date.parse(p.time);
+        const ok = Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < DAY;
+        if (ok) fresh.add(p.monitoring_location_id.replace(/^USGS-/, ''));
+        const g = {src: 'USGS', id: p.monitoring_location_id, name: '', stream: '', v, t, ok, ll: f.geometry.coordinates.slice(0, 2)};
+        g.link = gaugeLink(g);
+        list.push(g);
+      }
+    }
+    if (d.status === 'fulfilled' && d.value && Array.isArray(d.value.ResultList)) {
+      for (const r of d.value.ResultList) {
+        if (r.stationType !== 'Stream Gage' || !Number.isFinite(r.longitude) || !Number.isFinite(r.latitude)) continue;
+        if (r.usgsStationId && fresh.has(String(r.usgsStationId))) continue;
+        const v = Number(r.measValue), t = Date.parse(r.measDateTime);
+        const ok = r.measValue != null && Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < DAY;
+        const g = {src: 'DWR', id: r.abbrev, usgs: r.usgsStationId ? String(r.usgsStationId).trim() : '', name: titleCase(r.stationName || r.abbrev || 'DWR gauge'), stream: r.waterSource || '', v, t, ok, stage: r.stage, ll: [r.longitude, r.latitude]};
+        g.link = safeUrl(r.moreInformation) || gaugeLink(g);
+        list.push(g);
+      }
+    }
+    list.sort((a, b) => a.ok - b.ok);
+    return {list, partial: u.status !== 'fulfilled' || d.status !== 'fulfilled'};
+  }
+  // USGS station names, 120 at a time; false if a request failed
+  async function gaugeNames(io, list) {
+    const todo = list.filter(g => g.src === 'USGS' && !g.name), byId = new Map(todo.map(g => [g.id, g]));
+    for (let i = 0; i < todo.length; i += 120) {
+      const ids = todo.slice(i, i + 120).map(g => g.id).join(',');
+      try {
+        const j = await io.usgs(`monitoring-locations/items?f=json&id=${encodeURIComponent(ids)}&properties=monitoring_location_name&limit=500`, 30000);
+        for (const f of j.features || []) { const g = byId.get(f.id); if (g && f.properties && f.properties.monitoring_location_name) g.name = titleCase(f.properties.monitoring_location_name); }
+      } catch (e) { console.warn('USGS names', e); return false; }
+    }
+    return true;
+  }
+  // the latest water temperature in °F: USGS readings from the past day, DWR readings from the past 4 hours; false if every request failed
+  async function gaugeTemps(io, list, now) {
+    const byId = new Map(list.map(g => [g.id, g])), jobs = [];
+    jobs.push(io.usgs(`latest-continuous/items?f=json&bbox=${CO_BBOX}&parameter_code=00010&limit=2000`, 30000).then(j => {
+      const best = new Map();
+      for (const f of j.features || []) {
+        const p = f.properties || {}, t = Date.parse(p.time), v = parseFloat(p.value);
+        if (!p.monitoring_location_id || !Number.isFinite(t) || !Number.isFinite(v)) continue;
+        const o = best.get(p.monitoring_location_id);
+        if (!o || t > o.t) best.set(p.monitoring_location_id, {t, v});
+      }
+      for (const [id, r] of best) { const g = byId.get(id); if (g && now - r.t < DAY && r.v > -1 && r.v < 35) { g.tf = Math.round(r.v * 1.8 + 32); g.tt0 = r.t; } }
+      return true;
+    }).catch(e => { console.warn('USGS water temperature', e); return false; }));
+    const dwr = list.filter(g => g.src === 'DWR' && g.ok && g.id);
+    const t0 = denverStamp(now - 4 * 36e5).replace(' ', '%20'), t1 = denverStamp(now + 36e5).replace(' ', '%20');
+    for (let i = 0; i < dwr.length; i += 40) {
+      const ab = dwr.slice(i, i + 40).map(g => encodeURIComponent(g.id)).join(',');
+      jobs.push(io.json(`${DWR_TS}?format=json&abbrev=${ab}&parameter=WATTEMP,WATTEMPF,WTTEMP&startDate=${t0}&endDate=${t1}&pageSize=50000`, 30000).then(j => {
+        const best = new Map();
+        for (const r of (j && j.ResultList) || []) {
+          const t = Date.parse(r.measDateTime), v = Number(r.measValue);
+          if (!r.abbrev || r.measValue == null || !Number.isFinite(t) || !Number.isFinite(v)) continue;
+          const o = best.get(r.abbrev);
+          if (!o || t > o.t) best.set(r.abbrev, {t, v, u: String(r.measUnit || '')});
+        }
+        for (const [a, r] of best) {
+          const g = byId.get(a), f = /c/i.test(r.u) && !/f/i.test(r.u) ? r.v * 1.8 + 32 : r.v;
+          if (g && f > 28 && f < 95) { g.tf = Math.round(f); g.tt0 = r.t; }
+        }
+        return true;
+      }).catch(e => { console.warn('DWR water temperature', e); return false; }));
+    }
+    return (await Promise.all(jobs)).some(Boolean);
+  }
+  // flow percentiles for the date from USGS daily statistics. cache is {d: 'MM-DD', s: {'USGS-site': {p: [[percentile, cfs], ...], n: years}, or null for no record}}
+  function parseStats(j, cache, mmdd) {
+    for (const f of (j && j.features) || []) {
+      const p = f.properties || {}, id = p.monitoring_location_id || f.id;
+      if (!id) continue;
+      for (const d of p.data || []) {
+        if (d.parameter_code && String(d.parameter_code) !== '00060') continue;
+        for (const v of d.values || []) {
+          if (v.computation && v.computation !== 'percentile') continue;
+          if (v.time_of_year_type && v.time_of_year_type !== 'day_of_year') continue;
+          if (v.time_of_year && !String(v.time_of_year).endsWith(mmdd)) continue;
+          const ps = Array.isArray(v.percentiles) ? v.percentiles : [], vs = Array.isArray(v.values) ? v.values : [];
+          const P = ps.map((q, i) => [Number(q), parseFloat(vs[i])]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= 0).sort((a, b) => a[0] - b[0]);
+          const old = cache.s[id];
+          if (P.length >= 3 && (!old || P.length > old.p.length)) cache.s[id] = {p: P, n: Number(v.sample_count) || 0};
+        }
+      }
+    }
+  }
+  // gives every gauge its USGS site id (DWR gauges that share a USGS station number) and lists the sites the cache doesn't cover yet
+  function statsWanted(list, cache) {
+    const want = [];
+    for (const g of list) {
+      g.sid = g.src === 'USGS' ? g.id : (g.usgs ? `USGS-${g.usgs}` : '');
+      if (g.ok && g.sid && !(g.sid in cache.s) && !want.includes(g.sid)) want.push(g.sid);
+    }
+    return want;
+  }
+  // 40 sites a request, following USGS's next tokens; returns how many requests succeeded. onChunk runs after each one
+  async function fetchStats(io, want, cache, mmdd, onChunk) {
+    let good = 0, bad = 0;
+    for (let i = 0; i < want.length; i += 40) {
+      const chunk = want.slice(i, i + 40), qs = chunk.map(id => `monitoring_location_id=${encodeURIComponent(id)}`).join('&');
+      try {
+        let next = '', pages = 0;
+        do {
+          const j = await io.json(`${STATS}?parameter_code=00060&computation_type=percentile&start_date=${mmdd}&end_date=${mmdd}&${qs}${next ? `&next_token=${encodeURIComponent(next)}` : ''}`, 30000);
+          parseStats(j, cache, mmdd);
+          next = (j && typeof j.next === 'string' && j.next) || '';
+        } while (next && ++pages < 4);
+        for (const id of chunk) if (!(id in cache.s)) cache.s[id] = null;
+        good++;
+      } catch (e) {
+        bad++;
+        console.warn('Flow statistics', e);
+        if (!good && bad >= 2) break;
+      }
+      if (onChunk) onChunk();
+    }
+    return good;
+  }
+  function valAt(q, P) {
+    if (q <= P[0][0]) return P[0][1];
+    for (let i = 1; i < P.length; i++) if (q <= P[i][0]) { const [a, va] = P[i - 1], [b, vb] = P[i]; return va + (vb - va) * (q - a) / ((b - a) || 1); }
+    return P[P.length - 1][1];
+  }
+  function pctOf(v, P) {
+    const lo = P[0], hi = P[P.length - 1];
+    if (v < lo[1]) return lo[0] / 2;
+    if (v > hi[1]) return (hi[0] + 100) / 2;
+    for (let i = 1; i < P.length; i++) {
+      const [a, va] = P[i - 1], [b, vb] = P[i];
+      if (v <= vb) return vb > va ? a + (b - a) * (v - va) / (vb - va) : (a + b) / 2;
+    }
+    return hi[0];
+  }
+  // ranks each gauge's flow against the date's percentiles; nost marks a site USGS has no long-term record for
+  function applyStats(list, cache) {
+    for (const g of list) {
+      const s = g.ok && g.sid ? cache.s[g.sid] : null;
+      g.nost = !!(g.ok && g.sid && s === null);
+      if (!s) { g.pc = ''; continue; }
+      const P = s.p, lo = P[0], hi = P[P.length - 1];
+      g.pct = pctOf(g.v, P); g.med = valAt(50, P); g.nyr = s.n;
+      g.pext = g.v < lo[1] ? 'lo' : g.v > hi[1] ? 'hi' : ''; g.plo = lo[0]; g.phi = hi[0];
+      g.pc = g.pct < 10 ? 'mlow' : g.pct < 25 ? 'low' : g.pct <= 75 ? 'norm' : g.pct <= 90 ? 'high' : 'mhigh';
+    }
+  }
+  // rising or falling: each latest reading against the reading closest to the same time yesterday; throws if no trend data came back
+  async function gaugeTrends(io, list, now) {
+    const ok = list.filter(g => g.ok && Number.isFinite(g.t)), byId = new Map(ok.map(g => [g.id, g]));
+    const take = (g, pts) => {
+      let best = null;
+      for (const [t, v] of pts) { const d = Math.abs(t - (g.t - DAY)); if (d <= 45 * 6e4 && (!best || d < best.d)) best = {d, v}; }
+      if (best) { g.v24 = best.v; Object.assign(g, trendOf(g.v, best.v)); }
+    };
+    const group = rs => { const by = new Map(); for (const [id, t, v] of rs) if (id && Number.isFinite(t) && Number.isFinite(v)) { if (!by.has(id)) by.set(id, []); by.get(id).push([t, v]); } return by; };
+    const jobs = [io.usgs(`continuous/items?f=json&state_code=08&parameter_code=00060&limit=10000&skipGeometry=true&properties=monitoring_location_id,time,value&time=${encodeURIComponent(`${isoZ(now - DAY - 70 * 6e4)}/${isoZ(now - DAY + 20 * 6e4)}`)}`, 30000).then(j => {
+      for (const [id, pts] of group((j.features || []).map(f => { const p = f.properties || {}; return [p.monitoring_location_id, Date.parse(p.time), parseFloat(p.value)]; }))) { const g = byId.get(id); if (g) take(g, pts); }
+    })];
+    const dwr = ok.filter(g => g.src === 'DWR'), t0 = denverStamp(now - DAY - 70 * 6e4).replace(' ', '%20'), t1 = denverStamp(now - DAY + 20 * 6e4).replace(' ', '%20');
+    for (let i = 0; i < dwr.length; i += 40) {
+      const ab = dwr.slice(i, i + 40).map(g => encodeURIComponent(g.id)).join(',');
+      jobs.push(io.json(`${DWR_TS}?format=json&abbrev=${ab}&parameter=DISCHRG&startDate=${t0}&endDate=${t1}&pageSize=50000`, 30000).then(j => {
+        for (const [a, pts] of group(((j && j.ResultList) || []).map(r => [r.abbrev, Date.parse(r.measDateTime), r.measValue == null ? NaN : Number(r.measValue)]))) { const g = byId.get(a); if (g) take(g, pts); }
+      }));
+    }
+    const res = await Promise.allSettled(jobs);
+    if (res.every(r => r.status !== 'fulfilled')) throw new Error('No trend data');
+  }
+  // NOAA river forecast points in Colorado; fc says which kind of forecast NOAA issues there, empty for none
+  async function nwps(io) {
+    const j = await io.json(`${NWPS}/gauges?bbox.xmin=-109.1&bbox.ymin=36.95&bbox.xmax=-102&bbox.ymax=41.05&srid=EPSG_4326`, 30000);
+    const list = ((j && j.gauges) || []).map(x => ({lid: x.lid, name: x.name || '', lng: Number(x.longitude), lat: Number(x.latitude), fc: (x.pedts && x.pedts.forecast) || ''}))
+      .filter(x => x.lid && Number.isFinite(x.lng) && Number.isFinite(x.lat));
+    return {nwps: table(list, ['lid', 'name', 'lng', 'lat', 'fc'])};
+  }
+  const GAUGE_KEYS = ['src', 'id', 'usgs', 'name', 'stream', 'v', 't', 'ok', 'stage', 'lng', 'lat', 'tf', 'tt0', 'sid', 'pct', 'med', 'nyr', 'pext', 'plo', 'phi', 'pc', 'nost', 'v24', 'rel', 'tr'];
+  // everything at once, for the build. opt: now, names {id: name} known from the last run, stats (a cache object, refilled when the date changes)
+  async function gauges(io, opt) {
+    opt = opt || {};
+    const now = opt.now || Date.now(), mmdd = denverDay(now).slice(5), cache = opt.stats || {};
+    if (cache.d !== mmdd || !cache.s) { cache.d = mmdd; cache.s = {}; }
+    const {list, partial} = await gaugeList(io, now);
+    if (!list.length) throw new Error('No gauges reported');
+    for (const g of list) if (g.src === 'USGS' && opt.names && opt.names[g.id]) g.name = opt.names[g.id];
+    const status = {names: await gaugeNames(io, list), temps: await gaugeTemps(io, list, now)};
+    const want = statsWanted(list, cache);
+    status.stats = !want.length || await fetchStats(io, want, cache, mmdd) > 0;
+    applyStats(list, cache);
+    try { await gaugeTrends(io, list, now); status.trends = true; } catch (e) { status.trends = false; }
+    let nw = null;
+    try { nw = (await nwps(io)).nwps; } catch (e) { console.warn('NOAA forecast points', e); }
+    return {mmdd, partial, status, gauges: table(list.map(flat), GAUGE_KEYS), nwps: nw};
+  }
+
+  // ---------- statewide sets ----------
+  // Gold Medal stretches and lakes
+  async function gold(io) {
+    const q = (id, f) => io.arc(`${SVC.fish}/${id}/query?where=1%3D1&outFields=${f}&outSR=4326&maxAllowableOffset=0.0002&geometryPrecision=5&f=geojson`, 30000);
+    const [a, b] = await Promise.all([q(34, 'WATERNAME,Gold_Medal_Stretch'), q(35, 'NAME,DOW_NAME')]);
+    return {streams: fc(a.features), lakes: fc(b.features)};
+  }
+  // the CPW Fishing Atlas spot list, with the fields the spot card shows
+  const SPOT_KEYS = ['DOW_NAME', 'FA_NAME', 'PROP_NAME', 'ELEV_FT', 'STOCKED', 'OPP_FAMILY', 'OPP_RUSTIC', 'OPP_ICE', 'BOATING', 'SURVEY_URL', 'PROP_URL', 'COUNTYNAME', 'ACCESS_EASE', 'FISH_PRESSURE', 'HANDI_PIER', 'UNI_ID'];
+  async function spots(io) {
+    const j = await io.arc(`${SVC.nd}/0/query?where=SHOW%3D1&outFields=${SPOT_KEYS.join(',')}&outSR=4326&f=geojson`, 30000);
+    const list = (j.features || []).filter(f => f.geometry && f.geometry.type === 'Point').map(f => Object.assign({}, f.properties, {ll: f.geometry.coordinates}));
+    return {spots: table(list.map(flat), ['lng', 'lat', ...SPOT_KEYS])};
+  }
+  // snow water at every active SNOTEL station, against the 1991-2020 median for the date, plus depth and this week's change
+  async function snotel(io, opt) {
+    const now = (opt && opt.now) || Date.now();
+    const [s, d] = await Promise.all([
+      io.json(`${AWDB}/stations?stationTriplets=*:CO:SNTL&returnForecastPointMetadata=false&returnReservoirMetadata=false&returnStationElements=false&activeOnly=true`, 30000),
+      io.json(`${AWDB}/data?stationTriplets=*:CO:SNTL&elements=WTEQ,SNWD&duration=DAILY&beginDate=${denverDay(now - 8 * DAY)}&endDate=${denverDay(now)}&centralTendencyType=MEDIAN`, 30000)
+    ]);
+    const byT = new Map();
+    for (const r of Array.isArray(d) ? d : []) {
+      const o = {};
+      for (const el of r.data || []) {
+        const code = el.stationElement && el.stationElement.elementCode;
+        const vals = (el.values || []).filter(v => v && v.value != null && Number.isFinite(Number(v.value)));
+        if (code && vals.length) o[code] = vals;
+      }
+      byT.set(r.stationTriplet, o);
+    }
+    const out = [];
+    for (const s0 of Array.isArray(s) ? s : []) {
+      const lat = Number(s0.latitude), lng = Number(s0.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const o = byT.get(s0.stationTriplet) || {}, w = o.WTEQ || [], last = w[w.length - 1], first = w[0], dep = o.SNWD ? o.SNWD[o.SNWD.length - 1] : null;
+      const swe = last ? Number(last.value) : null, med = last && last.median != null && Number.isFinite(Number(last.median)) ? Number(last.median) : null;
+      out.push({id: String(s0.stationId || ''), name: s0.name || 'SNOTEL station', elev: Number(s0.elevation), ll: [lng, lat], swe, med, date: last ? last.date : '',
+        pct: swe != null && med > 0 ? swe / med * 100 : null, zero: swe === 0 && med === 0, wk: last && first && first !== last ? swe - Number(first.value) : null, depth: dep ? Number(dep.value) : null});
+    }
+    if (!out.length) throw new Error('No SNOTEL stations');
+    return {stations: table(out.map(flat), ['id', 'name', 'elev', 'lng', 'lat', 'swe', 'med', 'date', 'pct', 'zero', 'wk', 'depth'])};
+  }
+  // trailheads, day-use sites, fishing sites, boat launches and campgrounds: Forest Service recreation sites plus CPW campgrounds
+  function recKind(p) {
+    const s = String(p.markeractivity || p.markeractivitygroup || '');
+    if (/trailhead/i.test(s)) return 'th';
+    if (/camping|cabin|lookout|yurt|\brv\b/i.test(s)) return 'camp';
+    if (/fishing/i.test(s)) return 'fish';
+    if (/boating|rafting|floating|launch|ramp|canoe|kayak|paddl/i.test(s)) return 'boat';
+    if (/picnic|day use|parking|overlook|viewing|interpret|visitor|information/i.test(s)) return 'day';
+    return null;
+  }
+  const seasonTxt = (a, b) => [a, b].map(v => typeof v === 'number' ? new Date(v).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}) : String(v || '').trim()).filter(Boolean).join('–');
+  async function rec(io) {
+    const recQ = f => io.arcAll(`${SVC.rec}/0/query?where=1%3D1&${CO_ENV}&outFields=${f}&returnGeometry=true&outSR=4326&f=geojson`, 6, 40000);
+    const [u, c] = await Promise.allSettled([
+      recQ('recareaname,markeractivity,markeractivitygroup,markertype,recareaurl,openstatus,open_season_start,open_season_end,forestname').catch(() => recQ('*')),
+      io.arcAll(`${SVC.base}/5/query?where=1%3D1&outFields=Name,CGPropertyName,URL1,Type,Manager,CGNumSites,CGReservable,Display&returnGeometry=true&outSR=4326&f=geojson`, 4, 30000)
+    ]);
+    if (u.status !== 'fulfilled' && c.status !== 'fulfilled') throw new Error('Recreation sites did not load');
+    const out = [], seen = new Set();
+    if (u.status === 'fulfilled') for (const f of u.value) {
+      if (!f.geometry || f.geometry.type !== 'Point') continue;
+      const p = lc(f.properties), k = recKind(p), ll = f.geometry.coordinates.slice(0, 2), name = capsFix(p.recareaname);
+      const key = `${name}|${ll[0].toFixed(3)}|${ll[1].toFixed(3)}`;
+      if (!k || seen.has(key)) continue;
+      seen.add(key);
+      out.push({k, name: name || REC_LABEL[k], src: 'USFS', ll, act: capsFix(p.markeractivity), forest: capsFix(p.forestname), status: p.openstatus || '', season: seasonTxt(p.open_season_start, p.open_season_end), url: safeUrl(p.recareaurl)});
+    }
+    if (c.status === 'fulfilled') for (const f of c.value) {
+      if (!f.geometry || f.geometry.type !== 'Point') continue;
+      const p = lc(f.properties);
+      if (/usfs|forest service/i.test(p.manager || '') || /^(n|no|0|false)$/i.test(String(p.display == null ? '' : p.display).trim())) continue;
+      out.push({k: 'camp', name: capsFix(p.name || p.cgpropertyname) || 'Campground', src: p.manager || 'CPW', ll: f.geometry.coordinates.slice(0, 2), act: capsFix(p.cgpropertyname), sites: p.cgnumsites || '', reserve: p.cgreservable || '', url: safeUrl(p.url1)});
+    }
+    return {partial: u.status !== 'fulfilled' || c.status !== 'fulfilled', sites: table(out.map(flat), ['k', 'name', 'src', 'lng', 'lat', 'act', 'forest', 'status', 'season', 'url', 'sites', 'reserve'])};
+  }
+  // wildfires in Colorado since 2010 over 300 acres: the interagency history through 2019, current perimeters (WFIGS) since 2020; one per fire and year
+  const fireName = s => { const t = titleCase(String(s || '').replace(/\s+/g, ' ').trim()) || 'Unnamed'; return /\b(fire|complex)$/i.test(t) ? t : `${t} Fire`; };
+  async function burns(io, opt) {
+    const year = new Date((opt && opt.now) || Date.now()).getFullYear();
+    const geo = '&returnGeometry=true&outSR=4326&maxAllowableOffset=0.001&geometryPrecision=4&f=geojson';
+    const hist = io.arcAll(`${FIRE_HIST}/query?where=${encodeURIComponent('FIRE_YEAR_INT >= 2010 AND GIS_ACRES >= 300')}&${CO_ENV}&outFields=INCIDENT,FIRE_YEAR_INT,GIS_ACRES${geo}`, 6, 45000);
+    const newQ = w => io.arcAll(`${FIRE_NEW}/query?where=${encodeURIComponent(w)}&${CO_ENV}&outFields=poly_IncidentName,poly_GISAcres,attr_FireDiscoveryDateTime,attr_IncidentTypeCategory${geo}`, 6, 45000);
+    const recent = newQ("attr_IncidentTypeCategory = 'WF' AND poly_GISAcres >= 300 AND attr_FireDiscoveryDateTime >= DATE '2020-01-01'").catch(() => newQ('poly_GISAcres >= 300'));
+    const [a, b] = await Promise.allSettled([hist, recent]);
+    if (a.status !== 'fulfilled' && b.status !== 'fulfilled') throw new Error('Fire perimeters did not load');
+    const best = new Map();
+    const add = (name, yr, acres, geom) => {
+      if (!geom || !Number.isFinite(yr) || yr < 2010 || yr > year) return;
+      const nm = String(name || '').trim(), key = `${nm.toUpperCase().replace(/\b(FIRE|COMPLEX)\b/g, '').replace(/[^A-Z0-9]+/g, '')}|${yr}`, o = best.get(key);
+      if (!o || (acres || 0) > o.acres) best.set(key, {name: nm, year: yr, acres: acres || 0, geom});
+    };
+    if (a.status === 'fulfilled') for (const f of a.value) { const p = lc(f.properties); add(p.incident, Number(p.fire_year_int), Number(p.gis_acres), f.geometry); }
+    if (b.status === 'fulfilled') for (const f of b.value) {
+      const p = lc(f.properties), t = Number(p.attr_firediscoverydatetime);
+      if (p.attr_incidenttypecategory && p.attr_incidenttypecategory !== 'WF') continue;
+      add(p.poly_incidentname, Number.isFinite(t) && t > 0 ? new Date(t).getFullYear() : NaN, Number(p.poly_gisacres), f.geometry);
+    }
+    const fires = [...best.values()].map(x => ({name: fireName(x.name), year: x.year, acres: x.acres, geom: x.geom})).sort((p, q) => p.year - q.year);
+    return {partial: a.status !== 'fulfilled' || b.status !== 'fulfilled', fires: table(fires, ['name', 'year', 'acres', 'geom'])};
+  }
+  // one dot per cutthroat habitat area for the zoomed-out view; the areas themselves load per map tile
+  async function cutt(io) {
+    const j = await io.arc(`${SVC.hph}/0/query?where=1%3D1&outFields=OBJECTID&returnGeometry=false&returnCentroid=true&outSR=4326&f=json`, 30000);
+    return {pts: (j.features || []).filter(f => f.centroid && Number.isFinite(f.centroid.x) && Number.isFinite(f.centroid.y)).map(f => [r6(f.centroid.x), r6(f.centroid.y)])};
+  }
+  // fishing closures and emergency salvages as CPW lists them on its Fishing Atlas. Every listing is kept with its hand-typed dates and CPW's
+  // end flag; the page hides the ended ones on the day it shows them, so a copy made yesterday still drops a closure that ended yesterday
+  async function closures(io) {
+    const q = id => io.arcAll(`${SVC.closures}/${id}/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000);
+    const [sal, pts, lines, meta] = await Promise.allSettled([q(0), q(1), q(2), io.arc(`${SVC.closures}/layers?f=json`, 20000)]);
+    const got = [sal, pts, lines].filter(r => r.status === 'fulfilled').length;
+    if (!got) throw new Error('Fishing closures did not load');
+    const recs = [];
+    const take = (r, kind) => {
+      if (r.status !== 'fulfilled') return;
+      for (const f of r.value) {
+        const p = f.properties || {}, water = cleanTxt(p.Water);
+        if (!f.geometry || !water) continue;
+        recs.push({c: kind || (/^m/i.test(cleanTxt(p.Type)) ? 'm' : 'v'), g: f.geometry.type === 'Point' ? 'p' : 'l', water: fixCase(capsFix(water)), loc: fixCase(capsFix(cleanTxt(p.Location))),
+          dates: cleanTxt(p.Dates), reason: cleanTxt(p.Reason), url: safeUrl(cleanTxt(p.URL)), end: yes(p.End_), geom: f.geometry});
+      }
+    };
+    take(sal, 's'); take(pts, ''); take(lines, '');
+    const edit = meta.status === 'fulfilled' ? Math.max(0, ...((meta.value && meta.value.layers) || []).map(L => Number((L.editingInfo || {}).dataLastEditDate || (L.editingInfo || {}).lastEditDate) || 0)) : null;
+    return {edit, partial: got < 3, recs: table(recs, ['c', 'g', 'water', 'loc', 'dates', 'reason', 'url', 'end', 'geom'])};
+  }
+  // invasive species: CPW's known locations merged to one place each, with the first year each species was recorded there, and its cleaning stations
+  async function ans(io) {
+    const [a, w, meta] = await Promise.allSettled([
+      io.arcAll(`${SVC.ans}/0/query?where=1%3D1&outFields=WaterBody,CommonName,Year&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 3, 30000),
+      io.arcAll(`${SVC.wash}/0/query?where=${encodeURIComponent("Status IN ('Active','Open')")}&outFields=Station_Na,Website,Address,Type,Station_Type&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000),
+      io.arc(`${SVC.ans}/0?f=json`, 20000)
+    ]);
+    if (a.status !== 'fulfilled') throw a.reason;
+    // CPW lists a place once per species and year; keep one dot per place and the first year each species was recorded there
+    const byPlace = new Map();
+    for (const f of a.value) {
+      const g = f.geometry, p = f.properties || {};
+      if (!g || g.type !== 'Point' || !Number.isFinite(g.coordinates[0]) || !Number.isFinite(g.coordinates[1])) continue;
+      const water = titleCase(cleanTxt(p.WaterBody)) || 'Unnamed water', key = `${water}|${g.coordinates[0].toFixed(4)}|${g.coordinates[1].toFixed(4)}`;
+      let o = byPlace.get(key);
+      if (!o) byPlace.set(key, o = {water, ll: [r6(g.coordinates[0]), r6(g.coordinates[1])], sp: new Map()});
+      const name = ansName(p.CommonName) || 'Invasive species', y = Number(p.Year), cur = o.sp.get(name);
+      if (cur === undefined) o.sp.set(name, y > 0 ? y : 0);
+      else if (y > 0 && (!cur || y < cur)) o.sp.set(name, y);
+    }
+    const places = [...byPlace.values()].map(o => ({water: o.water, ll: o.ll, list: [...o.sp].map(([n, y]) => ({n, y, c: ansCode(n)})).sort((x, z) => ANSORDER.indexOf(x.c) - ANSORDER.indexOf(z.c))}));
+    const washes = w.status !== 'fulfilled' ? [] : w.value.filter(f => f.geometry && f.geometry.type === 'Point').map(f => {
+      const p = lc(f.properties);
+      return {name: cleanTxt(p.station_na) || 'Cleaning station', boat: /boat/i.test(p.station_type || ''), addr: cleanTxt(p.address), url: safeUrl(cleanTxt(p.website)), who: cleanTxt(p.type), ll: f.geometry.coordinates.slice(0, 2)};
+    });
+    let edit = null;
+    if (meta.status === 'fulfilled') { const e = (meta.value && meta.value.editingInfo) || {}; edit = Number(e.dataLastEditDate || e.lastEditDate); }
+    return {edit: Number.isFinite(edit) ? edit : null, partial: w.status !== 'fulfilled', places, washes: table(washes.map(flat), ['name', 'boat', 'addr', 'url', 'who', 'lng', 'lat'])};
+  }
+
+  // ---------- reading a data file, or a fresh answer in the same shape, back into what the page uses ----------
+  const read = {
+    gauges: d => rows(d.gauges).map(o => { const g = withLL(o); g.link = gaugeLink(g); return g; }),
+    nwps: d => rows(d.nwps).map(o => ({lid: o.lid, name: o.name, latitude: o.lat, longitude: o.lng, pedts: {forecast: o.fc || ''}})),
+    spots: d => rows(d.spots).map(o => { const p = Object.assign({}, o); delete p.lng; delete p.lat; return {type: 'Feature', geometry: {type: 'Point', coordinates: [o.lng, o.lat]}, properties: p}; }),
+    snotel: d => rows(d.stations).map(withLL),
+    rec: d => rows(d.sites).map(withLL),
+    fires: d => rows(d.fires),
+    closures: d => rows(d.recs),
+    washes: d => rows(d.washes).map(withLL)
+  };
+
+  return {V, io, table, rows, read,
+    url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, CO_BBOX},
+    util: {pad2, safeUrl, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, trendOf, ANSORDER, ansCode},
+    gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
+    gold, spots, snotel, rec, burns, cutt, closures, ans};
+})();
+</script>
 <script>
 {
 const $ = (s, r = document) => r.querySelector(s);
@@ -409,11 +925,9 @@ const fmt = (n, d = 0) => Number(n).toLocaleString('en-US', {maximumFractionDigi
 const fmtFlow = v => fmt(v, v < 10 ? 1 : 0);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toRad = d => d * Math.PI / 180;
-const safeUrl = u => (typeof u === 'string' && /^https?:\/\//i.test(u.trim())) ? u.trim() : null;
+const RD = window.ReelData;
+const {safeUrl, yes, titleCase} = RD.util;
 const blankish = s => !s || /purposely left blank/i.test(String(s));
-const yes = v => /^(y|yes|true|1)$/i.test(String(v == null ? '' : v).trim());
-const SMALL = new Set(['at', 'near', 'nr', 'of', 'the', 'la', 'and', 'below', 'above', 'abv', 'blw', 'bl', 'ab', 'in', 'on', 'to', 'from', 'for', 'de']);
-const titleCase = s => String(s || '').toLowerCase().replace(/[a-z][a-z'.]*/g, (w, i) => (i > 0 && SMALL.has(w)) ? w : w[0].toUpperCase() + w.slice(1)).replace(/,\s*co\.?$/i, ', CO');
 const ABBR = {S: 'SOUTH', N: 'NORTH', E: 'EAST', W: 'WEST', M: 'MIDDLE', MID: 'MIDDLE', R: 'RIVER', RIV: 'RIVER', RV: 'RIVER', CR: 'CREEK', CK: 'CREEK', CRK: 'CREEK', FK: 'FORK', NF: 'NORTH FORK', SF: 'SOUTH FORK', MF: 'MIDDLE FORK', EF: 'EAST FORK', WF: 'WEST FORK', LTL: 'LITTLE'};
 const norm = s => ' ' + String(s || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim().split(' ').map(t => ABBR[t] || t).join(' ') + ' ';
 const streamCore = name => { const t = norm(name).replace(/ (RIVER|CREEK) /g, ' ').trim(); return t.length >= 3 ? t : ''; };
@@ -491,39 +1005,9 @@ else start();
 function start() {
   'use strict';
   const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
-  const SVC = {
-    usfs: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer',
-    nps: 'https://mapservices.nps.gov/arcgis/rest/services/NationalDatasets/NPS_Public_Trails/MapServer',
-    tnm: 'https://carto.nationalmap.gov/arcgis/rest/services/transportation/MapServer',
-    nhd: 'https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer',
-    sma: 'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer',
-    fish: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/FishingInfo2025/MapServer',
-    land: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/LandAccess2025/MapServer',
-    nd: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/NonDisplay2025/MapServer',
-    base: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/BaseData2025/MapServer',
-    mvum: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer',
-    rec: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer',
-    norwest: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_NorWeST_StreamTemperatures_01/MapServer',
-    hr: 'https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer',
-    parcels: 'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer',
-    hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer',
-    species: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWSpeciesData/FeatureServer',
-    closures: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/Drought_Related_Fishing_Regulations/FeatureServer',
-    ans: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/ANS_MasterList_OnePer_Prohibited_3/FeatureServer',
-    wash: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/wader_updated_(2)/FeatureServer'
-  };
-  const USGS = 'https://api.waterdata.usgs.gov/ogcapi/v0/collections';
-  const DWR = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrystation/?format=json&parameter=DISCHRG&pageSize=5000';
-  const DWR_TS = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrytimeseriesraw/';
-  const DWR_HOUR = 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/telemetrytimeserieshour/';
-  const NWPS = 'https://api.water.noaa.gov/nwps/v1';
+  const {SVC, USGS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW} = RD.url;
   const GIBS = 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best';
   const NWS = 'https://api.weather.gov';
-  const STATS = 'https://api.waterdata.usgs.gov/statistics/v0/observationNormals';
-  const AWDB = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
-  const FIRE_HIST = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/InterAgencyFirePerimeterHistory_All_Years_View/FeatureServer/0';
-  const FIRE_NEW = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0';
-  const CO_BBOX = '-109.1,36.95,-102.0,41.05';
   const REGS = '11,12,13,15,16,17,19,20,21,22,24,25,26,27,29,30,31,32';
   const DPR = (window.devicePixelRatio || 1) > 1.25 ? 2 : 1;
   const EMPTY = {type: 'FeatureCollection', features: []};
@@ -532,56 +1016,19 @@ function start() {
   const esri = path => [`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`];
   const fc = feats => ({type: 'FeatureCollection', features: (feats || []).filter(f => f && f.geometry)});
 
-  async function fetchJSON(url, ms = 20000) {
-    const c = new AbortController();
-    const t = setTimeout(() => c.abort(), ms);
-    try {
-      const r = await fetch(url, {signal: c.signal});
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return await r.json();
-    } finally { clearTimeout(t); }
-  }
-  async function arc(url, ms) {
-    const j = await fetchJSON(url, ms);
-    if (j && j.error) throw new Error(j.error.message || 'Service error');
-    return j;
-  }
+  // fetching with time limits, ArcGIS paging and the USGS v0/v1 fallback, shared with the data build
+  const IO = RD.io((url, o) => fetch(url, o));
+  const {json: fetchJSON, arc, arcAll, usgs} = IO;
+  const {lc, envQ, isoZ, denverStamp, capsFix, trendOf} = RD.util;
   function qUrl(layer, ll, dist, fields, geom) {
     const g = encodeURIComponent(JSON.stringify({x: +ll.lng.toFixed(6), y: +ll.lat.toFixed(6), spatialReference: {wkid: 4326}}));
     return `${layer}/query?geometry=${g}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects` +
       (dist ? `&distance=${Math.round(dist)}&units=esriSRUnit_Meter` : '') +
       `&outFields=${fields}&returnGeometry=${geom ? 'true&outSR=4326' : 'false'}&f=geojson`;
   }
-  const lc = p => { const o = {}; for (const k in p || {}) o[k.toLowerCase()] = p[k]; return o; };
-  const envQ = (w, s, e, n) => `geometry=${encodeURIComponent(JSON.stringify({xmin: w, ymin: s, xmax: e, ymax: n, spatialReference: {wkid: 4326}}))}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects`;
-  const CO_ENV = envQ(-109.1, 36.95, -102.0, 41.05);
-  // ArcGIS query that follows "exceededTransferLimit" with resultOffset; a failed later page keeps what arrived
-  async function arcAll(url, pages = 5, ms = 30000) {
-    const out = [];
-    for (let i = 0; i < pages; i++) {
-      let j;
-      try { j = await arc(i ? `${url}&resultOffset=${out.length}` : url, ms); } catch (e) { if (i) break; throw e; }
-      const fs = j.features || [];
-      out.push(...fs);
-      if (!fs.length || !(j.exceededTransferLimit || (j.properties && j.properties.exceededTransferLimit))) break;
-    }
-    return out;
-  }
-  // USGS is moving its OGC API from v0 to v1; try v0 first, then v1
-  let usgsBase = USGS;
-  async function usgs(path, ms) {
-    try { return await fetchJSON(`${usgsBase}/${path}`, ms); } catch (e) {
-      const alt = USGS.replace('/v0/', '/v1/');
-      if (usgsBase === alt) throw e;
-      const j = await fetchJSON(`${alt}/${path}`, ms);
-      usgsBase = alt;
-      return j;
-    }
-  }
   const NOW = new Date(), YEAR = NOW.getFullYear();
   const pad2 = n => String(n).padStart(2, '0');
   const MMDD = `${pad2(NOW.getMonth() + 1)}-${pad2(NOW.getDate())}`;
-  const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   const TODAY = NOW.toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const CUM = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
@@ -590,14 +1037,8 @@ function start() {
   const doyTxt = n => { let m = 11; while (m > 0 && CUM[m] >= n) m--; return `${MON[m]} ${n - CUM[m]}`; };
   const dateTxt = s => { const [, m, d] = String(s).slice(0, 10).split('-').map(Number); return m ? `${MON[m - 1]} ${d}` : ''; };
   const ordinal = n => { const v = Math.round(n), s = ['th', 'st', 'nd', 'rd'], m = v % 100; return v + (s[(m - 20) % 10] || s[m] || s[0]); };
-  function denverStamp(ms) {
-    const p = {};
-    for (const x of new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(ms))) p[x.type] = x.value;
-    return `${p.month}/${p.day}/${p.year} ${p.hour}:${p.minute}`;
-  }
   const KEEPUP = /^(llc|lllp|llp|lp|inc|usa|ii|iii|iv|hoa|pc|pllc|cdot|blm|usfs)$/i;
   const ownerName = s => titleCase(String(s || '').replace(/\s+/g, ' ').trim()).replace(/\b[A-Za-z]+\b/g, w => KEEPUP.test(w) ? w.toUpperCase() : w);
-  const capsFix = s => { const v = String(s || '').trim(); return v && v === v.toUpperCase() ? titleCase(v) : v; };
 
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
@@ -690,8 +1131,7 @@ function start() {
   const CLOSCARD = {m: 'Mandatory fishing closure', v: 'Voluntary fishing closure', s: 'Emergency fish salvage'};
   // invasive (aquatic nuisance) species CPW tracks; a place with several shows the first in this order
   const ANSSP = {nzms: {col: '#8c510a', label: 'New Zealand mudsnail'}, zm: {col: '#343a40', label: 'Zebra mussel'}, rc: {col: '#e8590c', label: 'Rusty crayfish'}, ewm: {col: '#2f9e44', label: 'Eurasian watermilfoil'}, other: {col: '#868e96', label: 'Other'}};
-  const ANSORDER = ['nzms', 'zm', 'rc', 'ewm', 'other'];
-  const ansCode = s => /mudsnail/i.test(s) ? 'nzms' : /mussel/i.test(s) ? 'zm' : /crayfish/i.test(s) ? 'rc' : /milfoil/i.test(s) ? 'ewm' : 'other';
+  const ANSORDER = RD.util.ANSORDER;
 
   // ---------- wildlife: CPW species activity mapping. One switch per animal; its CPW layers are picked in the list under it ----------
   const WSP = [['moose', 'Moose'], ['elk', 'Elk'], ['bear', 'Black bear'], ['lion', 'Mountain lion'], ['turkey', 'Wild turkey'], ['rattle', 'Rattlesnakes']];
@@ -1390,18 +1830,18 @@ function start() {
     gauges: {what: "Live flow in cubic feet per second at USGS and Colorado Division of Water Resources (DWR) gauges. The color ranks today's flow against the same date in past years from USGS daily statistics: much below is the lowest 10%, below 10–25%, normal 25–75%, above 75–90% and much above the top 10%. ▲ or ▼ means the flow changed at least 10% (and 1 cfs) since this time yesterday. Click a gauge for a 7-day graph and any National Weather Service river forecast.",
       src: [USGSWD, DWRST, ['NOAA National Water Prediction Service', 'https://water.noaa.gov/']],
       feeds: [['USGS Water Data API', USGS], ['USGS flow statistics API', STATS], DWRAPI, ['NWS river forecast API', NWPS]],
-      upd: 'Most gauges report every 15 minutes. The map reads them when it opens, so reload for the latest.',
+      upd: 'Most gauges report every 15 minutes. Reel Estate collects the latest readings about once an hour.',
       note: 'Recent readings are provisional and can be revised. DWR gauges get a normal-flow comparison only when they share a USGS station number.',
-      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok).length)} of ${fmt(gauges.length)} gauges reported in the last day.` : gaugesState === 'failed' ? 'The gauge services did not answer.' : 'Still loading gauges.'},
+      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok).length)} of ${fmt(gauges.length)} gauges reported in the last day.${copyTxt('gauges')}` : gaugesState === 'failed' ? 'The gauge services did not answer.' : 'Still loading gauges.'},
     wtemp: {what: 'The latest water temperature in °F at gauges with a sensor: USGS readings from the past day and DWR readings from the past 4 hours.',
       src: [USGSWD, DWRST], feeds: [['USGS Water Data API', USGS], DWRAPI],
-      upd: 'Sensors report as often as every 15 minutes. The map reads them when it opens.',
+      upd: 'Sensors report as often as every 15 minutes. Reel Estate collects the latest readings about once an hour.',
       note: "Many sensors only run in the warm months, and a reading describes the water at the gauge, not every run upstream.",
-      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok && g.tf != null).length)} gauges have a current water temperature.` : ''},
+      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok && g.tf != null).length)} gauges have a current water temperature.${copyTxt('gauges')}` : ''},
     snotel: {what: "Snow water equivalent (the water held in the snowpack) at NRCS SNOTEL stations, compared with the 1991–2020 median for today's date. Click a station for snow depth and this week's change.",
       src: [['NRCS Snow and Water Interactive Map', 'https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map']], feeds: [['NRCS AWDB web service', AWDB]],
-      upd: 'Daily values. NRCS may adjust recent data.', note: 'Each station measures one spot, usually a clearing at mid to high elevation, so nearby slopes can hold more or less snow.',
-      live: () => snow.length ? `${snow.length} active stations in Colorado.` : ''},
+      upd: 'Daily values. NRCS may adjust recent data. Reel Estate refreshes its copy every morning.', note: 'Each station measures one spot, usually a clearing at mid to high elevation, so nearby slopes can hold more or less snow.',
+      live: () => snow.length ? `${snow.length} active stations in Colorado.${copyTxt('snotel')}` : ''},
     satsnow: {what: "Snow seen from orbit by MODIS on NASA's Terra satellite (a morning pass) and VIIRS on NOAA-20 (an afternoon pass). Each square shows the most recent cloud-free view from the past 5 days, so neighboring squares can come from different days. Shades follow the satellite snow index (NDSI): 1–33 thin or patchy, 34–66 partial, 67–100 snow-covered.",
       src: [['NASA Global Imagery Browse Services', 'https://nasa-gibs.github.io/gibs-api-docs/'], ['NASA Worldview, to see the imagery itself', 'https://worldview.earthdata.nasa.gov/']],
       feeds: [['GIBS map tiles', `${GIBS}/1.0.0/WMTSCapabilities.xml`]], upd: 'A new pass from each satellite most days. The map checks the last 5 days.',
@@ -1409,7 +1849,7 @@ function start() {
     gold: {what: "Waters Colorado Parks and Wildlife designates Gold Medal. CPW's standard is at least 60 pounds of trout per acre and an average of at least 12 trout 14 inches or longer per acre.",
       src: [ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]], upd: 'Changes when the CPW Commission designates new Gold Medal water.',
       note: 'CPW often adds special rules on Gold Medal water to manage fishing pressure, so check the regulations.',
-      live: () => goldFC.features.length ? `${goldFC.features.length} stream stretches and ${goldLakeFC.features.length} lakes.` : ''},
+      live: () => goldFC.features.length ? `${goldFC.features.length} stream stretches and ${goldLakeFC.features.length} lakes.${copyTxt('gold')}` : ''},
     regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only, catch and release, or different bag and size limits. The map shows where they apply; the rules themselves are in the CPW regulations.',
       src: [['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'], ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]],
       upd: 'Updated by CPW as regulations change.', note: 'The official regulations, not this map, are what wardens enforce.'},
@@ -1420,12 +1860,12 @@ function start() {
     ans: {what: "Waters where Colorado Parks and Wildlife has confirmed a prohibited invasive species: New Zealand mudsnails, zebra mussels, rusty crayfish and Eurasian watermilfoil. CPW maps one point for each place it found them, so a dot marks the water rather than the exact spot. Teal squares are CPW's wader and boat cleaning stations, many of them at fly shops. Click a dot for the species and the year.",
       src: [['CPW aquatic nuisance species', 'https://cpw.state.co.us/aquatic-nuisance-species'], ['CPW invasive species map', 'https://cpw.maps.arcgis.com/apps/instant/interactivelegend/index.html?appid=3626bb1676194ad4a180dc65f3112308'], ['Clean your gear', 'https://cpw.state.co.us/activities/clean-your-gear']],
       feeds: [['CPW known locations service', SVC.ans], ['CPW cleaning stations service', SVC.wash]],
-      upd: 'CPW adds places as it confirms new finds.',
+      upd: 'CPW adds places as it confirms new finds. Reel Estate refreshes its copy daily.',
       note: 'These species are very hard to get rid of once they reach a water. Mudsnails are tiny and ride on waders, boots and dogs, so clean, drain and dry everything before your next water.',
       live: () => ansState === 'ok' ? ansLive() : ansState === 'failed' ? 'The invasive species service did not answer.' : ''},
     closures: {what: "Fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage lifts bag and possession limits, and sometimes other rules, where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained. Click one for the details and the notice.",
       src: [['CPW fishing page', 'https://cpw.state.co.us/fishing'], ATLAS], feeds: [['CPW closures and salvages service', SVC.closures]],
-      upd: 'CPW edits the list by hand as closures and salvages start and end.',
+      upd: 'CPW edits the list by hand as closures and salvages start and end. Reel Estate checks it about once an hour.',
       note: "A closure can stay listed after it's lifted, or start before it's mapped, so read the notice. Closures whose listed end date has passed are hidden here.",
       live: () => closState === 'ok' ? closLive() : closState === 'failed' ? 'The closures service did not answer.' : ''},
     ntemp: {what: 'Modeled average August water temperature from the Forest Service NorWeST project, using its 1993–2011 baseline. The model combines years of stream sensor records with stream and climate data.',
@@ -1436,8 +1876,8 @@ function start() {
       upd: 'Rarely changes.', note: 'Slope is averaged over each segment, so a short steep pitch can hide inside a gentle one.'},
     burn: {what: 'Wildfires in Colorado since 2010 that burned more than 300 acres, colored by how recent they are. Fires through 2019 come from the interagency fire history; fires since 2020 from the current interagency perimeters (WFIGS).',
       src: [['National Interagency Fire Center open data', 'https://data-nifc.opendata.arcgis.com/']], feeds: [['Fire history service', FIRE_HIST], ['WFIGS perimeter service', FIRE_NEW]],
-      upd: 'Current perimeters update during fire season.', note: 'For a few years after a fire, heavy rain on the burn can flush ash and debris into streams.',
-      live: () => burns.length ? `${burns.length} fires on the map.` : ''},
+      upd: 'Current perimeters update during fire season. Reel Estate refreshes its copy daily.', note: 'For a few years after a fire, heavy rain on the burn can flush ash and debris into streams.',
+      live: () => burns.length ? `${burns.length} fires on the map.${copyTxt('burns')}` : ''},
     land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank.",
       src: [['BLM national SMA dataset', 'https://gbp-blm-egis.hub.arcgis.com/datasets/BLM-EGIS::blm-national-sma-surface-management-agency-area-polygons']], feeds: [['BLM SMA map service', SVC.sma]],
       upd: 'Updated by BLM as land records change.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
@@ -1452,11 +1892,11 @@ function start() {
       upd: 'The Forest Service updates MVUMs about once a year.', note: "Roads that aren't on the MVUM are closed to public motor vehicles. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
     rec: {what: 'Trailheads, day-use and parking areas, fishing sites, boat launches and campgrounds from the Forest Service recreation database, plus campgrounds from the CPW Fishing Atlas.',
       src: [ATLAS], feeds: [['USFS recreation sites service', SVC.rec], ['CPW campgrounds service', SVC.base]],
-      upd: 'Status and seasons are as each agency publishes them.', note: "Open or closed status can lag behind what's on the ground.",
-      live: () => recs.length ? `${fmt(recs.length)} sites on the map.` : ''},
+      upd: 'Status and seasons are as each agency publishes them. Reel Estate refreshes its copy daily.', note: "Open or closed status can lag behind what's on the ground.",
+      live: () => recs.length ? `${fmt(recs.length)} sites on the map.${copyTxt('rec')}` : ''},
     spots: {what: 'About 1,300 fishing spots from the CPW Fishing Atlas, with stocking, access difficulty, fishing pressure and boating rules where CPW lists them.',
-      src: [ATLAS], feeds: [['CPW Fishing Atlas spot list', SVC.nd]], upd: "Updated by CPW. Stocking notes describe what CPW generally stocks, not this week's stocking.",
-      note: 'Click a spot for its card and a link to its atlas page.', live: () => spots.length ? `${fmt(spots.length)} spots loaded.` : ''},
+      src: [ATLAS], feeds: [['CPW Fishing Atlas spot list', SVC.nd]], upd: "Updated by CPW. Stocking notes describe what CPW generally stocks, not this week's stocking. Reel Estate refreshes its copy daily.",
+      note: 'Click a spot for its card and a link to its atlas page.', live: () => spots.length ? `${fmt(spots.length)} spots loaded.${copyTxt('spots')}` : ''},
     usfs: {what: 'National Forest System trails with names and numbers, from the Forest Service. Shown when you zoom in.',
       feeds: [['USFS trails map service', SVC.usfs]], upd: "Published from the Forest Service's trail records.", note: "Closures and trail conditions aren't included."},
     nps: {what: 'Trails in national parks and monuments, such as Rocky Mountain and Black Canyon of the Gunnison, from the National Park Service public trails dataset. Shown when you zoom in.',
@@ -1551,64 +1991,61 @@ function start() {
   ptoggle.addEventListener('click', () => setPanel(!panel.classList.contains('open')));
 
   // ---------- data: Gold Medal, CPW spots, gauges ----------
-  let goldFC = EMPTY, goldLakeFC = EMPTY, spots = [], gauges = [], spotsState = 'loading', gaugesState = 'loading';
+  // The site's build publishes ready-made copies of the statewide data in data/: gauges and closures about once an hour, the rest daily.
+  // The page reads a copy first and asks the services itself, with the same ReelData code, when a copy is missing, unreadable or too old.
+  // A copy of the page opened from disk reads them from the site.
+  const DATA = new URL('data/', location.protocol === 'file:' ? 'https://greg-koch1.github.io/Reel-Estate/' : location.href).href;
+  const FRESH_H = {gauges: 3, closures: 3}, dataAt = {}, preReq = {};
+  function prebuilt(name) {
+    return preReq[name] || (preReq[name] = fetchJSON(`${DATA}${name}.json`, 10000).then(j => {
+      const t = Date.parse(j && j.built), age = Date.now() - t;
+      if (!j || j.v !== RD.V || !(age > -36e5 && age < (FRESH_H[name] || 50) * 36e5)) return null;
+      dataAt[name] = t;
+      return j;
+    }).catch(() => null));
+  }
+  // for the (i) notes: when Reel Estate last updated the copy a layer came from
+  const copyTxt = k => { if (!dataAt[k]) return ''; const a = ago(dataAt[k]); return ` Reel Estate updated its copy ${/^[A-Z]/.test(a) ? 'on ' + a : a}.`; };
+  let goldFC = EMPTY, goldLakeFC = EMPTY, spots = [], gauges = [], spotsState = 'loading', gaugesState = 'loading', nwpsList = null;
   async function loadGold() {
     try {
-      const q = (id, f) => arc(`${SVC.fish}/${id}/query?where=1%3D1&outFields=${f}&outSR=4326&maxAllowableOffset=0.0002&f=geojson`, 30000);
-      const [a, b] = await Promise.all([q(34, 'WATERNAME,Gold_Medal_Stretch'), q(35, 'NAME,DOW_NAME')]);
-      goldFC = fc(a.features); goldLakeFC = fc(b.features);
+      const d = await prebuilt('gold') || await RD.gold(IO);
+      goldFC = fc(d.streams.features); goldLakeFC = fc(d.lakes.features);
       map.getSource('gold').setData(goldFC);
       map.getSource('goldlake').setData(goldLakeFC);
     } catch (e) { console.warn('Gold Medal waters', e); errs.gold = 'trouble loading'; updateNotes(); }
   }
   async function loadSpots() {
     try {
-      const j = await arc(`${SVC.nd}/0/query?where=SHOW%3D1&outFields=DOW_NAME,FA_NAME,PROP_NAME,ELEV_FT,STOCKED,LOC_TYPE,OPP_FAMILY,OPP_RUSTIC,OPP_ICE,BOATING,SURVEY_URL,PROP_URL,COUNTYNAME,ACCESS_EASE,FISH_PRESSURE,HANDI_PIER,WATERCODE,UNI_ID&outSR=4326&f=geojson`, 30000);
-      spots = (j.features || []).filter(f => f.geometry && f.geometry.type === 'Point');
+      spots = RD.read.spots(await prebuilt('spots') || await RD.spots(IO));
       map.getSource('spots').setData(fc(spots));
       spotsState = 'ok';
     } catch (e) { console.warn('CPW fishing spots', e); spotsState = 'failed'; errs.spots = 'trouble loading'; updateNotes(); }
     renderSpots();
   }
   async function loadGauges() {
-    const now = Date.now(), day = 864e5;
-    const [u, d] = await Promise.allSettled([
-      usgs(`latest-continuous/items?f=json&bbox=${CO_BBOX}&parameter_code=00060&limit=2000`, 30000),
-      fetchJSON(DWR, 30000)
-    ]);
-    const list = [], fresh = new Set();
-    if (u.status === 'fulfilled' && u.value && u.value.features) {
-      const best = new Map();
-      for (const f of u.value.features) {
-        const p = f.properties || {};
-        if (!f.geometry || !p.monitoring_location_id) continue;
-        const o = best.get(p.monitoring_location_id);
-        if (!o || Date.parse(p.time) > Date.parse(o.properties.time)) best.set(p.monitoring_location_id, f);
-      }
-      for (const f of best.values()) {
-        const p = f.properties, v = parseFloat(p.value), t = Date.parse(p.time);
-        const ok = Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < day;
-        if (ok) fresh.add(p.monitoring_location_id.replace(/^USGS-/, ''));
-        list.push({src: 'USGS', id: p.monitoring_location_id, name: '', stream: '', v, t, ok, ll: f.geometry.coordinates.slice(0, 2), link: `https://waterdata.usgs.gov/monitoring-location/${encodeURIComponent(p.monitoring_location_id)}/`});
-      }
+    const pre = await prebuilt('gauges');
+    if (pre) {
+      const s = pre.status || {};
+      gauges = RD.read.gauges(pre);
+      gaugesState = gauges.length ? 'ok' : 'failed';
+      if (!gauges.length) errs.gauges = 'trouble loading';
+      else if (!s.stats) errs.gauges = 'normal flows unavailable';
+      if (!s.temps) errs.wtemp = 'trouble loading';
+      if (s.trends) trendsP = Promise.resolve();
+      if (pre.nwps) nwpsList = Promise.resolve(RD.read.nwps(pre));
+      setGaugeData(); renderFlows(); updateNotes();
+      if (isOn('gauges')) ensureTrends();
+      return;
     }
-    if (d.status === 'fulfilled' && d.value && Array.isArray(d.value.ResultList)) {
-      for (const r of d.value.ResultList) {
-        if (r.stationType !== 'Stream Gage' || !Number.isFinite(r.longitude) || !Number.isFinite(r.latitude)) continue;
-        if (r.usgsStationId && fresh.has(String(r.usgsStationId))) continue;
-        const v = Number(r.measValue), t = Date.parse(r.measDateTime);
-        const ok = r.measValue != null && Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < day;
-        list.push({src: 'DWR', id: r.abbrev, usgs: r.usgsStationId ? String(r.usgsStationId).trim() : '', name: titleCase(r.stationName || r.abbrev || 'DWR gauge'), stream: r.waterSource || '', v, t, ok, stage: r.stage, ll: [r.longitude, r.latitude],
-          link: safeUrl(r.moreInformation) || (r.abbrev ? `https://dwr.state.co.us/Tools/Stations/${encodeURIComponent(r.abbrev)}` : null)});
-      }
-    }
-    list.sort((a, b) => a.ok - b.ok);
+    // no fresh copy: ask USGS and DWR, then fill in names, water temperature and normal flows as each answer lands
+    const {list} = await RD.gaugeList(IO, Date.now());
     gauges = list;
     gaugesState = list.length ? 'ok' : 'failed';
     if (!list.length) { errs.gauges = 'trouble loading'; updateNotes(); }
     setGaugeData();
     renderFlows();
-    fetchUsgsNames();
+    RD.gaugeNames(IO, gauges).then(renderFlows);
     loadTemps();
     loadFlowStats();
     if (isOn('gauges')) ensureTrends();
@@ -1627,112 +2064,23 @@ function start() {
   }
 
   // ---------- rising or falling: the latest reading against the same time yesterday ----------
-  const isoZ = ms => new Date(ms).toISOString().slice(0, 19) + 'Z';
-  const trendOf = (v, v0) => { const d = v - v0, rel = v0 > 0 ? d / v0 : d > 0 ? 1 : 0; return {rel, tr: rel >= 0.1 && d >= 1 ? 'up' : rel <= -0.1 && d <= -1 ? 'down' : 'flat'}; };
   let trendsP = null;
   function ensureTrends() {
-    if (!trendsP && gaugesState === 'ok') trendsP = loadTrends().catch(e => { console.warn('Flow trends', e); trendsP = null; });
+    if (!trendsP && gaugesState === 'ok') trendsP = RD.gaugeTrends(IO, gauges, Date.now()).then(setGaugeData).catch(e => { console.warn('Flow trends', e); trendsP = null; });
     return trendsP;
-  }
-  async function loadTrends() {
-    const now = Date.now(), day = 864e5, list = gauges.filter(g => g.ok && Number.isFinite(g.t)), byId = new Map(list.map(g => [g.id, g]));
-    const take = (g, pts) => {
-      let best = null;
-      for (const [t, v] of pts) { const d = Math.abs(t - (g.t - day)); if (d <= 45 * 6e4 && (!best || d < best.d)) best = {d, v}; }
-      if (best) { g.v24 = best.v; Object.assign(g, trendOf(g.v, best.v)); }
-    };
-    const group = rows => { const by = new Map(); for (const [id, t, v] of rows) if (id && Number.isFinite(t) && Number.isFinite(v)) { if (!by.has(id)) by.set(id, []); by.get(id).push([t, v]); } return by; };
-    const jobs = [usgs(`continuous/items?f=json&state_code=08&parameter_code=00060&limit=10000&skipGeometry=true&properties=monitoring_location_id,time,value&time=${encodeURIComponent(`${isoZ(now - day - 70 * 6e4)}/${isoZ(now - day + 20 * 6e4)}`)}`, 30000).then(j => {
-      for (const [id, pts] of group((j.features || []).map(f => { const p = f.properties || {}; return [p.monitoring_location_id, Date.parse(p.time), parseFloat(p.value)]; }))) { const g = byId.get(id); if (g) take(g, pts); }
-    })];
-    const dwr = list.filter(g => g.src === 'DWR'), t0 = denverStamp(now - day - 70 * 6e4).replace(' ', '%20'), t1 = denverStamp(now - day + 20 * 6e4).replace(' ', '%20');
-    for (let i = 0; i < dwr.length; i += 40) {
-      const ab = dwr.slice(i, i + 40).map(g => encodeURIComponent(g.id)).join(',');
-      jobs.push(fetchJSON(`${DWR_TS}?format=json&abbrev=${ab}&parameter=DISCHRG&startDate=${t0}&endDate=${t1}&pageSize=50000`, 30000).then(j => {
-        for (const [a, pts] of group(((j && j.ResultList) || []).map(r => [r.abbrev, Date.parse(r.measDateTime), r.measValue == null ? NaN : Number(r.measValue)]))) { const g = byId.get(a); if (g) take(g, pts); }
-      }));
-    }
-    const res = await Promise.allSettled(jobs);
-    if (res.every(r => r.status !== 'fulfilled')) throw new Error('No trend data');
-    setGaugeData();
   }
 
   // ---------- flow compared to normal: USGS day-of-year percentiles, cached for the day ----------
   const SKEY = 'reel-estate-stats';
   let statsCache = {d: MMDD, s: {}};
   try { const c = JSON.parse(localStorage.getItem(SKEY) || 'null'); if (c && c.d === MMDD && c.s) statsCache = c; } catch (e) { /* storage blocked */ }
-  function valAt(q, P) {
-    if (q <= P[0][0]) return P[0][1];
-    for (let i = 1; i < P.length; i++) if (q <= P[i][0]) { const [a, va] = P[i - 1], [b, vb] = P[i]; return va + (vb - va) * (q - a) / ((b - a) || 1); }
-    return P[P.length - 1][1];
-  }
-  function pctOf(v, P) {
-    const lo = P[0], hi = P[P.length - 1];
-    if (v < lo[1]) return lo[0] / 2;
-    if (v > hi[1]) return (hi[0] + 100) / 2;
-    for (let i = 1; i < P.length; i++) {
-      const [a, va] = P[i - 1], [b, vb] = P[i];
-      if (v <= vb) return vb > va ? a + (b - a) * (v - va) / (vb - va) : (a + b) / 2;
-    }
-    return hi[0];
-  }
-  function parseStats(j) {
-    for (const f of (j && j.features) || []) {
-      const p = f.properties || {}, id = p.monitoring_location_id || f.id;
-      if (!id) continue;
-      for (const d of p.data || []) {
-        if (d.parameter_code && String(d.parameter_code) !== '00060') continue;
-        for (const v of d.values || []) {
-          if (v.computation && v.computation !== 'percentile') continue;
-          if (v.time_of_year_type && v.time_of_year_type !== 'day_of_year') continue;
-          if (v.time_of_year && !String(v.time_of_year).endsWith(MMDD)) continue;
-          const ps = Array.isArray(v.percentiles) ? v.percentiles : [], vs = Array.isArray(v.values) ? v.values : [];
-          const P = ps.map((q, i) => [Number(q), parseFloat(vs[i])]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b >= 0).sort((a, b) => a[0] - b[0]);
-          const old = statsCache.s[id];
-          if (P.length >= 3 && (!old || P.length > old.p.length)) statsCache.s[id] = {p: P, n: Number(v.sample_count) || 0};
-        }
-      }
-    }
-  }
-  function applyStats() {
-    for (const g of gauges) {
-      const s = g.ok && g.sid ? statsCache.s[g.sid] : null;
-      if (!s) { g.pc = ''; continue; }
-      const P = s.p, lo = P[0], hi = P[P.length - 1];
-      g.pct = pctOf(g.v, P); g.med = valAt(50, P); g.nyr = s.n;
-      g.pext = g.v < lo[1] ? 'lo' : g.v > hi[1] ? 'hi' : ''; g.plo = lo[0]; g.phi = hi[0];
-      g.pc = g.pct < 10 ? 'mlow' : g.pct < 25 ? 'low' : g.pct <= 75 ? 'norm' : g.pct <= 90 ? 'high' : 'mhigh';
-    }
-    setGaugeData(); renderFlows();
-  }
+  const applyStats = () => { RD.applyStats(gauges, statsCache); setGaugeData(); renderFlows(); };
   async function loadFlowStats() {
-    const want = [];
-    for (const g of gauges) {
-      g.sid = g.src === 'USGS' ? g.id : (g.usgs ? `USGS-${g.usgs}` : '');
-      if (g.ok && g.sid && !(g.sid in statsCache.s) && !want.includes(g.sid)) want.push(g.sid);
-    }
+    const want = RD.statsWanted(gauges, statsCache);
     applyStats();
     if (!want.length) return;
     busy.gauges = true; updateNotes();
-    let good = 0, bad = 0;
-    for (let i = 0; i < want.length; i += 40) {
-      const chunk = want.slice(i, i + 40), qs = chunk.map(id => `monitoring_location_id=${encodeURIComponent(id)}`).join('&');
-      try {
-        let next = '', pages = 0;
-        do {
-          const j = await fetchJSON(`${STATS}?parameter_code=00060&computation_type=percentile&start_date=${MMDD}&end_date=${MMDD}&${qs}${next ? `&next_token=${encodeURIComponent(next)}` : ''}`, 30000);
-          parseStats(j);
-          next = (j && typeof j.next === 'string' && j.next) || '';
-        } while (next && ++pages < 4);
-        for (const id of chunk) if (!(id in statsCache.s)) statsCache.s[id] = null;
-        good++;
-      } catch (e) {
-        bad++;
-        console.warn('Flow statistics', e);
-        if (!good && bad >= 2) break;
-      }
-      applyStats();
-    }
+    const good = await RD.fetchStats(IO, want, statsCache, MMDD, applyStats);
     busy.gauges = false;
     if (!good) errs.gauges = 'normal flows unavailable';
     else if (errs.gauges === 'normal flows unavailable') delete errs.gauges;
@@ -1745,54 +2093,11 @@ function start() {
 
   // ---------- water temperature at gauges: USGS sensors plus DWR telemetry ----------
   async function loadTemps() {
-    const now = Date.now(), byId = new Map(gauges.map(g => [g.id, g])), jobs = [];
     busy.wtemp = true; updateNotes();
-    jobs.push(usgs(`latest-continuous/items?f=json&bbox=${CO_BBOX}&parameter_code=00010&limit=2000`, 30000).then(j => {
-      const best = new Map();
-      for (const f of j.features || []) {
-        const p = f.properties || {}, t = Date.parse(p.time), v = parseFloat(p.value);
-        if (!p.monitoring_location_id || !Number.isFinite(t) || !Number.isFinite(v)) continue;
-        const o = best.get(p.monitoring_location_id);
-        if (!o || t > o.t) best.set(p.monitoring_location_id, {t, v});
-      }
-      for (const [id, r] of best) { const g = byId.get(id); if (g && now - r.t < 864e5 && r.v > -1 && r.v < 35) { g.tf = Math.round(r.v * 1.8 + 32); g.tt0 = r.t; } }
-      return true;
-    }).catch(e => { console.warn('USGS water temperature', e); return false; }));
-    const dwr = gauges.filter(g => g.src === 'DWR' && g.ok && g.id);
-    const t0 = denverStamp(now - 4 * 36e5).replace(' ', '%20'), t1 = denverStamp(now + 36e5).replace(' ', '%20');
-    for (let i = 0; i < dwr.length; i += 40) {
-      const ab = dwr.slice(i, i + 40).map(g => encodeURIComponent(g.id)).join(',');
-      jobs.push(fetchJSON(`${DWR_TS}?format=json&abbrev=${ab}&parameter=WATTEMP,WATTEMPF,WTTEMP&startDate=${t0}&endDate=${t1}&pageSize=50000`, 30000).then(j => {
-        const best = new Map();
-        for (const r of (j && j.ResultList) || []) {
-          const t = Date.parse(r.measDateTime), v = Number(r.measValue);
-          if (!r.abbrev || r.measValue == null || !Number.isFinite(t) || !Number.isFinite(v)) continue;
-          const o = best.get(r.abbrev);
-          if (!o || t > o.t) best.set(r.abbrev, {t, v, u: String(r.measUnit || '')});
-        }
-        for (const [a, r] of best) {
-          const g = byId.get(a), f = /c/i.test(r.u) && !/f/i.test(r.u) ? r.v * 1.8 + 32 : r.v;
-          if (g && f > 28 && f < 95) { g.tf = Math.round(f); g.tt0 = r.t; }
-        }
-        return true;
-      }).catch(e => { console.warn('DWR water temperature', e); return false; }));
-    }
-    const ok = await Promise.all(jobs);
+    const ok = await RD.gaugeTemps(IO, gauges, Date.now());
     busy.wtemp = false;
-    if (!ok.some(Boolean)) errs.wtemp = 'trouble loading'; else delete errs.wtemp;
+    if (!ok) errs.wtemp = 'trouble loading'; else delete errs.wtemp;
     updateNotes(); setGaugeData(); renderFlows();
-  }
-  async function fetchUsgsNames() {
-    const todo = gauges.filter(g => g.src === 'USGS' && !g.name);
-    const byId = new Map(todo.map(g => [g.id, g]));
-    for (let i = 0; i < todo.length; i += 120) {
-      const ids = todo.slice(i, i + 120).map(g => g.id).join(',');
-      try {
-        const j = await usgs(`monitoring-locations/items?f=json&id=${encodeURIComponent(ids)}&properties=monitoring_location_name&limit=500`, 30000);
-        for (const f of j.features || []) { const g = byId.get(f.id); if (g && f.properties && f.properties.monitoring_location_name) g.name = titleCase(f.properties.monitoring_location_name); }
-      } catch (e) { console.warn('USGS names', e); break; }
-    }
-    renderFlows();
   }
 
   // ---------- statewide layers loaded once: snowpack, trailheads and campgrounds, burn scars, cutthroat habitat dots ----------
@@ -1806,33 +2111,9 @@ function start() {
   }
   async function loadSnotel() {
     busy.snotel = true; updateNotes();
-    const since = new Date(Date.now() - 8 * 864e5);
     try {
-      const [s, d] = await Promise.all([
-        fetchJSON(`${AWDB}/stations?stationTriplets=*:CO:SNTL&returnForecastPointMetadata=false&returnReservoirMetadata=false&returnStationElements=false&activeOnly=true`, 30000),
-        fetchJSON(`${AWDB}/data?stationTriplets=*:CO:SNTL&elements=WTEQ,SNWD&duration=DAILY&beginDate=${ymd(since)}&endDate=${ymd(new Date())}&centralTendencyType=MEDIAN`, 30000)
-      ]);
-      const byT = new Map();
-      for (const r of Array.isArray(d) ? d : []) {
-        const o = {};
-        for (const el of r.data || []) {
-          const code = el.stationElement && el.stationElement.elementCode;
-          const vals = (el.values || []).filter(v => v && v.value != null && Number.isFinite(Number(v.value)));
-          if (code && vals.length) o[code] = vals;
-        }
-        byT.set(r.stationTriplet, o);
-      }
-      const out = [];
-      for (const s0 of Array.isArray(s) ? s : []) {
-        const lat = Number(s0.latitude), lng = Number(s0.longitude);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        const o = byT.get(s0.stationTriplet) || {}, w = o.WTEQ || [], last = w[w.length - 1], first = w[0], dep = o.SNWD ? o.SNWD[o.SNWD.length - 1] : null;
-        const swe = last ? Number(last.value) : null, med = last && last.median != null && Number.isFinite(Number(last.median)) ? Number(last.median) : null;
-        out.push({id: String(s0.stationId || ''), name: s0.name || 'SNOTEL station', elev: Number(s0.elevation), ll: [lng, lat], swe, med, date: last ? last.date : '',
-          pct: swe != null && med > 0 ? swe / med * 100 : null, zero: swe === 0 && med === 0, wk: last && first && first !== last ? swe - Number(first.value) : null, depth: dep ? Number(dep.value) : null});
-      }
-      if (!out.length) throw new Error('No SNOTEL stations');
-      snow = out;
+      snow = RD.read.snotel(await prebuilt('snotel') || await RD.snotel(IO));
+      if (!snow.length) throw new Error('No SNOTEL stations');
       map.getSource('snotel').setData(fc(snow.map((x, i) => {
         const c = snowClass(x);
         return {type: 'Feature', geometry: {type: 'Point', coordinates: x.ll}, properties: {i, ic: c >= 0 ? `sn-${c}` : 'sn-x', lbl: x.pct != null ? `${fmt(x.pct)}%` : x.swe != null ? `${fmt(x.swe, 1)} in` : ''}};
@@ -1840,70 +2121,23 @@ function start() {
       delete errs.snotel;
     } catch (e) { errs.snotel = 'trouble loading'; throw e; } finally { busy.snotel = false; updateNotes(); renderSnow(); }
   }
-  function recKind(p) {
-    const s = String(p.markeractivity || p.markeractivitygroup || '');
-    if (/trailhead/i.test(s)) return 'th';
-    if (/camping|cabin|lookout|yurt|\brv\b/i.test(s)) return 'camp';
-    if (/fishing/i.test(s)) return 'fish';
-    if (/boating|rafting|floating|launch|ramp|canoe|kayak|paddl/i.test(s)) return 'boat';
-    if (/picnic|day use|parking|overlook|viewing|interpret|visitor|information/i.test(s)) return 'day';
-    return null;
-  }
-  const seasonTxt = (a, b) => [a, b].map(v => typeof v === 'number' ? new Date(v).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}) : String(v || '').trim()).filter(Boolean).join('–');
   async function loadRec() {
     busy.rec = true; updateNotes();
-    const recQ = f => arcAll(`${SVC.rec}/0/query?where=1%3D1&${CO_ENV}&outFields=${f}&returnGeometry=true&outSR=4326&f=geojson`, 6, 40000);
-    const [u, c] = await Promise.allSettled([
-      recQ('recareaname,markeractivity,markeractivitygroup,markertype,recareaurl,openstatus,open_season_start,open_season_end,forestname').catch(() => recQ('*')),
-      arcAll(`${SVC.base}/5/query?where=1%3D1&outFields=Name,CGPropertyName,URL1,Type,Manager,CGNumSites,CGReservable,Display&returnGeometry=true&outSR=4326&f=geojson`, 4, 30000)
-    ]);
-    const out = [], seen = new Set();
-    if (u.status === 'fulfilled') for (const f of u.value) {
-      if (!f.geometry || f.geometry.type !== 'Point') continue;
-      const p = lc(f.properties), k = recKind(p), ll = f.geometry.coordinates.slice(0, 2), name = capsFix(p.recareaname);
-      const key = `${name}|${ll[0].toFixed(3)}|${ll[1].toFixed(3)}`;
-      if (!k || seen.has(key)) continue;
-      seen.add(key);
-      out.push({k, name: name || REC[k].label, src: 'USFS', ll, act: capsFix(p.markeractivity), forest: capsFix(p.forestname), status: p.openstatus || '', season: seasonTxt(p.open_season_start, p.open_season_end), url: safeUrl(p.recareaurl)});
-    }
-    if (c.status === 'fulfilled') for (const f of c.value) {
-      if (!f.geometry || f.geometry.type !== 'Point') continue;
-      const p = lc(f.properties);
-      if (/usfs|forest service/i.test(p.manager || '') || /^(n|no|0|false)$/i.test(String(p.display == null ? '' : p.display).trim())) continue;
-      out.push({k: 'camp', name: capsFix(p.name || p.cgpropertyname) || 'Campground', src: p.manager || 'CPW', ll: f.geometry.coordinates.slice(0, 2), act: capsFix(p.cgpropertyname), sites: p.cgnumsites || '', reserve: p.cgreservable || '', url: safeUrl(p.url1)});
-    }
+    let d;
+    try { d = await prebuilt('rec') || await RD.rec(IO); } catch (e) { busy.rec = false; errs.rec = 'trouble loading'; updateNotes(); throw e; }
     busy.rec = false;
-    if (u.status !== 'fulfilled' && c.status !== 'fulfilled') { errs.rec = 'trouble loading'; updateNotes(); throw new Error('Recreation sites did not load'); }
-    if (u.status !== 'fulfilled' || c.status !== 'fulfilled') errs.rec = 'partly loaded'; else delete errs.rec;
-    recs = out;
+    if (d.partial) errs.rec = 'partly loaded'; else delete errs.rec;
+    recs = RD.read.rec(d);
     map.getSource('rec').setData(fc(recs.map((r, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: r.ll}, properties: {i, k: r.k, n: r.name}}))));
     updateNotes(); renderSpots();
   }
-  const fireName = s => { const t = titleCase(String(s || '').replace(/\s+/g, ' ').trim()) || 'Unnamed'; return /\b(fire|complex)$/i.test(t) ? t : `${t} Fire`; };
   async function loadBurns() {
     busy.burn = true; updateNotes();
-    const geo = '&returnGeometry=true&outSR=4326&maxAllowableOffset=0.001&geometryPrecision=4&f=geojson';
-    const hist = arcAll(`${FIRE_HIST}/query?where=${encodeURIComponent('FIRE_YEAR_INT >= 2010 AND GIS_ACRES >= 300')}&${CO_ENV}&outFields=INCIDENT,FIRE_YEAR_INT,GIS_ACRES${geo}`, 6, 45000);
-    const newQ = w => arcAll(`${FIRE_NEW}/query?where=${encodeURIComponent(w)}&${CO_ENV}&outFields=poly_IncidentName,poly_GISAcres,attr_FireDiscoveryDateTime,attr_IncidentTypeCategory${geo}`, 6, 45000);
-    const recent = newQ("attr_IncidentTypeCategory = 'WF' AND poly_GISAcres >= 300 AND attr_FireDiscoveryDateTime >= DATE '2020-01-01'").catch(() => newQ('poly_GISAcres >= 300'));
-    const [a, b] = await Promise.allSettled([hist, recent]);
-    const best = new Map();
-    const add = (name, year, acres, geom) => {
-      if (!geom || !Number.isFinite(year) || year < 2010 || year > YEAR) return;
-      const nm = String(name || '').trim(), key = `${nm.toUpperCase().replace(/\b(FIRE|COMPLEX)\b/g, '').replace(/[^A-Z0-9]+/g, '')}|${year}`, o = best.get(key);
-      if (!o || (acres || 0) > o.acres) best.set(key, {name: nm, year, acres: acres || 0, geom});
-    };
-    if (a.status === 'fulfilled') for (const f of a.value) { const p = lc(f.properties); add(p.incident, Number(p.fire_year_int), Number(p.gis_acres), f.geometry); }
-    if (b.status === 'fulfilled') for (const f of b.value) {
-      const p = lc(f.properties), t = Number(p.attr_firediscoverydatetime);
-      if (p.attr_incidenttypecategory && p.attr_incidenttypecategory !== 'WF') continue;
-      add(p.poly_incidentname, Number.isFinite(t) && t > 0 ? new Date(t).getFullYear() : NaN, Number(p.poly_gisacres), f.geometry);
-    }
+    let d;
+    try { d = await prebuilt('burns') || await RD.burns(IO); } catch (e) { busy.burn = false; errs.burn = 'trouble loading'; updateNotes(); throw e; }
     busy.burn = false;
-    if (a.status !== 'fulfilled' && b.status !== 'fulfilled') { errs.burn = 'trouble loading'; updateNotes(); throw new Error('Fire perimeters did not load'); }
-    if (a.status !== 'fulfilled' || b.status !== 'fulfilled') errs.burn = 'partly loaded'; else delete errs.burn;
-    burns = [...best.values()].map(x => { const age = YEAR - x.year; return {...x, name: fireName(x.name), c: age <= 2 ? 'b0' : age <= 7 ? 'b1' : 'b2', bb: bboxOf(x.geom)}; })
-      .filter(x => x.bb).sort((p, q) => p.year - q.year);
+    if (d.partial) errs.burn = 'partly loaded'; else delete errs.burn;
+    burns = RD.read.fires(d).map(x => { const age = YEAR - x.year; return {...x, c: age <= 2 ? 'b0' : age <= 7 ? 'b1' : 'b2', bb: bboxOf(x.geom)}; }).filter(x => x.bb);
     map.getSource('burn').setData(fc(burns.map((x, i) => ({type: 'Feature', geometry: x.geom, properties: {i, c: x.c}}))));
     map.getSource('burnlbl').setData(fc(burns.map(x => { const c = labelPoint(x.geom); return c && {type: 'Feature', geometry: {type: 'Point', coordinates: c}, properties: {lbl: `${x.name} ${x.year}`}}; })));
     updateNotes();
@@ -1948,14 +2182,12 @@ function start() {
   // one dot per cutthroat habitat area for the zoomed-out view; the areas themselves load per tile
   async function loadCuttDots() {
     try {
-      const j = await arc(`${SVC.hph}/0/query?where=1%3D1&outFields=OBJECTID&returnGeometry=false&returnCentroid=true&outSR=4326&f=json`, 30000);
-      const pts = (j.features || []).filter(f => f.centroid && Number.isFinite(f.centroid.x) && Number.isFinite(f.centroid.y));
-      cuttCount = pts.length;
-      map.getSource('cuttpts').setData(fc(pts.map(f => ({type: 'Feature', geometry: {type: 'Point', coordinates: [f.centroid.x, f.centroid.y]}, properties: {}}))));
+      const d = await prebuilt('cutt') || await RD.cutt(IO);
+      cuttCount = d.pts.length;
+      map.getSource('cuttpts').setData(fc(d.pts.map(c => ({type: 'Feature', geometry: {type: 'Point', coordinates: c}, properties: {}}))));
     } catch (e) { errs.cutt = 'trouble loading'; updateNotes(); throw e; }
   }
   const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
-  const cleanTxt = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 
   // ---------- fishing closures and emergency salvages, as CPW lists them on its Fishing Atlas ----------
   let closures = [], closEnded = 0, closEdit = NaN, closState = 'idle';
@@ -1974,34 +2206,23 @@ function start() {
     if (start) return `since ${dayTxt(start)}`;
     return c.dates || 'dates not listed';
   }
-  // hand-typed names sometimes carry a stray capital ("Yampa RIver"); fix those without touching acronyms such as SWA or ATVs
-  const fixCase = s => s.replace(/\b([A-Z])([A-Z])([a-z]{2,})\b/g, (m, a, b, c) => a + (b + c).toLowerCase());
   // a closure often appears twice, as a point and as the river stretch; count it once
   const closKey = c => `${c.c}|${c.water.toLowerCase()}|${c.loc.toLowerCase()}`;
   async function loadClosures() {
     closState = 'loading'; busy.closures = true; updateNotes();
-    const q = id => arcAll(`${SVC.closures}/${id}/query?where=1%3D1&outFields=*&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000);
-    const [sal, pts, lines, meta] = await Promise.allSettled([q(0), q(1), q(2), arc(`${SVC.closures}/layers?f=json`, 20000)]);
+    let d;
+    try { d = await prebuilt('closures') || await RD.closures(IO); } catch (e) { busy.closures = false; closState = 'failed'; errs.closures = 'trouble loading'; updateNotes(); throw e; }
     busy.closures = false;
-    const got = [sal, pts, lines].filter(r => r.status === 'fulfilled').length;
-    if (!got) { closState = 'failed'; errs.closures = 'trouble loading'; updateNotes(); throw new Error('Fishing closures did not load'); }
-    if (got < 3) errs.closures = 'partly loaded'; else delete errs.closures;
+    if (d.partial) errs.closures = 'partly loaded'; else delete errs.closures;
     const out = [], ended = new Set();
-    const take = (r, kind) => {
-      if (r.status !== 'fulfilled') return;
-      for (const f of r.value) {
-        const p = f.properties || {}, water = cleanTxt(p.Water);
-        if (!f.geometry || !water) continue;
-        const c = {c: kind || (/^m/i.test(cleanTxt(p.Type)) ? 'm' : 'v'), g: f.geometry.type === 'Point' ? 'p' : 'l', water: fixCase(capsFix(water)), loc: fixCase(capsFix(cleanTxt(p.Location))),
-          dates: cleanTxt(p.Dates), d: closDates(p.Dates), reason: cleanTxt(p.Reason), url: safeUrl(cleanTxt(p.URL)), geom: f.geometry};
-        // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
-        if (yes(p.End_) || (c.d.end && ymdKey(c.d.end) < TODAY_KEY)) { ended.add(closKey(c)); continue; }
-        out.push(c);
-      }
-    };
-    take(sal, 's'); take(pts, ''); take(lines, '');
+    for (const r of RD.read.closures(d)) {
+      const c = Object.assign(r, {d: closDates(r.dates)});
+      // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
+      if (r.end || (c.d.end && ymdKey(c.d.end) < TODAY_KEY)) { ended.add(closKey(c)); continue; }
+      out.push(c);
+    }
     closures = out; closEnded = ended.size; closState = 'ok';
-    if (meta.status === 'fulfilled') closEdit = Math.max(0, ...((meta.value && meta.value.layers) || []).map(L => Number((L.editingInfo || {}).dataLastEditDate || (L.editingInfo || {}).lastEditDate) || 0));
+    if (d.edit != null) closEdit = d.edit;
     map.getSource('closures').setData(fc(closures.map((c, i) => ({type: 'Feature', geometry: c.geom, properties: {i, g: c.g, c: c.c, n: c.water,
       lbl: c.c === 'm' ? 'Closed to fishing' : c.c === 's' ? 'Fish salvage' : /noon/i.test(c.reason) ? 'Voluntary closure, noon to midnight' : 'Voluntary fishing closure'}}))));
     updateNotes();
@@ -2010,7 +2231,7 @@ function start() {
     const n = k => new Set(closures.filter(c => c.c === k).map(closKey)).size;
     return `${plural(n('m'), 'mandatory closure')}, ${plural(n('v'), 'voluntary closure')} and ${plural(n('s'), 'fish salvage')} listed now.` +
       (closEnded ? ` ${plural(closEnded, 'more listing')} ${closEnded === 1 ? 'is' : 'are'} past the end date and hidden.` : '') +
-      (closEdit > 0 ? ` CPW last edited the list on ${longDate(closEdit)}.` : '');
+      (closEdit > 0 ? ` CPW last edited the list on ${longDate(closEdit)}.` : '') + copyTxt('closures');
   }
   // closures at a clicked spot: a river stretch within the click tolerance, or a lake point within about a mile and a half
   function closNear(P, tol) {
@@ -2026,35 +2247,14 @@ function start() {
 
   // ---------- invasive species: CPW's known locations, merged to one dot per place, and its cleaning stations ----------
   let ansPts = [], washes = [], ansEdit = NaN, ansState = 'idle';
-  const ansName = s => cleanTxt(s).replace(/^Hybrid\s*-\s*/i, 'Hybrid ');
   async function loadAns() {
     ansState = 'loading'; busy.ans = true; updateNotes();
-    const [a, w, meta] = await Promise.allSettled([
-      arcAll(`${SVC.ans}/0/query?where=1%3D1&outFields=WaterBody,CommonName,Year&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 3, 30000),
-      arcAll(`${SVC.wash}/0/query?where=${encodeURIComponent("Status IN ('Active','Open')")}&outFields=Station_Na,Website,Address,Type,Station_Type&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`, 2, 30000),
-      arc(`${SVC.ans}/0?f=json`, 20000)
-    ]);
+    let d;
+    try { d = await prebuilt('ans') || await RD.ans(IO); } catch (e) { busy.ans = false; ansState = 'failed'; errs.ans = 'trouble loading'; updateNotes(); throw e; }
     busy.ans = false;
-    if (a.status !== 'fulfilled') { ansState = 'failed'; errs.ans = 'trouble loading'; updateNotes(); throw a.reason; }
-    // CPW lists a place once per species and year; keep one dot per place and the first year each species was recorded there
-    const byPlace = new Map();
-    for (const f of a.value) {
-      const g = f.geometry, p = f.properties || {};
-      if (!g || g.type !== 'Point' || !Number.isFinite(g.coordinates[0]) || !Number.isFinite(g.coordinates[1])) continue;
-      const water = titleCase(cleanTxt(p.WaterBody)) || 'Unnamed water', key = `${water}|${g.coordinates[0].toFixed(4)}|${g.coordinates[1].toFixed(4)}`;
-      let o = byPlace.get(key);
-      if (!o) byPlace.set(key, o = {water, ll: g.coordinates.slice(0, 2), sp: new Map()});
-      const name = ansName(p.CommonName) || 'Invasive species', y = Number(p.Year), cur = o.sp.get(name);
-      if (cur === undefined) o.sp.set(name, y > 0 ? y : 0);
-      else if (y > 0 && (!cur || y < cur)) o.sp.set(name, y);
-    }
-    ansPts = [...byPlace.values()].map(o => ({water: o.water, ll: o.ll, list: [...o.sp].map(([n, y]) => ({n, y, c: ansCode(n)})).sort((x, z) => ANSORDER.indexOf(x.c) - ANSORDER.indexOf(z.c))}));
-    washes = w.status !== 'fulfilled' ? [] : w.value.filter(f => f.geometry && f.geometry.type === 'Point').map(f => {
-      const p = lc(f.properties);
-      return {name: cleanTxt(p.station_na) || 'Cleaning station', boat: /boat/i.test(p.station_type || ''), addr: cleanTxt(p.address), url: safeUrl(cleanTxt(p.website)), who: cleanTxt(p.type), ll: f.geometry.coordinates.slice(0, 2)};
-    });
-    if (w.status !== 'fulfilled') errs.ans = 'partly loaded'; else delete errs.ans;
-    if (meta.status === 'fulfilled') { const e = (meta.value && meta.value.editingInfo) || {}; ansEdit = Number(e.dataLastEditDate || e.lastEditDate); }
+    ansPts = d.places; washes = RD.read.washes(d);
+    if (d.partial) errs.ans = 'partly loaded'; else delete errs.ans;
+    if (d.edit != null) ansEdit = d.edit;
     ansState = 'ok';
     map.getSource('ans').setData(fc(ansPts.map((o, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: o.ll}, properties: {i, s: o.list[0].c}}))));
     map.getSource('wash').setData(fc(washes.map((x, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: x.ll}, properties: {i, n: x.name}}))));
@@ -2063,7 +2263,7 @@ function start() {
   function ansLive() {
     const n = c => ansPts.filter(o => o.list.some(x => x.c === c)).length;
     return `${plural(n('nzms'), 'place')} with New Zealand mudsnails, ${fmt(n('zm'))} with zebra mussels, ${fmt(n('rc'))} with rusty crayfish and ${fmt(n('ewm'))} with Eurasian watermilfoil. ` +
-      `${plural(washes.length, 'cleaning station')} listed as active.` + (ansEdit > 0 ? ` CPW last updated the list on ${longDate(ansEdit)}.` : '');
+      `${plural(washes.length, 'cleaning station')} listed as active.` + (ansEdit > 0 ? ` CPW last updated the list on ${longDate(ansEdit)}.` : '') + copyTxt('ans');
   }
   // the nearest recorded place within about a mile and a half, or within 5 miles on the same stream
   function ansNear(P, stream) {
@@ -2727,9 +2927,7 @@ function start() {
     return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([k, [s, n]]) => [k * 36e5 + 18e5, s / n]);
   }
   const nearPt = (pts, t, tol) => { let b = null; for (const p of pts) if (Math.abs(p[0] - t) <= tol && (!b || Math.abs(p[0] - t) < Math.abs(b[0] - t))) b = p; return b; };
-  let nwpsList = null;
-  const nwpsGauges = () => nwpsList || (nwpsList = fetchJSON(`${NWPS}/gauges?bbox.xmin=-109.1&bbox.ymin=36.95&bbox.xmax=-102&bbox.ymax=41.05&srid=EPSG_4326`, 30000)
-    .then(j => (j && j.gauges) || []).catch(e => { nwpsList = null; throw e; }));
+  const nwpsGauges = () => nwpsList || (nwpsList = RD.nwps(IO).then(RD.read.nwps).catch(e => { nwpsList = null; throw e; }));
   const placeCore = s => streamCore(String(s || '').toUpperCase().split(/\(|,|\s(?:AT|NEAR|NR|BELOW|BLW|BL|ABOVE|ABV|AB|IN|ON)\s/)[0]);
   // the NWS forecast point on the same stream within 3 km, or any point within 300 m
   async function nwpsFor(g) {
@@ -2861,7 +3059,7 @@ function start() {
       const bits = [];
       if (g.ok && g.pc) bits.push(h('div', {}, h('span', {class: 'dot', style: `background:${FLOWCOL[g.pc]}`}), h('span', {class: 't'}, `${FLOWTXT[g.pc]} for ${TODAY}`)),
         h('div', {}, [pctTxt(g), g.med > 0 ? `median ${fmtFlow(g.med)} cfs (running ${fmt(g.v / g.med * 100)}% of it)` : '', g.nyr ? `${fmt(g.nyr)} years of record` : ''].filter(Boolean).join(' · ')));
-      else if (g.ok && g.sid && statsCache.s[g.sid] === null) bits.push(h('div', {}, 'No long-term USGS record to compare with'));
+      else if (g.nost) bits.push(h('div', {}, 'No long-term USGS record to compare with'));
       else if (g.ok && !g.sid) bits.push(h('div', {}, 'No long-term record to compare with'));
       if (g.tf != null) bits.push(h('div', {}, h('span', {class: 'dot', style: `background:${tempCol(g.tf)}`}), `Water ${g.tf}°F`, g.tt0 ? `, ${ago(g.tt0)}` : ''));
       norm.replaceChildren(...bits);
