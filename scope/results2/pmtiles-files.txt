@@ -1,0 +1,5 @@
+total 208056
+drwxr-xr-x 2 runner runner      4096 Dec  5 07:57 .
+drwxr-xr-x 4 runner runner      4096 Dec  5 08:06 ..
+-rw-r--r-- 1 runner runner 105228128 Dec  5 07:57 sma.pmtiles
+-rw-r--r-- 1 runner runner 107810051 Dec  5 07:53 sma_limited.pmtiles

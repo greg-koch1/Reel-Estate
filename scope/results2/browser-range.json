@@ -1,0 +1,44 @@
+{
+ "fileBytes": 77571,
+ "res": [
+  {
+   "range": "bytes=0-15",
+   "status": 206,
+   "bytes": 16,
+   "contentRange": "bytes 0-15/77571",
+   "contentEncoding": null,
+   "matchesFile": true
+  },
+  {
+   "range": "bytes=100-199",
+   "status": 206,
+   "bytes": 100,
+   "contentRange": "bytes 100-199/77571",
+   "contentEncoding": null,
+   "matchesFile": true
+  },
+  {
+   "range": "bytes=40000-40099",
+   "status": 206,
+   "bytes": 100,
+   "contentRange": "bytes 40000-40099/77571",
+   "contentEncoding": null,
+   "matchesFile": true
+  },
+  {
+   "range": "bytes=77000-77570",
+   "status": 206,
+   "bytes": 571,
+   "contentRange": "bytes 77000-77570/77571",
+   "contentEncoding": null,
+   "matchesFile": true
+  }
+ ],
+ "acceptEncodingSent": [
+  "no range: gzip, deflate, br, zstd",
+  "bytes=0-15: identity",
+  "bytes=100-199: identity",
+  "bytes=40000-40099: identity",
+  "bytes=77000-77570: identity"
+ ]
+}

@@ -1,0 +1,139 @@
+{
+ "started": "2026-12-05T14:48:59.335Z",
+ "bbox": "-109.1,36.95,-102.0,41.05",
+ "layers": {
+  "sma_limited": {
+   "url": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1",
+   "uses": "Alternative source for the land layer",
+   "group": null,
+   "z": [
+    5,
+    14
+   ],
+   "name": "Surface Management Agency",
+   "geometry": "esriGeometryPolygon",
+   "maxRecordCount": 2000,
+   "edited": null,
+   "copyrightText": "Bureau of Land Management, Headquarters (HQ)",
+   "description": "This feature supports the Bureau of Land Management (BLM) Surface Management Agency (SMA) National data.",
+   "count": 39,
+   "countMs": 971,
+   "ids": 39,
+   "downloaded": 39,
+   "batches": 39,
+   "batchesDone": 39,
+   "reqs": 39,
+   "fails": 0,
+   "capped": false,
+   "geojson": true,
+   "dlMs": 17831,
+   "rawMB": 87.32,
+   "ndjsonMB": 87.32,
+   "gzMB": 24.13,
+   "file": "/home/runner/work/Reel-Estate/Reel-Estate/scope-out/geo/sma_limited.ndjson",
+   "pmtilesMB": 107.81,
+   "tileMs": 241002
+  },
+  "cpw_admin": {
+   "url": "https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWAdminData/FeatureServer/5",
+   "uses": "CPW managed properties in CPW's admin data (terms check)",
+   "group": null,
+   "z": null,
+   "name": "CPW Managed Properties (public access only)",
+   "geometry": "esriGeometryPolygon",
+   "maxRecordCount": 2000,
+   "edited": 1793890596103,
+   "copyrightText": "Colorado Parks and Wildlife",
+   "description": "This data was created by the CPW GIS Unit. Property boundaries are created by dissolving CDOWParcels by the property name, and property type and appending State Park boundaries designated as having public access. All parcel data correspond to legal transactions made by the CPW Real Estate Unit. The boundaries of the CDOW Parcels were digitized using metes and bounds, BLM's GCDB dataset, the PLSS d",
+   "count": 921,
+   "countMs": 115
+  },
+  "sma": {
+   "url": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/1",
+   "uses": "Public land layer (cached server tiles); Land row agency",
+   "group": null,
+   "z": [
+    5,
+    14
+   ],
+   "name": "Surface Management Agency",
+   "geometry": "esriGeometryPolygon",
+   "maxRecordCount": 2000,
+   "edited": null,
+   "copyrightText": "Bureau of Land Management, Headquarters (HQ)",
+   "description": "This feature supports the Bureau of Land Management (BLM) Surface Management Agency (SMA) National data.",
+   "count": 39,
+   "countMs": 931,
+   "ids": 39,
+   "downloaded": 39,
+   "batches": 39,
+   "batchesDone": 39,
+   "reqs": 39,
+   "fails": 0,
+   "capped": false,
+   "geojson": true,
+   "dlMs": 262629,
+   "rawMB": 87.32,
+   "ndjsonMB": 87.32,
+   "gzMB": 24.13,
+   "file": "/home/runner/work/Reel-Estate/Reel-Estate/scope-out/geo/sma.ndjson",
+   "pmtilesMB": 105.23,
+   "tileMs": 245501
+  },
+  "nhdplus_hr_all": {
+   "url": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer/3",
+   "uses": "Every flowline, for the Water row name and intermittent flag (zoom 14 only, not drawn)",
+   "group": null,
+   "z": [
+    14,
+    14
+   ],
+   "name": "NetworkNHDFlowline",
+   "geometry": "esriGeometryPolyline",
+   "maxRecordCount": 2000,
+   "edited": null,
+   "copyrightText": "",
+   "description": "",
+   "count": 1014686,
+   "countMs": 175456,
+   "error": "HTTP 504"
+  }
+ },
+ "groups": {},
+ "services": {
+  "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer": {
+   "copyrightText": "BLM Energy, Minerals & Realty Management, Headquarters (HQ)",
+   "description": "This is Service displays a Map Cache without the Private Unknown feature for the Bureau of Land Management (BLM) Surface Management Agency (SMA) Geographic Information System (GIS) dataset. The Surface Management Agency (SMA) Geographic Information System (GIS) dataset depicts Federal land for the United States and classifies this land by its active Federal surface managing agency. The Surface Management Agency (SMA) covers the continental United States, Alaska, Hawaii, Puerto Rico, Guam, American Samoa and the Virgin Islands. A Federal SMA agency refers to a Federal agency with administrative",
+   "iteminfo": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_Cached_without_PriUnk/MapServer/info/iteminfo?f=pjson",
+   "licenseInfo": "PUBLIC. BLM. These data are considered public domain. These data are provided by Bureau of Land Management (BLM) “as is” and might contain errors or omissions. The User assumes the entire risk associated with its use of these data and bears all responsibility in determining whether these data are fit for the User’s intended use. The information contained in these data is dynamic and may change over time. The data are not better than the sources from which they were derived, and both scale and accuracy may vary across the data set. These data might not have the accuracy, resolution, completeness, timeliness, or other characteristics appropriate for applications that potential users of the data may contemplate. The User is encouraged to carefully consider the content of the metadata file associated with these data. These data are neither legal documents nor land surveys, and must not be used as such. Official records may be referenced at most BLM offices. Please report any errors in the data to the BLM office from which it was obtained. The BLM should be cited as the data source in any products derived from these data. Any Users wishing to modify the data should describe the types of modifications they have performed. The User should not misrepresent the data, nor imply that changes made were approved or endorsed by BLM. This data may be updated by the BLM without notification. The SMA data contained in this dataset are extracted from Federal land status records. The official F",
+   "accessInformation": "BLM Energy, Minerals & Realty Management, Headquarters (HQ)"
+  },
+  "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer": {
+   "copyrightText": "BLM Energy, Minerals & Realty Management, Bureau of Land Management (BLM), Headquarters (HQ)",
+   "description": "This is a dynamic Service of the Bureau of Land Management (BLM) Surface Management Agency (SMA) Geographic Information System (GIS) dataset. The service depicts Federal land for the United States and classifies this land by its active Federal surface managing agency below the scale scheme level 14 (~1:36K) for efficiency. The Surface Management Agency (SMA) covers the continental United States, Alaska, Hawaii, Puerto Rico, Guam, American Samoa and the Virgin Islands. A Federal SMA agency refers to a Federal agency with administrative jurisdiction over the surface of Federal lands. Jurisdictio",
+   "iteminfo": "https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/info/iteminfo?f=pjson",
+   "licenseInfo": "PUBLIC. BLM. These data are provided by Bureau of Land Management (BLM) “as is” and might contain errors or omissions. The User assumes the entire risk associated with its use of these data and bears all responsibility in determining whether these data are fit for the User’s intended use. The information contained in these data is dynamic and may change over time. The data are not better than the sources from which they were derived, and both scale and accuracy may vary across the data set. These data might not have the accuracy, resolution, completeness, timeliness, or other characteristics appropriate for applications that potential users of the data may contemplate. The User is encouraged to carefully consider the content of the metadata file associated with these data. These data are neither legal documents nor land surveys, and must not be used as such. Official records may be referenced at most BLM offices. Please report any errors in the data to the BLM office from which it was obtained. The BLM should be cited as the data source in any products derived from these data. Any Users wishing to modify the data should describe the types of modifications they have performed. The User should not misrepresent the data, nor imply that changes made were approved or endorsed by BLM. This data may be updated by the BLM without notification.",
+   "accessInformation": "BLM Energy, Minerals & Realty Management, Bureau of Land Management (BLM), Headquarters (HQ)"
+  },
+  "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer": {
+   "copyrightText": "USGS TNM – National Hydrography Dataset Plus High Resolution (NHDPlus HR). Data refreshed October, 2022.",
+   "description": "The USGS NHDPlus High Resolution service, NHDPlus_HR, a part of The National Map, is a comprehensive set of digital spatial data comprising a nationally seamless network of stream reaches, elevation-based catchment areas, flow surfaces, and value-added attributes that enhance stream network navigation, analysis, and data display. NHDPlus High Resolution (NHDPlus HR) is a scalable geospatial hydrography framework built from the high resolution National Hydrography Dataset, nationally complete Watershed The USGS NHDPlus High Resolution service, NHDPlus_HR, a part of The National Map, is a compre",
+   "iteminfo": "https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer/info/iteminfo?f=pjson",
+   "licenseInfo": "",
+   "accessInformation": "USGS TNM – National Hydrography Dataset Plus High Resolution (NHDPlus HR). Data refreshed October, 2022."
+  },
+  "https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWAdminData/FeatureServer": {
+   "copyrightText": "Colorado Parks and Wildlife",
+   "description": "CPW Administrative Boundary AGOL hosted web service data to provide public access to CPW data including CPW Facilities, Roads, Trails, Gold Medal Waters, Property Ownership, Game Management Units, Walk In Access Program, and Organizational Boundaries",
+   "item": "168fccb0583f42f1afe57de6c9ce846d",
+   "licenseInfo": "This map is a product and property of the Colorado Parks and Wildlife, a division of the Colorado Department of Natural Resources. Care should be taken in interpreting these data. Written documents may accompany this map and should be referenced. The Colorado Department of Natural Resources is not responsible and shall not be liable to the user for damages of any kind arising out of the use of data or information provided by the Department, including the installation of the data or information, its use, or the results obtained from its use. ANY DATA OR INFORMATION PROVIDED BY THE DEPARTMENT OF NATURAL RESOURCES IS PROVIDED \"AS IS\" WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MECHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. Data or information provided by the Department of Natural Resources shall be used and relied upon only at the user's sole risk, and the user agrees to indemnify and hold harmless the Department of Natural Resources, its officials, officers and employees from any liability arising out of the use of the data or information provided.",
+   "accessInformation": "Colorado Parks and Wildlife",
+   "iteminfo": "https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWAdminData/FeatureServer/info/iteminfo?f=pjson"
+  }
+ },
+ "epqs": [],
+ "hu4": [],
+ "notes": [],
+ "finished": "2026-12-05T15:06:35.954Z",
+ "minutes": 17.6
+}
