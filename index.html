@@ -1024,8 +1024,215 @@ var ReelData = (function () {
     washes: d => rows(d.washes).map(withLL)
   };
 
-  return {V, io, table, rows, read,
-    url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX},
+  // ---------- Reel Estate's map tiles: PMTiles v3 archives of Mapbox vector tiles (MVT 2.1) ----------
+  // An archive is read through read(offset, length) → Uint8Array: byte ranges from the tiles site in the page, a file in the tests.
+  // pick() turns a tile into one holding a single layer, each feature with its properties plus what add(properties) returns (a feature
+  // is dropped when add returns null), so the page can draw the per-tile layers from the archives with the properties its live queries make
+  const TILES = 'https://greg-koch1.github.io/reel-estate-tiles/';
+  const pm = (() => {
+    const vi = (b, s) => {
+      let r = 0, k = 0, x;
+      do { if (s.p >= b.length) throw new Error('varint past the end'); x = b[s.p++]; r += (x & 127) * 2 ** k; k += 7; } while (x & 128 && k < 70);
+      return r;
+    };
+    const vi64 = (b, s) => {
+      let r = 0n, k = 0n, x;
+      do { if (s.p >= b.length) throw new Error('varint past the end'); x = b[s.p++]; r |= BigInt(x & 127) << k; k += 7n; } while (x & 128 && k < 70n);
+      return Number(BigInt.asIntN(64, r));
+    };
+    const zz = n => (n % 2 ? -(n + 1) / 2 : n / 2);
+    // a tile's id: every tile of the zooms above it, then its place along the zoom's Hilbert curve
+    function tileId(z, x, y) {
+      const n = 2 ** z;
+      let d = 0, tx = x, ty = y;
+      for (let s = n / 2; s >= 1; s /= 2) {
+        const rx = tx & s ? 1 : 0, ry = ty & s ? 1 : 0;
+        d += s * s * ((3 * rx) ^ ry);
+        if (!ry) { if (rx) { tx = n - 1 - tx; ty = n - 1 - ty; } [tx, ty] = [ty, tx]; }
+      }
+      return (4 ** z - 1) / 3 + d;
+    }
+    function header(b) {
+      if (b.length < 127 || String.fromCharCode(...b.subarray(0, 7)) !== 'PMTiles' || b[7] !== 3) throw new Error('not a PMTiles v3 archive');
+      const v = new DataView(b.buffer, b.byteOffset, 127), u = o => Number(v.getBigUint64(o, true));
+      return {rootOff: u(8), rootLen: u(16), leafOff: u(40), dataOff: u(56), icomp: b[97], tcomp: b[98], minzoom: b[100], maxzoom: b[101]};
+    }
+    function directory(b) {
+      const s = {p: 0}, n = vi(b, s), e = [];
+      let t = 0;
+      for (let i = 0; i < n; i++) { t += vi(b, s); e.push({t, run: 1, len: 0, off: 0}); }
+      for (const x of e) x.run = vi(b, s);
+      for (const x of e) x.len = vi(b, s);
+      e.forEach((x, i) => { const o = vi(b, s); x.off = o === 0 && i ? e[i - 1].off + e[i - 1].len : o - 1; });
+      return e;
+    }
+    // the entry holding a tile id: a run of tiles, or a leaf directory (run 0) to look in next
+    function find(e, id) {
+      let lo = 0, hi = e.length - 1;
+      while (lo <= hi) { const k = (lo + hi) >> 1; if (e[k].t < id) lo = k + 1; else if (e[k].t > id) hi = k - 1; else return e[k]; }
+      return hi >= 0 && (e[hi].run === 0 || id - e[hi].t < e[hi].run) ? e[hi] : null;
+    }
+    async function inflate(b, how) {
+      if (how === 1) return b;
+      if (how !== 2) throw new Error(`compression ${how} isn't supported`);
+      return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    }
+    // an archive: the header and root directory come in its first read; every directory is kept once read
+    function archive(read) {
+      let hp = null;
+      const dirs = new Map();
+      const dir = (h, off, len) => {
+        const k = `${off}/${len}`;
+        if (!dirs.has(k)) dirs.set(k, read(off, len).then(b => inflate(b, h.icomp)).then(directory).catch(e => { dirs.delete(k); throw e; }));
+        return dirs.get(k);
+      };
+      const head = () => hp || (hp = read(0, 16384).then(b => {
+        const h = header(b);
+        if (h.rootOff + h.rootLen <= b.length) dirs.set(`${h.rootOff}/${h.rootLen}`, inflate(b.subarray(h.rootOff, h.rootOff + h.rootLen), h.icomp).then(directory));
+        return h;
+      }).catch(e => { hp = null; throw e; }));
+      return {
+        head,
+        // a tile's bytes, uncompressed, or null where the archive has none
+        async tile(z, x, y) {
+          const h = await head();
+          if (z < h.minzoom || z > h.maxzoom) return null;
+          const id = tileId(z, x, y);
+          let off = h.rootOff, len = h.rootLen;
+          for (let depth = 0; depth < 4; depth++) {
+            const e = find(await dir(h, off, len), id);
+            if (!e) return null;
+            if (e.run > 0) {
+              const b = await read(h.dataOff + e.off, e.len);
+              if (b.length !== e.len) throw new Error('a tile came back short');
+              return inflate(b, h.tcomp);
+            }
+            off = h.leafOff + e.off; len = e.len;
+          }
+          throw new Error('directories nested too deep');
+        }
+      };
+    }
+    // a vector tile's layers (just the one named, if given): {name, extent, version, features: [{id, type, props, geom}]}, the
+    // geometry left as its command words
+    function decode(buf, only) {
+      const td = new TextDecoder(), out = [];
+      const sub = (b, s) => { const n = vi(b, s), r = b.subarray(s.p, s.p + n); s.p += n; return r; };
+      const skip = (b, s, w) => { if (w === 0) vi(b, s); else if (w === 1) s.p += 8; else if (w === 2) s.p += vi(b, s); else if (w === 5) s.p += 4; else throw new Error(`protobuf wire type ${w}`); };
+      const packed = (b, s) => { const r = sub(b, s), t = {p: 0}, a = []; while (t.p < r.length) a.push(vi(r, t)); return a; };
+      const each = (b, fn) => { const s = {p: 0}; while (s.p < b.length) { const t = vi(b, s), f = Math.floor(t / 8), w = t & 7; if (!fn(f, w, s)) skip(b, s, w); } };
+      const value = b => {
+        let v = null;
+        each(b, (f, w, s) => {
+          const dv = n => new DataView(b.buffer, b.byteOffset + s.p, n);
+          if (f === 1 && w === 2) v = td.decode(sub(b, s));
+          else if (f === 2 && w === 5) { v = dv(4).getFloat32(0, true); s.p += 4; }
+          else if (f === 3 && w === 1) { v = dv(8).getFloat64(0, true); s.p += 8; }
+          else if (f === 4 && w === 0) v = vi64(b, s);
+          else if (f === 5 && w === 0) v = vi(b, s);
+          else if (f === 6 && w === 0) v = zz(vi(b, s));
+          else if (f === 7 && w === 0) v = vi(b, s) !== 0;
+          else return false;
+          return true;
+        });
+        return v;
+      };
+      each(buf, (f, w, s) => {
+        if (f !== 3 || w !== 2) return false;
+        const lb = sub(buf, s), L = {name: '', extent: 4096, version: 2, features: []}, keys = [], vals = [], raw = [];
+        each(lb, (g, x, t) => {
+          if (g === 1 && x === 2) L.name = td.decode(sub(lb, t));
+          else if (g === 2 && x === 2) raw.push(sub(lb, t));
+          else if (g === 3 && x === 2) keys.push(td.decode(sub(lb, t)));
+          else if (g === 4 && x === 2) vals.push(value(sub(lb, t)));
+          else if (g === 5 && x === 0) L.extent = vi(lb, t);
+          else if (g === 15 && x === 0) L.version = vi(lb, t);
+          else return false;
+          return true;
+        });
+        if (only && L.name !== only) return true;
+        for (const fb of raw) {
+          const ft = {id: undefined, type: 0, props: {}, geom: []};
+          let tags = [];
+          each(fb, (g, x, t) => {
+            if (g === 1 && x === 0) ft.id = vi(fb, t);
+            else if (g === 2 && x === 2) tags = packed(fb, t);
+            else if (g === 3 && x === 0) ft.type = vi(fb, t);
+            else if (g === 4 && x === 2) ft.geom = packed(fb, t);
+            else return false;
+            return true;
+          });
+          for (let i = 0; i + 1 < tags.length; i += 2) ft.props[keys[tags[i]]] = vals[tags[i + 1]];
+          L.features.push(ft);
+        }
+        out.push(L);
+        return true;
+      });
+      return out;
+    }
+    // layers like decode's to a vector tile
+    const te = new TextEncoder();
+    function writer() {
+      const a = [];
+      const w = {a,
+        v(n) { while (n >= 128) { a.push((n % 128) | 128); n = Math.floor(n / 128); } a.push(n); },
+        tag(f, t) { w.v(f * 8 + t); },
+        bytes(f, b) { w.tag(f, 2); w.v(b.length); for (let i = 0; i < b.length; i++) a.push(b[i]); },
+        str(f, s) { w.bytes(f, te.encode(s)); },
+        packed(f, list) { const p = writer(); for (const n of list) p.v(n); w.bytes(f, p.a); }};
+      return w;
+    }
+    function encodeValue(x) {
+      const w = writer();
+      if (typeof x === 'string') w.str(1, x);
+      else if (typeof x === 'boolean') { w.tag(7, 0); w.v(x ? 1 : 0); }
+      else if (Number.isSafeInteger(x)) { if (x >= 0) { w.tag(5, 0); w.v(x); } else { w.tag(6, 0); w.v(-2 * x - 1); } }
+      else { w.tag(3, 1); const d = new DataView(new ArrayBuffer(8)); d.setFloat64(0, x, true); for (let i = 0; i < 8; i++) w.a.push(d.getUint8(i)); }
+      return w.a;
+    }
+    function encode(layers) {
+      const t = writer();
+      for (const L of layers) {
+        const w = writer(), keys = new Map(), vals = new Map();
+        w.tag(15, 0); w.v(L.version || 2);
+        w.str(1, L.name);
+        for (const f of L.features) {
+          const fw = writer(), tags = [];
+          if (f.id != null) { fw.tag(1, 0); fw.v(f.id); }
+          for (const [k, x] of Object.entries(f.props)) {
+            if (x == null || (typeof x === 'number' && !Number.isFinite(x)) || (typeof x === 'object')) continue;
+            if (!keys.has(k)) keys.set(k, keys.size);
+            const vk = `${typeof x}:${x}`;
+            if (!vals.has(vk)) vals.set(vk, [vals.size, x]);
+            tags.push(keys.get(k), vals.get(vk)[0]);
+          }
+          fw.packed(2, tags);
+          fw.tag(3, 0); fw.v(f.type);
+          fw.packed(4, f.geom);
+          w.bytes(2, fw.a);
+        }
+        for (const k of keys.keys()) w.str(3, k);
+        for (const [, x] of vals.values()) w.bytes(4, encodeValue(x));
+        w.tag(5, 0); w.v(L.extent || 4096);
+        t.bytes(3, w.a);
+      }
+      return new Uint8Array(t.a);
+    }
+    function pick(buf, name, add) {
+      const L = decode(buf, name)[0];
+      if (!L) return new Uint8Array(0);
+      const features = [];
+      for (const f of L.features) {
+        const more = add ? add(f.props) : {};
+        if (more) features.push({...f, props: {...f.props, ...more}});
+      }
+      return encode([{...L, features}]);
+    }
+    return {tileId, header, directory, archive, decode, encode, pick};
+  })();
+
+  return {V, io, table, rows, read, pm,
+    url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, trendOf, ANSORDER, ansCode},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
     gold, spots, snotel, rec, burns, cutt, closures, ans,
@@ -1724,6 +1931,7 @@ function start() {
     for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
     if (WSPNAME[k]) { if (on) wildDefaults(k); applyWild(); }
     if (on) ensureLegend(k);
+    if (on) for (const v of Object.keys(TILEKEYS)) if ((VEC[v].lay || v) === k) ensureTiles(v);
     if (on && VEC[k]) refreshVec();
     if (on && LOADERS[k]) ensure(k);
     if (on && k === 'gauges') ensureTrends();
@@ -1752,7 +1960,8 @@ function start() {
   function refreshVec() { clearTimeout(vecTimer); vecTimer = setTimeout(loadVec, 250); }
   async function loadVec() {
     const zm = map.getZoom(), b = map.getBounds();
-    await Promise.all(Object.keys(VEC).filter(k => isOn(VEC[k].lay || k) && zm >= VEC[k].min).map(async k => {
+    // a layer drawn from the map tiles (or waiting to hear whether it can be) isn't asked for here
+    await Promise.all(Object.keys(VEC).filter(k => isOn(VEC[k].lay || k) && zm >= VEC[k].min && (!tileState[k] || tileState[k] === 'live')).map(async k => {
       const S = VEC[k], nk = S.lay || k, n = 2 ** S.z, jobs = [];
       const x0 = tileX(b.getWest(), n), x1 = tileX(b.getEast(), n), y0 = tileY(b.getNorth(), n), y1 = tileY(b.getSouth(), n);
       if ((x1 - x0 + 1) * (y1 - y0 + 1) > 48) return;
@@ -1788,6 +1997,113 @@ function start() {
     clearTimeout(vecDrawT[k]);
     const put = () => map.getSource(VEC[k].src).setData({type: 'FeatureCollection', features: [...vecStore[k].values()]});
     if (now) put(); else vecDrawT[k] = setTimeout(put, 400);
+  }
+
+  // ---------- Reel Estate's map tiles: the per-tile layers drawn from its weekly PMTiles archives ----------
+  // The first time one of these layers is switched on, the page reads tiles.json and the archive's first bytes. If both read, the
+  // layer's style layers move to a vector source read a byte range at a time through the reelpm:// protocol, each feature carrying
+  // the same properties the live queries give it. Otherwise (no tiles.json, an archive that won't read in ranges, an older browser)
+  // the layer keeps loading from the agency's service per map tile, as before.
+  const TILEKEYS = {usfs: ['trails', 'usfs'], nps: ['trails', 'nps'], mvum: ['trails', 'mvum'], ntemp: ['temps', 'temps'], slope: ['streams', 'flowlines'],
+    cutt: ['cpw', 'cutthroat'], cutt2: ['cpw', 'native']};
+  // the live query's filter, where the archive holds more than the layer shows (small unnamed streams, from zoom 13)
+  const TILEFILTER = {slope: ['any', ['has', 'gnis_name'], ['>=', ['get', 'streamorde'], 3]]};
+  const PM_OK = typeof maplibregl.addProtocol === 'function' && typeof DecompressionStream === 'function';
+  const tileState = {}, pmArch = new Map(), pmTiles = new Map(), pmFresh = new Map();
+  let tilesP = null, tilesMeta = null, pmReg = false;
+  function tilesJson(fresh) {
+    if (!tilesP || fresh) tilesP = fetchJSON(`${RD.url.TILES}tiles.json${fresh ? `?t=${Date.now()}` : ''}`, 10000)
+      .then(m => (m && m.v === 1 && m.archives ? (tilesMeta = m) : null), () => null);
+    return tilesP;
+  }
+  // a byte range; a server that sends the whole file instead (or compresses it) won't do
+  async function pmRange(url, off, len) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+    try {
+      const r = await fetch(url, {headers: {Range: `bytes=${off}-${off + len - 1}`}, signal: c.signal});
+      if (r.status !== 206) { try { await r.body.cancel(); } catch (e) { /* nothing to cancel */ } throw Object.assign(new Error(`HTTP ${r.status}`), {status: r.status}); }
+      return new Uint8Array(await r.arrayBuffer());
+    } finally { clearTimeout(t); }
+  }
+  // an archive named in tiles.json, opened once (its first read proves ranges work); a file that's gone because a newer build
+  // replaced it sends the page back to tiles.json, once per archive
+  function pmOpen(name, fresh) {
+    if (!fresh && pmArch.has(name)) return pmArch.get(name);
+    const p = tilesJson(fresh).then(async m => {
+      const a = m && m.archives[name];
+      if (!a) return null;
+      const url = new URL(a.file, RD.url.TILES).href, ar = RD.pm.archive((o, n) => pmRange(url, o, n));
+      await ar.head();
+      return ar;
+    }).catch(e => { console.warn(`map tiles (${name}):`, e.message || e); return null; });
+    pmArch.set(name, p);
+    return p;
+  }
+  // a tile's bytes, kept for the last 160 tiles asked for
+  function pmTile(name, z, x, y) {
+    const key = `${name}/${z}/${x}/${y}`;
+    if (pmTiles.has(key)) { const v = pmTiles.get(key); pmTiles.delete(key); pmTiles.set(key, v); return v; }
+    const p = (async () => {
+      const ar = await pmOpen(name);
+      if (!ar) throw new Error(`the ${name} map tiles can't be read`);
+      try { return await ar.tile(z, x, y); } catch (e) {
+        if (e.status !== 404) throw e;
+        // every tile caught by the same replacement waits for the one new reading of tiles.json
+        if (!pmFresh.has(name)) pmFresh.set(name, pmOpen(name, true));
+        const again = await pmFresh.get(name);
+        if (!again || again === ar) throw e;
+        return again.tile(z, x, y);
+      }
+    })();
+    pmTiles.set(key, p);
+    p.catch(() => pmTiles.delete(key));
+    while (pmTiles.size > 160) pmTiles.delete(pmTiles.keys().next().value);
+    return p;
+  }
+  // reelpm://<layer>/<z>/<x>/<y>: the layer's features from its archive's tile, with the properties its live query gives them
+  function pmProtocol() {
+    if (pmReg) return;
+    pmReg = true;
+    maplibregl.addProtocol('reelpm', async params => {
+      const [, k, z, x, y] = /^reelpm:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url) || [];
+      if (!TILEKEYS[k]) throw new Error(`no map tiles for ${params.url}`);
+      const raw = await pmTile(TILEKEYS[k][0], +z, +x, +y), S = VEC[k];
+      const out = raw ? RD.pm.pick(raw, TILEKEYS[k][1], p => S.props(lc(p))) : new Uint8Array(0);
+      return {data: out.buffer};
+    });
+  }
+  // move a layer's style layers from its GeoJSON source to the archive's vector source, keeping their order, look and visibility
+  function useTiles(k) {
+    const S = VEC[k], src = `pm-${k}`, a = tilesMeta.archives[TILEKEYS[k][0]], f = TILEFILTER[k];
+    pmProtocol();
+    if (!map.getSource(src)) map.addSource(src, {type: 'vector', tiles: [`reelpm://${k}/{z}/{x}/{y}`], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: sources[S.src].attribution});
+    SRC2KEY[src] = S.lay || k;
+    const order = map.getLayersOrder();
+    order.forEach((id, i) => {
+      const L = map.getLayer(id);
+      if (!L || L.source !== S.src) return;
+      const spec = L.serialize(), next = order.slice(i + 1).find(n => map.getLayer(n));
+      map.removeLayer(id);
+      map.addLayer({...spec, source: src, 'source-layer': TILEKEYS[k][1], minzoom: Math.max(spec.minzoom || 0, S.min),
+        ...(f ? {filter: spec.filter ? ['all', f, spec.filter] : f} : {})}, next);
+    });
+  }
+  function ensureTiles(k) {
+    if (!PM_OK || !TILEKEYS[k] || tileState[k] || typeof map.getLayersOrder !== 'function') return;
+    tileState[k] = 'pending';
+    pmOpen(TILEKEYS[k][0]).then(ar => {
+      tileState[k] = 'live';
+      if (ar && tilesMeta) {
+        try { useTiles(k); tileState[k] = 'tiles'; } catch (e) { console.warn(`map tiles (${k}):`, e); }
+      }
+      refreshVec(); updateNotes();
+    });
+  }
+  // what the (i) note says about a layer drawn from the tiles
+  function tilesInfo(k) {
+    const v = Object.keys(TILEKEYS).find(x => (VEC[x].lay || x) === k && tileState[x] === 'tiles');
+    const a = v && tilesMeta && tilesMeta.archives[TILEKEYS[v][0]];
+    return a ? {feed: ['Reel Estate map tiles', `${RD.url.TILES}`], txt: `Drawn from Reel Estate's copy, made ${dateTxt(a.built)}${a.built.slice(0, 4) === String(new Date().getFullYear()) ? '' : `, ${a.built.slice(0, 4)}`}.`} : null;
   }
 
   // ---------- wildlife layers: each CPW layer loads statewide once, the first time it's picked, simplified to about 40 m ----------
@@ -2084,11 +2400,13 @@ function start() {
   const infoLink = ([t, u]) => h('a', {href: u, target: '_blank', rel: 'noopener'}, t);
   const infoList = list => list.flatMap((x, i) => i ? [' · ', infoLink(x)] : [infoLink(x)]);
   function infoKids(k) {
-    const I = INFO[k], live = I.live ? I.live() : '';
+    // a layer drawn from Reel Estate's map tiles names them first among its feeds and says when its copy was made
+    const I = INFO[k], T = tilesInfo(k), live = [I.live ? I.live() : '', T ? T.txt : ''].filter(Boolean).join(' ');
+    const feeds = T ? [T.feed, ...(I.feeds || [])] : I.feeds;
     return [h('p', {}, I.what),
       I.defs ? h('div', {class: 'defs'}, I.defs.map(([t, d]) => h('p', {}, h('b', {}, `${t}: `), d))) : null,
       I.src ? h('p', {}, h('b', {}, 'Source: '), infoList(I.src)) : null,
-      I.feeds ? h('p', {}, h('b', {}, I.feeds.length > 1 ? 'Data feeds: ' : 'Data feed: '), infoList(I.feeds)) : null,
+      feeds ? h('p', {}, h('b', {}, feeds.length > 1 ? 'Data feeds: ' : 'Data feed: '), infoList(feeds)) : null,
       I.upd ? h('p', {}, h('b', {}, 'Updated: '), I.upd) : null,
       live ? h('p', {}, h('b', {}, 'Right now: '), live) : null,
       I.note ? h('p', {}, h('b', {}, 'Keep in mind: '), I.note) : null].filter(Boolean);
