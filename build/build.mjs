@@ -4,13 +4,15 @@
 //
 // Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. The daily sets (CPW spots, Gold Medal
 // waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species) are rebuilt on the first run after 5 am in
-// Colorado, or with --daily, and otherwise copied from the published site. When a set fails, the copy already published is kept with
-// its original time, so the page can still tell how old it is; a set that never built is left out and the page asks the services itself.
-// It also writes status.json, which says what happened to each set, and flowstats.json, today's USGS flow percentiles, so the next run
-// doesn't ask for them again.
-import {readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync} from 'node:fs';
+// Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json and the tiles it lists in
+// snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too. When a set fails, the
+// copy already published is kept with its original time, so the page can still tell how old it is; a set that never built is left out
+// and the page asks the services itself. It also writes status.json, which says what happened to each set, and flowstats.json, today's
+// USGS flow percentiles, so the next run doesn't ask for them again.
+import {readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {deflateSync, crc32} from 'node:zlib';
 
 // DWR's time series give Colorado clock times without a zone, and the page reads them as local time; build on Colorado time too
 process.env.TZ = 'America/Denver';
@@ -18,6 +20,8 @@ process.env.TZ = 'America/Denver';
 export const HOURLY = ['gauges', 'closures'];
 export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'];
 export const DAILY_HOUR = 5;
+// the satellite passes over Colorado land on NASA GIBS through the afternoon; 7 pm catches the day's passes, 5 am any late ones
+export const SNOW_HOURS = [5, 19];
 const SITE = 'https://greg-koch1.github.io/Reel-Estate/';
 const UA = 'ReelEstate-data-build (+https://github.com/greg-koch1/Reel-Estate)';
 const H = 36e5;
@@ -34,6 +38,53 @@ export function dataDay(ms) {
     .formatToParts(new Date(t)).map(x => [x.type, x.value]));
   const p = parts(ms), q = Number(p.hour) >= DAILY_HOUR ? p : parts(ms - 12 * H);
   return `${q.year}-${q.month}-${q.day}`;
+}
+
+// the latest 5 am or 7 pm in Colorado at or before ms: the snow map is rebuilt on the first run after each
+export function snowSlot(ms) {
+  const hour = t => Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', hour: '2-digit', hourCycle: 'h23'}).format(new Date(t)));
+  for (let t = Math.floor(ms / H) * H, i = 0; i < 48; i++, t -= H) if (SNOW_HOURS.includes(hour(t))) return t;
+  return 0;
+}
+
+// an 8-bit grayscale PNG; each row gets the filter that leaves the smallest sum, as most encoders do
+export function grayPng(w, h, px) {
+  const raw = Buffer.alloc(h * (w + 1)), cand = [0, 1, 2, 3, 4].map(() => Buffer.alloc(w));
+  for (let y = 0; y < h; y++) {
+    const r = y * w, q = r - w;
+    let best = 0, least = Infinity;
+    for (let f = 0; f < 5; f++) {
+      const c = cand[f];
+      let sum = 0;
+      for (let x = 0; x < w; x++) {
+        const a = x ? px[r + x - 1] : 0, b = y ? px[q + x] : 0, d = x && y ? px[q + x - 1] : 0;
+        let p = 0;
+        if (f === 1) p = a; else if (f === 2) p = b; else if (f === 3) p = (a + b) >> 1;
+        else if (f === 4) { const s = a + b - d, pa = Math.abs(s - a), pb = Math.abs(s - b), pc = Math.abs(s - d); p = pa <= pb && pa <= pc ? a : pb <= pc ? b : d; }
+        const v = (px[r + x] - p) & 255;
+        c[x] = v;
+        sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < least) { least = sum; best = f; }
+    }
+    raw[y * (w + 1)] = best;
+    cand[best].copy(raw, y * (w + 1) + 1);
+  }
+  const chunk = (type, data) => {
+    const b = Buffer.alloc(12 + data.length);
+    b.writeUInt32BE(data.length, 0); b.write(type, 4, 'latin1'); data.copy(b, 8);
+    b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
+    return b;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, {level: 9})), chunk('IEND', Buffer.alloc(0))]);
+}
+
+// runs fn over items, n at a time
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({length: Math.min(n, items.length)}, async () => { while (i < items.length) await fn(items[i++]); }));
 }
 
 const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes.features.length : name === 'cutt' ? d.pts.length : name === 'ans' ? d.places.length
@@ -56,7 +107,7 @@ export async function run(opt) {
       return j && j.v === RD.V && Number.isFinite(Date.parse(j.built)) ? j : null;
     } catch (e) { return null; }
   };
-  const prev = Object.fromEntries(await Promise.all([...HOURLY, ...DAILY, 'flowstats'].map(async n => [n, await published(n)])));
+  const prev = Object.fromEntries(await Promise.all([...HOURLY, ...DAILY, 'flowstats', 'snow'].map(async n => [n, await published(n)])));
   const age = j => now - Date.parse(j.built);
   const write = (name, obj) => { const s = JSON.stringify(obj); writeFileSync(path.join(out, `${name}.json`), s); return Math.round(s.length / 1024); };
 
@@ -82,7 +133,59 @@ export async function run(opt) {
     if (!p) { status[name] = {state: 'missing', note}; return; }
     status[name] = {state: 'kept', built: p.built, kb: write(name, p), n: count(name, p), note};
   };
-  await Promise.all([...HOURLY, ...DAILY].map(async name => {
+  // ---------- the satellite snow map: a manifest (snow.json) and 256 x 512 grayscale tiles, the snow values over the looks they came from ----------
+  const sp = prev.snow && /^\w+$/.test(prev.snow.id || '') && Array.isArray(prev.snow.tiles) && Array.isArray(prev.snow.days) ? prev.snow : null;
+  const writeFile = (rel, buf) => { const f = path.join(out, rel); mkdirSync(path.dirname(f), {recursive: true}); writeFileSync(f, buf); return buf.length; };
+  const writeJson = (name, obj) => writeFile(`${name}.json`, Buffer.from(JSON.stringify(obj)));
+  const kbOf = b => Math.round(b / 1024);
+  // the published tiles that can be fetched, written as they are; the manifest then lists just those
+  async function copySnow(p) {
+    const got = new Set();
+    let bytes = 0;
+    await pool(p.tiles, 8, async key => {
+      try {
+        const r = await fetchFn(new URL(`data/snow/${p.id}/${key}.png`, site).href, {headers: {'User-Agent': UA}});
+        if (!r.ok) return;
+        bytes += writeFile(`snow/${p.id}/${key}.png`, Buffer.from(await r.arrayBuffer()));
+        got.add(key);
+      } catch (e) { /* that tile is left out */ }
+    });
+    return {tiles: p.tiles.filter(k => got.has(k)), bytes};
+  }
+  async function buildSnow() {
+    let copied = null;
+    // a complete map made since the last 5 am or 7 pm is copied; a partial one is tried again every run
+    if (sp && !daily && !sp.partial && Date.parse(sp.built) >= snowSlot(now)) {
+      copied = await copySnow(sp);
+      if (copied.tiles.length === sp.tiles.length) return {state: 'current', built: sp.built, n: sp.tiles.length, kb: kbOf(copied.bytes + writeJson('snow', sp))};
+    }
+    const t0 = Date.now();
+    let d = null, note;
+    try { d = await RD.snow(io, {now, retryMs: opt.retryMs}); } catch (e) { note = String((e && e.message) || e); }
+    // some images missing: a complete map from the last 12 hours is better
+    if (d && d.partial && sp && !sp.partial && age(sp) < 12 * H) { note = `${d.failed} of ${d.asked} satellite images did not load`; d = null; }
+    if (d) {
+      if (copied) rmSync(path.join(out, 'snow', sp.id), {recursive: true, force: true});
+      const id = built.replace(/\D/g, '').slice(0, 14);
+      let bytes = 0;
+      for (const key of d.keys) {
+        const px = new Uint8Array(2 * 65536);
+        px.set(d.tiles[key].val); px.set(d.tiles[key].from, 65536);
+        bytes += writeFile(`snow/${id}/${key}.png`, grayPng(256, 512, px));
+      }
+      bytes += writeJson('snow', {v: RD.V, built, id, days: d.days, sats: d.sats, newest: d.newest, partial: d.partial, tiles: d.keys});
+      const short = RD.snowTileList().length - d.keys.length;
+      return {state: d.partial ? 'partial' : 'built', built, ms: Date.now() - t0, n: d.keys.length, kb: kbOf(bytes),
+        note: d.partial ? `${d.failed} of ${d.asked} satellite images did not load` + (short ? `; ${short} tile${short === 1 ? '' : 's'} left out` : '') : undefined};
+    }
+    if (sp) {
+      const c = copied || await copySnow(sp);
+      if (c.tiles.length) return {state: 'kept', built: sp.built, n: c.tiles.length, kb: kbOf(c.bytes + writeJson('snow', Object.assign({}, sp, {tiles: c.tiles}))), note};
+    }
+    return {state: 'missing', note};
+  }
+
+  await Promise.all([...[...HOURLY, ...DAILY].map(async name => {
     const p = prev[name], isDaily = DAILY.includes(name);
     if (isDaily && p && !daily && dataDay(Date.parse(p.built)) === dataDay(now)) {
       status[name] = {state: 'current', built: p.built, kb: write(name, p), n: count(name, p)};
@@ -95,11 +198,11 @@ export async function run(opt) {
     // a set missing one of its sources: keep a complete copy that's still recent instead
     if (d.partial && p && !p.partial && age(p) < (isDaily ? 50 : 2) * H) { keep(name, 'one source did not answer'); return; }
     status[name] = {state: d.partial ? 'partial' : 'built', built, ms, kb: write(name, Object.assign({v: RD.V, built}, d)), n: count(name, d)};
-  }));
+  }), buildSnow().then(st => { status.snow = st; }, e => { status.snow = {state: 'missing', note: String((e && e.message) || e)}; })]);
   if (stats.d && stats.s) write('flowstats', {v: RD.V, built, d: stats.d, s: stats.s});
   write('status', {v: RD.V, built, sets: status});
 
-  const rows = [...HOURLY, ...DAILY].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
+  const rows = [...HOURLY, ...DAILY, 'snow'].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
   for (const r of rows) log(`${r[0].padEnd(9)} ${r[1].padEnd(8)} ${String(r[2]).padStart(5)} items ${String(r[3]).padStart(5)} KB ${r[4] ? r[4].padStart(5) + ' s' : '       '}  ${r[5]} ${r[6]}`);
   if (process.env.GITHUB_STEP_SUMMARY && !opt.quiet) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +

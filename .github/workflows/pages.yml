@@ -1,6 +1,7 @@
 # Builds Reel Estate's data files and publishes the site to GitHub Pages.
-# Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time
-# (or when started by hand with "Rebuild the daily data files") and otherwise copied from the published site.
+# Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time and the
+# satellite snow map on the first run after 5 am and after 7 pm (or when started by hand with "Rebuild the daily data files and the
+# snow map too"); otherwise they are copied from the published site.
 # Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions.
 name: Data and site
 
@@ -12,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       daily:
-        description: Rebuild the daily data files too
+        description: Rebuild the daily data files and the snow map too
         type: boolean
         default: false
 
