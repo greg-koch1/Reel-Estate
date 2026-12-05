@@ -1,0 +1,43 @@
+# One-off: measures the static layers for the PMTiles plan (scope/measure.mjs, scope/ranges.sh) and commits the results to this branch.
+# Runs only on the pmtiles-scope branch; delete the branch when the plan is settled.
+name: Scope PMTiles (one-off)
+
+on:
+  push:
+    branches: [pmtiles-scope]
+    paths: ['scope/measure.mjs', 'scope/ranges.sh', '.github/workflows/scope.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      TZ: America/Denver
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build tippecanoe
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 https://github.com/felt/tippecanoe /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j4 >/dev/null && sudo make -C /tmp/tippecanoe install >/dev/null
+          tippecanoe --version
+      - name: Range requests on GitHub Pages
+        run: mkdir -p scope-out && bash scope/ranges.sh > scope-out/ranges.txt 2>&1 || true
+      - name: Measure the layers
+        run: node scope/measure.mjs scope-out
+      - name: Commit the results
+        if: always()
+        run: |
+          mkdir -p scope/results
+          cp scope-out/results.json scope-out/report.md scope-out/ranges.txt scope/results/ 2>/dev/null || true
+          ls -la scope-out/pmtiles > scope/results/pmtiles-files.txt 2>/dev/null || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add scope/results
+          git commit -m 'Scope PMTiles: measured results' && git push origin HEAD:pmtiles-scope
