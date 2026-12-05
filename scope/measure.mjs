@@ -74,6 +74,18 @@ const LAYERS = [
     uses: 'Wildlife layers (statewide GeoJSON today); Wildlife row'})),
   {key: 'parcels', host: 'parcels', url: `${SVC.parcels}/0`, countOnly: true, uses: 'Stays live: property lines and owners'}
 ];
+// second run (SCOPE_SET=2): the land layer one feature per request, every NHDPlus HR flowline kept at zoom 14 only for clicks
+const SET2 = [
+  {key: 'sma', host: 'blm', url: `${SVC.sma}/1`, fields: 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME', off: 0.00002, z: [5, 14], poly: true, batch: 1, ms: 600000,
+    uses: 'Public land layer (cached server tiles); Land row agency'},
+  {key: 'sma_limited', host: 'blm2', url: 'https://gis.blm.gov/arcgis/rest/services/lands/BLM_Natl_SMA_LimitedScale/MapServer/1', fields: 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME',
+    off: 0.00002, z: [5, 14], poly: true, batch: 1, ms: 600000, uses: 'Alternative source for the land layer'},
+  {key: 'nhdplus_hr_all', host: 'hydro', url: `${SVC.hr}/3`, fields: 'gnis_name,fcode', off: 0.00001, z: [14, 14], maxFeats: 1100000,
+    uses: 'Every flowline, for the Water row name and intermittent flag (zoom 14 only, not drawn)'},
+  {key: 'cpw_admin', host: 'agol', url: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWAdminData/FeatureServer/5', countOnly: true,
+    uses: 'CPW managed properties in CPW\'s admin data (terms check)'}
+];
+if (process.env.SCOPE_SET === '2') LAYERS.splice(0, LAYERS.length, ...SET2);
 
 // ArcGIS JSON geometry to GeoJSON, for services without f=geojson (rings kept in one polygon; good enough for sizing)
 function esriToGeo(g) {
@@ -103,18 +115,18 @@ async function measure(L) {
     if (L.countOnly || !R.count) return;
     // the object ids, then the features in batches, three requests at a time, until done or out of time
     const ids = ((await getJSON(`${L.url}/query?where=${where}&${ENV}&returnIdsOnly=true&f=json`, {ms: 300000})).j.objectIds || []).sort((a, b) => a - b);
-    const batch = Math.max(50, Math.min(meta.maxRecordCount || 1000, L.poly ? 250 : 500));
+    const batch = L.batch || Math.max(50, Math.min(meta.maxRecordCount || 1000, L.poly ? 250 : 500));
     const chunks = [];
     for (let i = 0; i < ids.length; i += batch) chunks.push(ids.slice(i, i + batch));
     const file = path.join(OUT, 'geo', `${L.key}.ndjson`), fd = fs.openSync(file, 'w'), t0 = Date.now();
     let next = 0, feats = 0, raw = 0, reqs = 0, fails = 0, capped = false, geojson = true;
     const worker = async () => {
       while (next < chunks.length) {
-        if (Date.now() - t0 > LAYER_MS || feats >= MAX_FEATS) { capped = true; return; }
+        if (Date.now() - t0 > LAYER_MS || feats >= (L.maxFeats || MAX_FEATS)) { capped = true; return; }
         const ch = chunks[next++];
         const body = `objectIds=${ch.join(',')}&outFields=${encodeURIComponent(L.fields)}&returnGeometry=true&outSR=4326${L.off ? `&maxAllowableOffset=${L.off}` : ''}&geometryPrecision=6&f=${geojson ? 'geojson' : 'json'}`;
         try {
-          const r = await get(`${L.url}/query`, {method: 'POST', body, ms: 180000});
+          const r = await get(`${L.url}/query`, {method: 'POST', body, ms: L.ms || 180000});
           reqs++; raw += r.buf.length;
           const j = JSON.parse(r.buf.toString('utf8'));
           if (j.error) { if (geojson) { geojson = false; next--; continue; } throw new Error(j.error.message); }
@@ -245,12 +257,13 @@ async function hu4() {
 // ---------- run: hosts side by side, layers on one host one after another ----------
 const hosts = {};
 for (const L of LAYERS) (hosts[L.host] = hosts[L.host] || []).push(L);
+const SECOND = process.env.SCOPE_SET === '2';
 await Promise.all([
   ...Object.values(hosts).map(async list => { for (const L of list) { await terms(L); await measure(L); } }),
-  elevation(), hu4()
+  ...(SECOND ? [] : [elevation(), hu4()])
 ]);
 // grouped archives: the 33 wildlife layers in one, the 18 regulation map layers in one
-for (const [g, z, poly] of [['wildlife', [5, 12], true], ['regs_display', [7, 14], false]]) {
+for (const [g, z, poly] of SECOND ? [] : [['wildlife', [5, 12], true], ['regs_display', [7, 14], false]]) {
   const members = LAYERS.filter(L => L.group === g), G = results.groups[g] = {layers: members.length};
   G.count = members.reduce((a, L) => a + (results.layers[L.key].count || 0), 0);
   G.downloaded = members.reduce((a, L) => a + (results.layers[L.key].downloaded || 0), 0);

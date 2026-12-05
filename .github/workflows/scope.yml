@@ -5,7 +5,7 @@ name: Scope PMTiles (one-off)
 on:
   push:
     branches: [pmtiles-scope]
-    paths: ['scope/measure.mjs', 'scope/ranges.sh', '.github/workflows/scope.yml']
+    paths: ['scope/measure.mjs', 'scope/browser-range.mjs', '.github/workflows/scope.yml']
 
 permissions:
   contents: write
@@ -27,17 +27,22 @@ jobs:
           git clone --depth 1 https://github.com/felt/tippecanoe /tmp/tippecanoe
           make -C /tmp/tippecanoe -j4 >/dev/null && sudo make -C /tmp/tippecanoe install >/dev/null
           tippecanoe --version
-      - name: Range requests on GitHub Pages
-        run: mkdir -p scope-out && bash scope/ranges.sh > scope-out/ranges.txt 2>&1 || true
-      - name: Measure the layers
-        run: node scope/measure.mjs scope-out
+      - name: Range requests on GitHub Pages, as curl and as a real browser
+        run: |
+          mkdir -p scope-out
+          for r in 0-15 100-199 40000-40099; do echo "--- identity, bytes=$r"; curl -sS -o /tmp/b -D - -H "Range: bytes=$r" -H 'Accept-Encoding: identity' \
+            'https://greg-koch1.github.io/Reel-Estate/vendor/glyphs/Open%20Sans%20Semibold/0-255.pbf' | grep -iE '^(HTTP|content-range|content-encoding|content-length)'; done > scope-out/ranges2.txt 2>&1 || true
+          npm i --no-save --no-audit --no-fund playwright@1 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node scope/browser-range.mjs > scope-out/browser-range.json 2>&1 || true
+      - name: Measure the second set
+        run: SCOPE_SET=2 node scope/measure.mjs scope-out
       - name: Commit the results
         if: always()
         run: |
-          mkdir -p scope/results
-          cp scope-out/results.json scope-out/report.md scope-out/ranges.txt scope/results/ 2>/dev/null || true
-          ls -la scope-out/pmtiles > scope/results/pmtiles-files.txt 2>/dev/null || true
+          mkdir -p scope/results2
+          cp scope-out/results.json scope-out/report.md scope-out/ranges2.txt scope-out/browser-range.json scope/results2/ 2>/dev/null || true
+          ls -la scope-out/pmtiles > scope/results2/pmtiles-files.txt 2>/dev/null || true
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add scope/results
-          git commit -m 'Scope PMTiles: measured results' && git push origin HEAD:pmtiles-scope
+          git add scope/results2
+          git commit -m 'Scope PMTiles: second measurements' && git push origin HEAD:pmtiles-scope
