@@ -538,9 +538,10 @@ var ReelData = (function () {
 
   // ---------- gauges: USGS and Colorado DWR flow, water temperature, normal flow for the date, and the change since yesterday ----------
   const gaugeLink = g => g.src === 'USGS' ? `https://waterdata.usgs.gov/monitoring-location/${encodeURIComponent(g.id)}/` : g.id ? `https://dwr.state.co.us/Tools/Stations/${encodeURIComponent(g.id)}` : null;
-  // reading qualifiers that mean the flow isn't usable (the codes USGS and DWR share): such a reading isn't shown as the current flow.
-  // An estimated value (USGS "ESTIMATED", "e") is still shown, and says so on its card
-  const QBAD = /^(ice|eqp|bkw|dis|mnt|ssn|rat|fld|pmp|zfl|\*\*\*|equipment|backwater|discontinued|maintenance|seasonal|flood|rating)/i;
+  // reading qualifiers that mean the flow isn't usable, in the codes DWR and NWIS use (Ice, Eqp...) and the words USGS's API uses
+  // (ICE, EQUIP, BACKWATER, SEASONAL, DISCONTINUED, RATINGDEV...): such a reading isn't shown as the current flow. An estimated value
+  // ("ESTIMATED", "e") is still shown and says so on its card, and so is zero flow or a dry channel ("ZEROFLOW", "Zfl", "DRY")
+  const QBAD = /^(ice|eqp|equip|bkw|backwater|dis|mnt|maint|ssn|seasonal|rat|fld|flood|pmp|pump|tst|\*\*\*)/i;
   const qList = q => (Array.isArray(q) ? q.flat(Infinity) : String(q == null ? '' : q).split(/[,;]/)).map(x => String(x == null ? '' : x).trim()).filter(x => x && !/^(p|a|provisional|approved)$/i.test(x));
   // DWR flow parameters: DISCHRG, and DISCHRG1-3 or DISCHG at some stations; the list also has reservoir storage, water levels and blanks
   const isFlowPar = p => /^DISCH(RG\d?|G)$/i.test(String(p || '').trim());
@@ -584,7 +585,8 @@ var ReelData = (function () {
         // DWR's USGS station number, when it holds one (some rows carry other codes there)
         const usgs = /^\d{8,15}$/.test(String(r.usgsStationId || '').trim()) ? String(r.usgsStationId).trim() : '';
         if (usgs && fresh.has(usgs)) continue;
-        const v = Number(r.measValue), t = dwrTime(r.measDateTime), q = qList(r.flagB);
+        // a row with no value (DWR sends none in a gauge's off season, among other times) has no flow, not a flow of 0
+        const v = r.measValue == null || r.measValue === '' ? NaN : Number(r.measValue), t = dwrTime(r.measDateTime), q = qList(r.flagB);
         const bad = q.some(x => QBAD.test(x));
         const ok = r.measValue != null && Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < DAY && !bad;
         const g = {src: 'DWR', id: r.abbrev, usgs, name: titleCase(r.stationName || r.abbrev || 'DWR gauge'), stream: r.waterSource || '', v, t, ok, stage: r.stage, ll: [r.longitude, r.latitude]};
@@ -3193,18 +3195,25 @@ function start() {
         h('tbody', {}, [...days.values()].map(o => h('tr', {}, h('td', {}, `${dayDate(o.t)}${o.f ? ' (forecast)' : ''}`), h('td', {}, fmtFlow(o.lo)), h('td', {}, fmtFlow(o.hi)))))));
     return [svg, tip, leg.length > 1 ? h('div', {class: 'fleg'}, leg) : null, table].filter(Boolean);
   }
-  // what USGS or DWR says about a reading, from the codes both use
-  const QTXT = {ice: 'affected by ice', eqp: 'affected by an equipment problem', bkw: 'affected by backwater', dis: 'from a discontinued gauge', mnt: 'taken during maintenance',
-    ssn: "outside the gauge's season", rat: 'waiting on a revised rating', fld: 'affected by flooding', estimated: 'estimated', e: 'estimated'};
+  // what USGS or DWR says about a reading: DWR and NWIS use short codes (Ice, Eqp...), USGS's API uses words (ICE, EQUIP...)
+  const QTXT = {ice: 'affected by ice', eqp: 'affected by an equipment problem', equip: 'affected by an equipment problem', bkw: 'affected by backwater',
+    backwater: 'affected by backwater', dis: 'from a discontinued gauge', discontinued: 'from a discontinued gauge', mnt: 'taken during maintenance',
+    maint: 'taken during maintenance', ssn: "outside the gauge's season", seasonal: "outside the gauge's season", rat: 'waiting on a revised rating',
+    ratingdev: 'waiting on a revised rating', fld: 'affected by flooding', flood: 'affected by flooding', zfl: 'zero flow', zeroflow: 'zero flow', dry: 'dry',
+    estimated: 'estimated', e: 'estimated'};
   const qWords = g => [...new Set(String(g.q || '').split(',').map(x => x.trim()).filter(Boolean).map(x => QTXT[x.toLowerCase()] || `flagged "${x}"`))];
   function gaugeCard(g) {
     if (!g) return;
-    const qw = qWords(g), flagged = !g.ok && qw.length > 0 && Number.isFinite(g.v);
-    const qLine = qw.length ? h('div', {class: 's'}, `${g.src === 'DWR' ? 'DWR' : 'USGS'} marks ${g.ok ? 'this reading' : `the latest reading (${fmtFlow(g.v)} cfs${Number.isFinite(g.t) ? `, ${ago(g.t)}` : ''})`} as ${qw.join(' and ')}.`) : null;
+    const qw = qWords(g), hasV = Number.isFinite(g.v), recent = Number.isFinite(g.t) && Date.now() - g.t < 864e5, who = g.src === 'DWR' ? 'DWR' : 'USGS';
+    // a flagged report may carry a flow (DWR's ice readings) or none (USGS holds back ice-affected and off-season flows)
+    const qLine = !qw.length ? null : h('div', {class: 's'}, g.ok ? `${who} marks this reading as ${qw.join(' and ')}.`
+      : hasV ? `${who} marks the latest reading (${fmtFlow(g.v)} cfs${Number.isFinite(g.t) ? `, ${ago(g.t)}` : ''}) as ${qw.join(' and ')}.`
+      : `${who} marks the latest report${Number.isFinite(g.t) ? ` (${ago(g.t)})` : ''} as ${qw.join(' and ')}, and gives no flow.`);
+    const head = g.ok ? `${fmtFlow(g.v)} cfs` : qw.length && recent ? (hasV ? 'No usable reading' : 'No flow reported') : 'No reading in the last day';
     const t0 = tok, extra = h('div', {class: 's'}), norm = h('div', {class: 's'}), trendEl = h('div', {class: 's'}), fcEl = h('div', {class: 's'});
     const chart = h('div', {class: 'fchart'}, g.ok ? h('span', {class: 'muted'}, 'Loading the last 7 days…') : null);
     const meta = [g.src === 'DWR' ? 'Colorado DWR' : 'USGS', Number.isFinite(g.t) ? ago(g.t) : '', g.stage != null && Number.isFinite(Number(g.stage)) ? `gage height ${fmt(g.stage, 2)} ft` : ''].filter(Boolean).join(' · ');
-    featBox(h('h2', {}, g.name || g.id), h('div', {class: 'fv'}, g.ok ? `${fmtFlow(g.v)} cfs` : flagged ? 'No usable reading' : 'No reading in the last day'), qLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
+    featBox(h('h2', {}, g.name || g.id), h('div', {class: 'fv'}, head), qLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
       g.link ? h('a', {href: g.link, target: '_blank', rel: 'noopener'}, 'Station page') : null);
     if (g.ok) Promise.allSettled([flowSeries(g), nwpsFor(g)]).then(([s, f]) => {
       if (t0 !== tok) return;
