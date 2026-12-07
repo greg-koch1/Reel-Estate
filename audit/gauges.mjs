@@ -309,7 +309,11 @@ function clsFrom(v, pts) {
 }
 // the WaterWatch-style class from the NWIS 10th, 25th, 75th and 90th percentiles, with no interpolation
 const wwClass = (v, s) => v < s.p10 ? 'mlow' : v < s.p25 ? 'low' : v <= s.p75 ? 'norm' : v <= s.p90 ? 'high' : 'mhigh';
-const BAD_Q = /ice|eqp|bkw|ssn|dis|mnt|fld|rat|pmp|zfl|\*\*\*|e$|^e$/i;
+// NWIS codes that hold a flow back; e (estimated) is shown with a note, and Zfl and Dry are real zero flows
+const BAD_Q = /^(ice|eqp|bkw|ssn|dis|mnt|fld|rat|pmp|tst|\*\*\*)/i;
+// the words USGS's API uses for the same, and the codes
+const BAD_API = /^(ice|eqp|equip|bkw|backwater|dis|mnt|maint|ssn|seasonal|rat|fld|flood|pmp|pump|tst|\*\*\*)/i;
+const saysEst = g => String(g.q || '').split(',').some(x => /^(estimated|e)$/i.test(x.trim()));
 
 const out = [];
 const idCount = new Map();
@@ -327,12 +331,14 @@ for (const g of G) {
       else if (!here.some(x => same(x.v, g.v))) { r.issues.push('api-value-differs'); r.apiAtT = here.map(x => x.raw); }
       else r.apiAtT = here[0].raw;
       if (here.length && here.some(x => x.q != null && String(x.q) !== '' && String(x.q) !== '[]')) r.apiQual = here.map(x => x.q);
-      if (here.some(x => [].concat(x.q || []).flat().some(q => /^(ice|eqp|bkw|equipment|backwater)/i.test(String(q))))) r.issues.push('usgs-flagged-shown');
+      if (here.some(x => [].concat(x.q || []).flat().some(q => BAD_API.test(String(q))))) r.issues.push('usgs-flagged-shown');
+      if (here.some(x => [].concat(x.q || []).flat().some(q => /^estimated$/i.test(String(q)))) && !saysEst(g)) r.issues.push('estimated-not-said');
       if (nwHere.length) {
         r.nwisAtT = nwHere.map(x => ({v: x.raw, q: x.q, m: x.m}));
         if (!nwHere.some(x => same(x.v, g.v))) r.issues.push('nwis-value-differs');
         const flagged = nwHere.filter(x => x.q.some(q => BAD_Q.test(q)) || x.nd);
         if (flagged.length) { r.issues.push('nwis-flagged'); r.nwisFlags = flagged.map(x => x.q.join(',')); }
+        if (nwHere.some(x => x.q.includes('e'))) { if (saysEst(g)) r.info.push('NWIS marks it estimated, and the card says so'); else r.issues.push('estimated-not-said'); }
       } else if (nwisOk) r.info.push('no NWIS reading at the published time');
       const n1 = newest(series), n2 = newest(nw);
       const nn = [n1, n2].filter(Boolean).sort((a, b) => b.t - a.t)[0];
@@ -545,7 +551,7 @@ const count = k => out.filter(r => r.issues.includes(k)).length;
 const ISSUES = [...new Set(out.flatMap(r => r.issues))].sort();
 const summary = {
   now: new Date(NOW).toISOString(), built: live.gauges.built, fileAgeMin: Math.round((NOW - built) / M), mmdd, status: live.gauges.status, partial: live.gauges.partial,
-  gauges: G.length, usgs: USG.length, dwrCount: DWG.length, flaggedGray: G.filter(g => !g.ok && g.q).length, estimatedShown: G.filter(g => g.ok && g.q).length, ties: G.filter(g => g.pa != null).length, ok: G.filter(g => g.ok).length, okUsgs: USG.filter(g => g.ok).length, okDwr: DWG.filter(g => g.ok).length,
+  gauges: G.length, usgs: USG.length, dwrCount: DWG.length, flaggedGray: G.filter(g => !g.ok && String(g.q || '').split(',').some(x => BAD_API.test(x.trim()))).length, estimatedShown: G.filter(g => g.ok && g.q).length, ties: G.filter(g => g.pa != null).length, ok: G.filter(g => g.ok).length, okUsgs: USG.filter(g => g.ok).length, okDwr: DWG.filter(g => g.ok).length,
   withClass: G.filter(g => g.pc).length, withTemp: G.filter(g => g.tf != null).length, withTrend: G.filter(g => g.tr).length,
   sources: {usgsApi: API, latestSeries: latest.feats.length, latestSites: latestBySite.size, latestMatched: latest.matched, latestTruncated: latest.truncated, contCurPages: contCur.pages, contDayPages: contDay.pages,
     locations: locs.size, normalsSites: normals.size, normalsWanted: sids.length, nwisRequestsOk: nwisOk, nwisSites: nwis.size, nwisStatSites: nwisStat.size, nwisStatFail, dwrRows: dwrRows.length, dwrStations: dwrByAb.size,
@@ -559,7 +565,7 @@ save('report.json', {summary, gauges: out});
 save('requests.json', reqs);
 
 const lines = [`# Gauge audit, ${summary.now}`, '', `Published file built ${summary.built} (${summary.fileAgeMin} min before this check), date ${mmdd}. Status: ${JSON.stringify(summary.status)}.`, '',
-  `${summary.gauges} gauges: ${summary.usgs} USGS (${summary.okUsgs} current), ${summary.dwrCount} DWR (${summary.okDwr} current). ${summary.flaggedGray} gray because USGS or DWR flags the reading; ${summary.estimatedShown} shown with a flag (estimated). ${summary.withClass} have a normal-flow class, ${summary.withTemp} a water temperature, ${summary.withTrend} a trend.`, '',
+  `${summary.gauges} gauges: ${summary.usgs} USGS (${summary.okUsgs} current), ${summary.dwrCount} DWR (${summary.okDwr} current). ${summary.flaggedGray} gray gauges whose latest report USGS or DWR flags (ice, off season, equipment...); ${summary.estimatedShown} shown with a note (estimated, zero flow). ${summary.withClass} have a normal-flow class, ${summary.withTemp} a water temperature, ${summary.withTrend} a trend.`, '',
   '## Sources reached', '', '```', JSON.stringify(summary.sources, null, 1), '```', '', '## Issue counts', '', ...ISSUES.map(k => `- ${k}: ${count(k)}`), ''];
 for (const k of ISSUES) {
   lines.push(`### ${k}`, '');
