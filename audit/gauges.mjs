@@ -15,6 +15,7 @@ const args = process.argv.slice(2);
 const arg = (k, d) => { const i = args.indexOf(k); return i >= 0 && args[i + 1] ? args[i + 1] : d; };
 const OUT = arg('--out', 'audit/results');
 const SITE = arg('--site', 'https://greg-koch1.github.io/Reel-Estate/');
+const FILE = arg('--file', '');
 const NOW = Date.now();
 const UA = 'ReelEstate-gauge-audit (+https://github.com/greg-koch1/Reel-Estate)';
 const BBOX = [-109.1, 36.95, -102.0, 41.05];
@@ -100,7 +101,8 @@ const log = (...a) => console.log(...a);
 
 // ---------- 1. what Reel Estate published ----------
 const live = {};
-for (const n of ['gauges', 'status', 'flowstats']) live[n] = await get(`${SITE}data/${n}.json?audit=${NOW}`);
+if (FILE) live.gauges = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+else for (const n of ['gauges', 'status', 'flowstats']) live[n] = await get(`${SITE}data/${n}.json?audit=${NOW}`);
 if (!live.gauges) { save('report.md', '# Gauge audit\n\nThe published gauges file could not be read.\n'); save('requests.json', reqs); process.exit(0); }
 for (const n of ['gauges', 'status', 'flowstats']) if (live[n]) save(`live/${n}.json`, live[n]);
 const built = Date.parse(live.gauges.built), mmdd = live.gauges.mmdd;
@@ -226,7 +228,7 @@ log(`USGS NWIS instantaneous values: ${nwisOk} of 2 requests, ${nwis.size} sites
 const nwisStat = new Map();   // site -> [{p05..p95, count, begin, end, ts, loc}]
 let nwisStatOk = 0, nwisStatFail = 0;
 const [MM, DD] = mmdd.split('-').map(Number);
-for (const nums of chunks(sids.map(s => s.replace(/^USGS-/, '')), 10)) {
+for (const nums of chunks(sids.map(s => s.replace(/^USGS-/, '')).filter(n => /^\d{8,15}$/.test(n)), 10)) {
   let t = await get(`${NWIS}/stat/?format=rdb&sites=${nums.join(',')}&statReportType=daily&statTypeCd=all&parameterCd=00060`, {kind: 'text'});
   if (t == null) { nwisStatFail++; continue; }
   nwisStatOk++;
@@ -255,7 +257,10 @@ const tally = (rows, k) => { const o = {}; for (const r of rows) { const v = Str
 log(`DWR station list: ${dwrRows.length} rows, ${dwrByAb.size} stations; as the build asks: ${((dwrAsBuilt && dwrAsBuilt.ResultList) || []).length} rows`);
 
 // raw readings for every DWR gauge in the file: around its published time, a day earlier, and water temperature
-const dwrRaw = new Map();   // abbrev -> {DISCHRG: [...], temp: [...]}
+const dwrRaw = new Map();   // abbrev -> {DISCHRG: [...every flow parameter, p says which], temp: [...]}
+const FLOWPARS = 'DISCHRG,DISCHRG1,DISCHRG2,DISCHRG3,DISCHG';
+const isFlow = p => /^DISCH(RG\d?|G)$/i.test(String(p || '').trim());
+const BADF = /^(ice|eqp|bkw|dis|mnt|ssn|rat|fld)/i;
 let dwrRawSample = null;
 const addRaw = (j, kind) => {
   for (const r of (j && j.ResultList) || []) {
@@ -271,8 +276,8 @@ const dwrOkT = DWG.filter(g => g.ok && Number.isFinite(g.t)).map(g => g.t);
 const dMin = dwrOkT.length ? Math.min(...dwrOkT) : built, dMax = dwrOkT.length ? Math.max(...dwrOkT) : built;
 for (const ab of chunks(dwrIds, 40)) {
   const a = ab.map(encodeURIComponent).join(',');
-  addRaw(await get(`${DWRB}/telemetrytimeseriesraw/?format=json&abbrev=${a}&parameter=DISCHRG&startDate=${dwrStamp(Math.max(dMin, NOW - 2 * DAY) - 10 * M)}&endDate=${dwrStamp(NOW + H)}&pageSize=50000`), 'DISCHRG');
-  addRaw(await get(`${DWRB}/telemetrytimeseriesraw/?format=json&abbrev=${a}&parameter=DISCHRG&startDate=${dwrStamp(Math.max(dMin, NOW - 2 * DAY) - DAY - 60 * M)}&endDate=${dwrStamp(dMax - DAY + 60 * M)}&pageSize=50000`), 'DISCHRG');
+  addRaw(await get(`${DWRB}/telemetrytimeseriesraw/?format=json&abbrev=${a}&parameter=${FLOWPARS}&startDate=${dwrStamp(Math.max(dMin, NOW - 2 * DAY) - 10 * M)}&endDate=${dwrStamp(NOW + H)}&pageSize=50000`), 'DISCHRG');
+  addRaw(await get(`${DWRB}/telemetrytimeseriesraw/?format=json&abbrev=${a}&parameter=${FLOWPARS}&startDate=${dwrStamp(Math.max(dMin, NOW - 2 * DAY) - DAY - 60 * M)}&endDate=${dwrStamp(dMax - DAY + 60 * M)}&pageSize=50000`), 'DISCHRG');
   addRaw(await get(`${DWRB}/telemetrytimeseriesraw/?format=json&abbrev=${a}&parameter=WATTEMP,WATTEMPF,WTTEMP&startDate=${dwrStamp(built - 5 * H)}&endDate=${dwrStamp(NOW + H)}&pageSize=50000`), 'temp');
 }
 log(`DWR raw readings for ${dwrRaw.size} of ${dwrIds.length} stations`);
@@ -297,6 +302,8 @@ const wwClass = (v, s) => v < s.p10 ? 'mlow' : v < s.p25 ? 'low' : v <= s.p75 ? 
 const BAD_Q = /ice|eqp|bkw|ssn|dis|mnt|fld|rat|pmp|zfl|\*\*\*|e$|^e$/i;
 
 const out = [];
+const idCount = new Map();
+for (const g of G) idCount.set(g.id, (idCount.get(g.id) || 0) + 1);
 for (const g of G) {
   const r = {src: g.src, id: g.id, name: g.name, ok: g.ok, v: g.v, t: g.t, tIso: Number.isFinite(g.t) ? new Date(g.t).toISOString() : null, ageAtBuildMin: Number.isFinite(g.t) ? Math.round((built - g.t) / M) : null,
     tf: g.tf, tt0: g.tt0, sid: g.sid, pct: g.pct, pc: g.pc, med: g.med, nyr: g.nyr, pext: g.pext, v24: g.v24, tr: g.tr, rel: g.rel, nost: g.nost, issues: [], info: []};
@@ -310,6 +317,7 @@ for (const g of G) {
       else if (!here.some(x => same(x.v, g.v))) { r.issues.push('api-value-differs'); r.apiAtT = here.map(x => x.raw); }
       else r.apiAtT = here[0].raw;
       if (here.length && here.some(x => x.q != null && String(x.q) !== '' && String(x.q) !== '[]')) r.apiQual = here.map(x => x.q);
+      if (here.some(x => [].concat(x.q || []).flat().some(q => /^(ice|eqp|bkw|equipment|backwater)/i.test(String(q))))) r.issues.push('usgs-flagged-shown');
       if (nwHere.length) {
         r.nwisAtT = nwHere.map(x => ({v: x.raw, q: x.q, m: x.m}));
         if (!nwHere.some(x => same(x.v, g.v))) r.issues.push('nwis-value-differs');
@@ -362,18 +370,19 @@ for (const g of G) {
       r.state = L.state;
     } else r.info.push('not found in monitoring-locations');
   } else {
-    const rows = dwrByAb.get(g.id) || [];
-    r.dwrRows = rows.length;
-    if (rows.length > 1) r.issues.push('dwr-duplicate-rows');
-    const row = rows[0];
+    const rows = dwrByAb.get(g.id) || [], par = g.par || 'DISCHRG';
+    r.dwrRows = rows.length; r.par = par;
+    if (rows.length > 1) r.info.push(`DWR lists this station ${rows.length} times: ${rows.map(x => x.parameter).join(', ')}`);
+    const row = rows.find(x => String(x.parameter || '').toUpperCase() === par) || rows[0];
     if (row) {
-      r.dwrParam = row.parameter; r.dwrUnit = row.measUnit; r.srcName = row.stationName; r.usgsStationId = row.usgsStationId || '';
-      if (row.parameter && row.parameter !== 'DISCHRG') r.issues.push('dwr-not-discharge');
-      if (row.measUnit && !/cfs/i.test(row.measUnit)) r.issues.push('dwr-unit-not-cfs');
+      r.dwrParam = row.parameter; r.dwrUnit = row.units; r.srcName = row.stationName; r.usgsStationId = row.usgsStationId || ''; r.dwrFlagB = row.flagB || null;
+      if (!isFlow(row.parameter)) r.issues.push('dwr-not-discharge');
+      if (row.units && !/^cfs$/i.test(String(row.units).trim())) r.issues.push('dwr-unit-not-cfs');
+      if (g.ok && row.flagB && BADF.test(String(row.flagB)) && Number(row.measValue) === g.v) r.issues.push('dwr-flagged-shown');
       r.dwrRowNow = {v: row.measValue, t: row.measDateTime, offset: hasOffset(row.measDateTime)};
       if (Number.isFinite(row.longitude) && Number.isFinite(row.latitude)) { r.llDiffM = Math.round(hav([g.lng, g.lat], [row.longitude, row.latitude])); if (r.llDiffM > 50) r.issues.push('place-differs'); }
     } else r.issues.push('dwr-station-gone');
-    const raw = dwrRaw.get(g.id) || {DISCHRG: [], temp: []};
+    const raw0 = dwrRaw.get(g.id) || {DISCHRG: [], temp: []}, raw = {DISCHRG: raw0.DISCHRG.filter(x => String(x.p || 'DISCHRG').toUpperCase() === par), temp: raw0.temp};
     if (g.ok) {
       const here = at(raw.DISCHRG, g.t);
       if (!here.length) {
@@ -384,6 +393,7 @@ for (const g of G) {
         if (!here.some(x => same(x.v, g.v))) { r.issues.push('dwr-raw-value-differs'); r.dwrAtT = here.map(x => x.v); }
         const fl = here.filter(x => (x.fa && String(x.fa).trim()) || (x.fb && String(x.fb).trim()));
         if (fl.length) { r.dwrFlags = fl.map(x => `${x.fa || ''}/${x.fb || ''}`); r.info.push('DWR flags on the published reading: ' + r.dwrFlags.join(' ')); }
+        if (here.some(x => x.fb && BADF.test(String(x.fb)))) r.issues.push('dwr-flagged-shown');
       }
       const nn = newest(raw.DISCHRG);
       if (nn) r.newerNowMin = Math.round((nn.t - g.t) / M);
@@ -436,7 +446,8 @@ for (const g of G) {
       if (best.n < 10) r.issues.push('few-years');
     } else if (g.pc) r.issues.push('class-without-stats-now');
     else if (!g.nost) r.info.push('no statistics now and none in the file');
-    const ns = (nwisStat.get(g.sid) || []).map(o => ({p05: +o.p05_va, p10: +o.p10_va, p20: +o.p20_va, p25: +o.p25_va, p50: +o.p50_va, p75: +o.p75_va, p80: +o.p80_va, p90: +o.p90_va, p95: +o.p95_va, n: +o.count_nu, yrs: `${o.begin_yr}-${o.end_yr}`, ts: o.ts_id, loc: o.loc_web_ds || ''}));
+    const nn = x => x == null || String(x).trim() === '' ? NaN : Number(x);
+    const ns = (nwisStat.get(g.sid) || []).map(o => ({p05: nn(o.p05_va), p10: nn(o.p10_va), p20: nn(o.p20_va), p25: nn(o.p25_va), p50: nn(o.p50_va), p75: nn(o.p75_va), p80: nn(o.p80_va), p90: nn(o.p90_va), p95: nn(o.p95_va), n: nn(o.count_nu), yrs: `${o.begin_yr}-${o.end_yr}`, ts: o.ts_id, loc: o.loc_web_ds || ''}));
     if (ns.length) {
       r.nwisStat = ns;
       const s = ns[0];
@@ -449,6 +460,9 @@ for (const g of G) {
     }
   }
   if (g.ok && Number.isFinite(g.t) && built - g.t > 6 * H) r.issues.push('older-than-6h-at-build');
+  if (idCount.get(g.id) > 1) r.issues.push('listed-twice-in-file');
+  if (g.pa != null) r.info.push(`a run of equal percentiles, ${g.pa}th to ${g.pb}th`);
+  if (g.q) r.q = g.q;
   out.push(r);
 }
 
@@ -510,7 +524,7 @@ const count = k => out.filter(r => r.issues.includes(k)).length;
 const ISSUES = [...new Set(out.flatMap(r => r.issues))].sort();
 const summary = {
   now: new Date(NOW).toISOString(), built: live.gauges.built, fileAgeMin: Math.round((NOW - built) / M), mmdd, status: live.gauges.status, partial: live.gauges.partial,
-  gauges: G.length, usgs: USG.length, dwr: DWG.length, ok: G.filter(g => g.ok).length, okUsgs: USG.filter(g => g.ok).length, okDwr: DWG.filter(g => g.ok).length,
+  gauges: G.length, usgs: USG.length, dwrCount: DWG.length, flaggedGray: G.filter(g => !g.ok && g.q).length, estimatedShown: G.filter(g => g.ok && g.q).length, ties: G.filter(g => g.pa != null).length, ok: G.filter(g => g.ok).length, okUsgs: USG.filter(g => g.ok).length, okDwr: DWG.filter(g => g.ok).length,
   withClass: G.filter(g => g.pc).length, withTemp: G.filter(g => g.tf != null).length, withTrend: G.filter(g => g.tr).length,
   sources: {usgsApi: API, latestSeries: latest.feats.length, latestSites: latestBySite.size, latestMatched: latest.matched, latestTruncated: latest.truncated, contCurPages: contCur.pages, contDayPages: contDay.pages,
     locations: locs.size, normalsSites: normals.size, normalsWanted: sids.length, nwisRequestsOk: nwisOk, nwisSites: nwis.size, nwisStatSites: nwisStat.size, nwisStatFail, dwrRows: dwrRows.length, dwrStations: dwrByAb.size,
@@ -524,7 +538,7 @@ save('report.json', {summary, gauges: out});
 save('requests.json', reqs);
 
 const lines = [`# Gauge audit, ${summary.now}`, '', `Published file built ${summary.built} (${summary.fileAgeMin} min before this check), date ${mmdd}. Status: ${JSON.stringify(summary.status)}.`, '',
-  `${summary.gauges} gauges: ${summary.usgs} USGS (${summary.okUsgs} current), ${summary.dwr} DWR (${summary.okDwr} current). ${summary.withClass} have a normal-flow class, ${summary.withTemp} a water temperature, ${summary.withTrend} a trend.`, '',
+  `${summary.gauges} gauges: ${summary.usgs} USGS (${summary.okUsgs} current), ${summary.dwrCount} DWR (${summary.okDwr} current). ${summary.flaggedGray} gray because USGS or DWR flags the reading; ${summary.estimatedShown} shown with a flag (estimated). ${summary.withClass} have a normal-flow class, ${summary.withTemp} a water temperature, ${summary.withTrend} a trend.`, '',
   '## Sources reached', '', '```', JSON.stringify(summary.sources, null, 1), '```', '', '## Issue counts', '', ...ISSUES.map(k => `- ${k}: ${count(k)}`), ''];
 for (const k of ISSUES) {
   lines.push(`### ${k}`, '');

@@ -20,13 +20,17 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Audit the gauges
+      - name: Audit the published gauge file
         run: node audit/gauges.mjs --out audit/results
+      - name: Build the gauge file with this branch's code
+        run: node build/build.mjs --out _fixed --site https://greg-koch1.github.io/Reel-Estate/
+      - name: Audit the file this branch builds
+        run: node audit/gauges.mjs --file _fixed/gauges.json --out audit/results-fixed
       - name: Save the results on this branch
         if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
-          git add audit/results
+          git add audit/results audit/results-fixed
           git commit -q -m "Gauge audit results $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]" || echo "nothing to commit"
           git push -q origin HEAD:gauge-audit
