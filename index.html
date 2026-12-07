@@ -715,9 +715,12 @@ var ReelData = (function () {
     return hi[0];
   }
   // USGS's classes, as WaterWatch draws them: below the 10th percentile flow is much below normal, below the 25th below normal,
-  // up to the 75th normal, up to the 90th above, and more than that much above
+  // up to the 75th normal, up to the 90th above, and more than that much above. Only the percentiles USGS gives can split the
+  // classes: for a short record it gives just the 25th, 50th and 75th, so a flow under the 25th is below normal, not much below
   function classOf(v, P) {
-    return v < valAt(10, P) ? 'mlow' : v < valAt(25, P) ? 'low' : v <= valAt(75, P) ? 'norm' : v <= valAt(90, P) ? 'high' : 'mhigh';
+    const lo = P[0][0], hi = P[P.length - 1][0];
+    if (lo > 25 || hi < 75) return '';
+    return lo <= 10 && v < valAt(10, P) ? 'mlow' : v < valAt(25, P) ? 'low' : v <= valAt(75, P) ? 'norm' : hi >= 90 && v > valAt(90, P) ? 'mhigh' : 'high';
   }
   // ranks each gauge's flow against the date's percentiles; nost marks a site USGS has no long-term record for
   function applyStats(list, cache) {
