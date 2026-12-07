@@ -34,6 +34,12 @@ a{color:var(--water);font-weight:600}
 .iconbtn:hover{background:var(--soft)}
 .iconbtn svg{width:18px;height:18px}
 .chev{transition:transform .15s}
+.menu{position:relative;flex:none}
+.mlist{position:absolute;right:0;top:42px;z-index:7;min-width:180px;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.mlist button{display:block;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:8px;background:none;text-align:left;font-weight:600;cursor:pointer}
+.mlist button:hover,.mlist button:focus-visible{background:var(--soft)}
+.btn{min-height:40px;padding:8px 14px;border:1px solid var(--water);border-radius:8px;background:var(--panel);color:var(--water);font-weight:700;cursor:pointer}
+.btn:hover{background:var(--soft)}
 #panel:not(.open) #pbody{display:none}
 #panel:not(.open) #ptoggle .chev{transform:rotate(-90deg)}
 #pbody{overflow:auto;padding:0 16px 14px;display:grid;gap:12px}
@@ -90,7 +96,6 @@ a{color:var(--water);font-weight:600}
 .mk.ntemp{border:0;background:linear-gradient(90deg,#2c5aa0,#4a9fd8,#3fae6a,#f0a32a,#d1495b) center/100% 4px no-repeat}
 .mk.slope{border:0;background:linear-gradient(90deg,#2b6cb0 0 25%,#2f9e44 25% 50%,#f59f00 50% 75%,#a61e4d 75%) center/100% 4px no-repeat}
 .mk.burn{background:rgba(201,42,42,.2);border-color:#c92a2a}
-.mk.parcel{background:none;border:1.5px solid #555}
 .mk.mvum{border:0;background:linear-gradient(#212529,#212529) center/100% 3px no-repeat}
 .mk.gold{border:0;background:linear-gradient(#f2c230,#f2c230) center/100% 5px no-repeat}
 .mk.regs{border:0;background:repeating-linear-gradient(90deg,#8e44ad 0 4px,transparent 4px 7px) center/100% 3px no-repeat}
@@ -204,6 +209,12 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 <aside id="panel" class="card open" aria-label="Map layers">
   <div class="ph">
     <div class="brand"><h1>Reel Estate</h1><p class="sub">Colorado trout water</p></div>
+    <div class="menu">
+      <button id="menubtn" class="iconbtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <ul id="menu" class="mlist" role="menu" aria-label="Menu" hidden>
+        <li role="none"><button type="button" role="menuitem">Test menu</button></li>
+      </ul>
+    </div>
     <button id="ptoggle" class="iconbtn" type="button" aria-expanded="true" aria-controls="pbody" aria-label="Show or hide layers"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
   </div>
   <div id="pbody">
@@ -243,7 +254,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="satsnow"><i class="mk satsnow"></i><span>Snow cover from satellite</span><em data-note="satsnow"></em></label>
         <div data-key="satsnow" hidden>
           <div class="scale"><span style="--c:#a5d8ff">Thin or patchy</span><span style="--c:#4dabf7">Partial</span><span style="--c:#1971c2">Snow-covered</span><span style="--c:#c5cacf">Cloudy every pass</span></div>
-          <p class="cap">The latest cloud-free look in the past 5 days from the NOAA-20 and NOAA-21 satellites, in squares about 500 m across. No color means no snow. Click a spot to see the date.</p>
+          <p class="cap">The latest cloud-free look in the past 5 days from the NOAA-20 and NOAA-21 satellites, in squares about 500 m across. No color means no snow.</p>
         </div>
         <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
         <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
@@ -297,8 +308,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <div class="key" data-key="land" hidden></div>
         <label class="it"><input type="checkbox" data-l="cpw"><i class="mk cpw"></i><span>CPW wildlife areas and access</span><em data-note="cpw"></em></label>
         <div class="key" data-key="cpw" hidden></div>
-        <label class="it"><input type="checkbox" data-l="parcels"><i class="mk parcel"></i><span>Property lines and owners</span><em data-note="parcels"></em></label>
-        <div data-key="parcels" hidden><p class="cap">Click a spot for the owner. Some counties don't share parcels with the state.</p></div>
         <label class="it"><input type="checkbox" data-l="mvum"><i class="mk mvum"></i><span>Forest roads open today</span><em data-note="mvum"></em></label>
         <div data-key="mvum" hidden>
           <div class="key"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High-clearance only</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed today</span></div>
@@ -353,7 +362,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="t3d"><i class="mk tilt"></i><span>3D terrain</span><em data-note="t3d"></em></label>
       </div>
     </section>
-    <p class="src">Live public data from USGS, NOAA and the National Weather Service, NASA, NRCS, NIFC, the Forest Service, the Park Service, BLM, Colorado Parks and Wildlife, Colorado DWR and Colorado county assessors. Check land status, road closures and regulations on the ground.</p>
+    <p class="src">Live public data from USGS, NOAA and the National Weather Service, NASA, NRCS, NIFC, the Forest Service, the Park Service, BLM, Colorado Parks and Wildlife, and Colorado DWR. Check land status, road closures and regulations on the ground.</p>
   </div>
 </aside>
 
@@ -368,16 +377,9 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
   <div id="i-feat"></div>
   <dl id="i-rows">
     <div class="row"><dt>Land</dt><dd id="r-land"></dd></div>
-    <div class="row"><dt>Roads</dt><dd id="r-road"></dd></div>
-    <div class="row"><dt>Water</dt><dd id="r-water"></dd></div>
-    <div class="row"><dt>Flows</dt><dd id="r-flow"></dd></div>
     <div class="row"><dt>Weather</dt><dd id="r-wx"></dd></div>
-    <div class="row"><dt>Snow</dt><dd><div id="r-ssat"></div><div id="r-snow"></div></dd></div>
-    <div class="row"><dt>Wildlife</dt><dd id="r-wild"></dd></div>
-    <div class="row"><dt>Trail</dt><dd id="r-trail"></dd></div>
-    <div class="row"><dt>Nearby</dt><dd id="r-spots"></dd></div>
   </dl>
-  <div class="ilinks"><a id="i-dir" href="https://www.google.com/maps" target="_blank" rel="noopener">Directions</a><a href="https://ndismaps.nrel.colostate.edu/" target="_blank" rel="noopener">CPW Fishing Atlas</a></div>
+  <div class="ilinks"><a id="i-dir" href="https://www.google.com/maps" target="_blank" rel="noopener">Directions</a></div>
   <p id="i-example" class="small muted" hidden>Example spot: the Cache la Poudre at the Big South trailhead. Click anywhere to check another.</p>
 </section>
 
@@ -410,7 +412,6 @@ var ReelData = (function () {
     rec: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer',
     norwest: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_NorWeST_StreamTemperatures_01/MapServer',
     hr: 'https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer',
-    parcels: 'https://gis.colorado.gov/Public/rest/services/Address_and_Parcel/Colorado_Public_Parcels/MapServer',
     hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer',
     species: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWSpeciesData/FeatureServer',
     closures: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/Drought_Related_Fishing_Regulations/FeatureServer',
@@ -1389,14 +1390,12 @@ function start() {
   const doyTxt = n => { let m = 11; while (m > 0 && CUM[m] >= n) m--; return `${MON[m]} ${n - CUM[m]}`; };
   const dateTxt = s => { const [, m, d] = String(s).slice(0, 10).split('-').map(Number); return m ? `${MON[m - 1]} ${d}` : ''; };
   const ordinal = n => { const v = Math.round(n), s = ['th', 'st', 'nd', 'rd'], m = v % 100; return v + (s[(m - 20) % 10] || s[m] || s[0]); };
-  const KEEPUP = /^(llc|lllp|llp|lp|inc|usa|ii|iii|iv|hoa|pc|pllc|cdot|blm|usfs)$/i;
-  const ownerName = s => titleCase(String(s || '').replace(/\s+/g, ' ').trim()).replace(/\b[A-Za-z]+\b/g, w => KEEPUP.test(w) ? w.toUpperCase() : w);
 
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
   const st = {base: 'topo', g: {elev: true, trails: true, water: true, char: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
-      cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, parcels: false, mvum: false, rec: false, spots: false,
+      cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
     open: {water: true, char: false, access: false, trails: false, wild: false, elev: false}, view: null};
   let firstRun = true;
@@ -1437,7 +1436,6 @@ function start() {
     closures: {g: 'access', ids: ['clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
     land: {g: 'access', ids: ['land']},
     cpw: {g: 'access', ids: ['cpw']},
-    parcels: {g: 'access', ids: ['parcel-line', 'parcel-label']},
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
     rec: {g: 'access', ids: ['rec']},
     spots: {g: 'access', ids: ['spots']},
@@ -1464,19 +1462,15 @@ function start() {
   const SNOWCOL = ['#c92a2a', '#f08c00', '#fcc419', '#40c057', '#22b8cf', '#1c3f94'];
   const snowClass = x => x.zero ? -1 : x.med === 0 && x.swe > 0 ? 5 : x.pct == null ? -1 : x.pct < 50 ? 0 : x.pct < 70 ? 1 : x.pct < 90 ? 2 : x.pct < 110 ? 3 : x.pct < 130 ? 4 : 5;
   const ntempCol = f => f < 50 ? '#2c5aa0' : f < 54 ? '#4a9fd8' : f < 59 ? '#3fae6a' : f < 64 ? '#f0a32a' : '#d1495b';
-  const ntempTxt = f => f < 50 ? 'very cold' : f < 54 ? 'cold' : f < 59 ? 'cool enough for trout' : f < 64 ? 'warm, trout can struggle in hot spells' : 'too warm for trout in most summers';
   const slopeCol = s => s < 0.005 ? '#2b6cb0' : s < 0.02 ? '#2f9e44' : s < 0.04 ? '#f59f00' : '#a61e4d';
-  const slopeTxt = s => s < 0.005 ? 'flat, slow runs and meadows' : s < 0.02 ? 'moderate, pools and runs' : s < 0.04 ? 'steep, pocket water' : 'very steep, step pools and cascades';
   const BURNCOL = {b0: '#c92a2a', b1: '#e8590c', b2: '#9c6644'};
   const burnExpr = ['match', ['get', 'c'], 'b0', BURNCOL.b0, 'b1', BURNCOL.b1, BURNCOL.b2];
-  const PARCEL = b => b === 'sat' ? {line: '#ffe066', text: '#fff8db', halo: 'rgba(0,0,0,0.8)'} : {line: '#4a4a4a', text: '#333333', halo: 'rgba(255,255,255,0.9)'};
   const MVUMCOL = {car: '#212529', hc: '#8d5a2b', ohv: '#8d5a2b', closed: '#868e96', unk: '#adb5bd'};
   const ROADTXT = {car: 'Open to cars today', hc: 'High-clearance vehicles only today', ohv: 'Only ATVs and motorcycles today', closed: 'Closed to motor vehicles today', unk: 'Vehicle rules not coded on the map'};
   const REC = {th: {col: '#8a4b14', label: 'Trailhead'}, day: {col: '#495057', label: 'Day use or parking'}, fish: {col: '#1769aa', label: 'Fishing site'}, boat: {col: '#0b7285', label: 'Boat launch'}, camp: {col: '#2f6b45', label: 'Campground'}};
   const CUTCOL = {ct: '#c2255c', ctLine: '#a61e4d', ns: '#f06595'};
   const SNOWRAMP = ['#a5d8ff', '#4dabf7', '#1971c2'];
   const snowBand = v => v < 34 ? 0 : v < 67 ? 1 : 2;
-  const SNOWBANDTXT = ['thin or patchy snow', 'partial snow cover', 'snow-covered'];
   // fishing closures: m mandatory, v voluntary, s emergency fish salvage (limits lifted)
   const CLOSCOL = {m: '#c92a2a', v: '#e67700', s: '#2f9e44'};
   const CLOSTAG = {m: 'Closed to fishing', v: 'Voluntary closure', s: 'Fish salvage'};
@@ -1695,23 +1689,6 @@ function start() {
     }
     return toPng(img);
   }
-  // what the satellites last saw at one spot: from the build's copy, or else from GIBS, newest look first, stopping at the first clear one
-  async function snowAt(lng, lat) {
-    const n = 256, r = toRad(clamp(lat, -85, 85)), xf = (lng + 180) / 360 * n, yf = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
-    const x = Math.floor(xf), y = Math.floor(yf), i = clamp(Math.floor((yf - y) * 256), 0, 255) * 256 + clamp(Math.floor((xf - x) * 256), 0, 255);
-    const f = await snowFile(`8/${x}/${y}`);
-    if (f) {
-      const v = f.val[i], l = RD.snowLook(f.from[i], f.days, f.sats);
-      return v === 255 || !l.date ? {v: 255, since: f.days[f.days.length - 1]} : {v, date: l.date, sat: l.sat};
-    }
-    const days = RD.snowDays(Date.now());
-    let got = 0;
-    for (let d = 0; d < SNOWDAYS; d++) {
-      const tiles = await Promise.all(SNOWSATS.map(([id]) => gibsTile(id, days[d], 8, x, y)));
-      for (let s = 0; s < tiles.length; s++) if (tiles[s]) { got++; if (tiles[s][i] !== 255) return {v: tiles[s][i], date: days[d], sat: SNOWSATS[s][1]}; }
-    }
-    return got ? {v: 255, since: days[SNOWDAYS - 1]} : null;
-  }
   if (SNOW_OK) {
     try {
       maplibregl.addProtocol('cbsnow', async params => {
@@ -1752,7 +1729,6 @@ function start() {
     gauges: {type: 'geojson', data: EMPTY, attribution: 'USGS Water Data, Colorado DWR'},
     burn: {type: 'geojson', data: EMPTY, attribution: 'NIFC interagency fire perimeters'},
     burnlbl: {type: 'geojson', data: EMPTY},
-    parcels: {type: 'geojson', data: EMPTY, attribution: 'Colorado public parcels (county assessors)'},
     ntemp: {type: 'geojson', data: EMPTY, attribution: 'USFS NorWeST stream temperatures'},
     slope: {type: 'geojson', data: EMPTY, attribution: 'USGS NHDPlus High Resolution'},
     mvum: {type: 'geojson', data: EMPTY, attribution: 'USFS Motor Vehicle Use Map'},
@@ -1783,7 +1759,6 @@ function start() {
     {id: 'cpw', type: 'raster', source: 'cpw', layout: vis('cpw'), paint: {'raster-opacity': 0.8}},
     {id: 'burn-fill', type: 'fill', source: 'burn', layout: vis('burn-fill'), paint: {'fill-color': burnExpr, 'fill-opacity': 0.17}},
     {id: 'burn-line', type: 'line', source: 'burn', layout: vis('burn-line'), paint: {'line-color': burnExpr, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.6, 12, 1.6]}},
-    {id: 'parcel-line', type: 'line', source: 'parcels', minzoom: 14, layout: vis('parcel-line'), paint: {'line-color': PARCEL(st.base).line, 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 14, 0.6, 17, 1.4]}}
   ];
   if (SNOW_OK) layers.splice(layers.findIndex(l => l.id === 'burn-fill'), 0, {id: 'satsnow', type: 'raster', source: 'satsnow', layout: vis('satsnow'), paint: {'raster-resampling': 'nearest', 'raster-fade-duration': 0, 'raster-opacity': 0.9}});
   if (contourUrl) layers.push(
@@ -1832,7 +1807,6 @@ function start() {
     {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
     {id: 'wild-label', type: 'symbol', source: 'wild', minzoom: 10, layout: {visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 460, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-max-angle': 30}, paint: {'text-color': ['get', 'tc'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
     {id: 'mvum-label', type: 'symbol', source: 'mvum', minzoom: 12.5, layout: {...vis('mvum-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5}, paint: {'text-color': '#3d2a12', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
-    {id: 'parcel-label', type: 'symbol', source: 'parcels', minzoom: 15, layout: {...vis('parcel-label'), 'text-field': ['get', 'o'], 'text-font': ['Open Sans Semibold'], 'text-size': 10, 'text-max-width': 8, 'text-padding': 4}, paint: {'text-color': PARCEL(st.base).text, 'text-halo-color': PARCEL(st.base).halo, 'text-halo-width': 1.4}},
     {id: 'burn-label', type: 'symbol', source: 'burnlbl', minzoom: 9, layout: {...vis('burn-label'), 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-max-width': 9}, paint: {'text-color': '#7a1d12', 'text-halo-color': 'rgba(255,255,255,0.9)', 'text-halo-width': 1.6}},
     {id: 'spots', type: 'circle', source: 'spots', minzoom: 7, layout: vis('spots'), paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 2.5, 11, 4.5, 15, 7], 'circle-color': '#ffffff', 'circle-stroke-color': '#0b7a5a', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 1.2, 12, 2.2]}},
     {id: 'ans', type: 'circle', source: 'ans', minzoom: 5, layout: vis('ans'), paint: {'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 2.8, 10, 4.6, 14, 6.5], 'circle-color': ['match', ['get', 's'], ...ANSORDER.slice(0, 4).flatMap(k => [k, ANSSP[k].col]), ANSSP.other.col], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.3}},
@@ -1937,7 +1911,7 @@ function start() {
     if (on && k === 'gauges') ensureTrends();
   }
 
-  // ---------- vector layers fetched per map tile: trails, forest roads, stream temperature and steepness, parcels ----------
+  // ---------- vector layers fetched per map tile: trails, forest roads, stream temperature and steepness ----------
   const MVUM_FIELDS = 'objectid,name,id,symbol,mvum_symbol_name,seasonal,passengervehicle,passengervehicle_datesopen,highclearancevehicle,highclearancevehicle_datesopen,atv,atv_datesopen,motorcycle,motorcycle_datesopen';
   const VEC = {
     usfs: {z: 10, min: 10.5, src: 't-usfs', url: `${SVC.usfs}/0/query`, fields: 'objectid,trail_name,trail_no', off: 0.00004, props: p => { const nm = titleCase(p.trail_name || ''); return {label: p.trail_no ? `${nm} #${p.trail_no}`.trim() : nm}; }},
@@ -1947,7 +1921,6 @@ function start() {
       props: p => { const c = Number(p.s1_93_11); return Number.isFinite(c) && c > -50 ? {tf: Math.round((c * 1.8 + 32) * 10) / 10} : null; }},
     slope: {z: 11, min: 11, src: 'slope', url: `${SVC.hr}/3/query`, fields: 'OBJECTID,slope', where: 'slope >= 0 AND (gnis_name IS NOT NULL OR streamorde >= 3)', off: 0.00005,
       props: p => { const s = Number(p.slope); return Number.isFinite(s) && s >= 0 ? {s} : null; }},
-    parcels: {z: 14, min: 14, src: 'parcels', url: `${SVC.parcels}/0/query`, fields: 'OBJECTID,owner', off: 0.000008, cap: 30000, props: p => ({o: ownerName(p.owner).slice(0, 40)})},
     cutt: {z: 9, min: 9, src: 'cutt', url: `${SVC.hph}/0/query`, fields: 'OBJECTID', off: 0.0002, props: () => ({})},
     cutt2: {z: 10, min: 10, lay: 'cutt', src: 'cutt2', url: `${SVC.hph}/2/query`, fields: 'OBJECTID', off: 0.0002, props: () => ({})}
   };
@@ -2221,10 +2194,6 @@ function start() {
       map.setPaintProperty('contour-label', 'text-color', c.text);
       map.setPaintProperty('contour-label', 'text-halo-color', c.halo);
     }
-    const pc = PARCEL(b);
-    map.setPaintProperty('parcel-line', 'line-color', pc.line);
-    map.setPaintProperty('parcel-label', 'text-color', pc.text);
-    map.setPaintProperty('parcel-label', 'text-halo-color', pc.halo);
     syncUI(); save();
   }
   for (const b of $$('[data-base]')) b.addEventListener('click', () => setBase(b.dataset.base));
@@ -2329,10 +2298,7 @@ function start() {
       upd: 'Updated by BLM as land records change.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
     cpw: {what: 'Colorado Parks and Wildlife properties open to the public: state wildlife areas, state parks, CPW fishing access areas and state trust land that CPW leases for access.',
       src: [ATLAS], feeds: [['CPW land access map service', SVC.land]], upd: 'Updated by CPW as properties change.',
-      note: "Each property has its own rules, and some close seasonally or need a license or pass. Click a spot for the property's CPW page."},
-    parcels: {what: "Property lines and owner names from the State of Colorado's public parcel map, which pulls together county assessor records. Shown when you zoom in close.",
-      feeds: [['Colorado public parcels service', SVC.parcels]], upd: "As current as each county's last update to the state.",
-      note: "Not every county shares parcels with the state, and the lines are approximate, not surveyed."},
+      note: "Each property has its own rules, and some close seasonally or need a license or pass."},
     mvum: {what: "Forest Service roads and the vehicles allowed on each one today, from Motor Vehicle Use Map (MVUM) data. The map applies today's date to each road's seasonal open dates.",
       src: [['Forest Service Motor Vehicle Use Maps', 'https://www.fs.usda.gov/r02/maps-guides/motor-vehicle-use-maps']], feeds: [['USFS MVUM map service', SVC.mvum]],
       upd: 'The Forest Service updates MVUMs about once a year.', note: "Roads that aren't on the MVUM are closed to public motor vehicles. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
@@ -2437,6 +2403,18 @@ function start() {
   const setPanel = open => { panel.classList.toggle('open', open); ptoggle.setAttribute('aria-expanded', String(open)); };
   setPanel(!matchMedia('(max-width: 640px)').matches);
   ptoggle.addEventListener('click', () => setPanel(!panel.classList.contains('open')));
+  // the menu: one placeholder item for now
+  const menuBtn = $('#menubtn'), menu = $('#menu');
+  const setMenu = (open, focus) => {
+    menu.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', String(open));
+    if (open && focus) $('[role="menuitem"]', menu).focus();
+    if (!open && focus) menuBtn.focus();
+  };
+  menuBtn.addEventListener('click', () => setMenu(menu.hidden, true));
+  menu.addEventListener('click', e => { if (e.target.closest('[role="menuitem"]')) setMenu(false, true); });
+  $('.menu').addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); setMenu(false, true); } });
+  document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.menu')) setMenu(false, false); });
 
   // ---------- data: Gold Medal, CPW spots, gauges ----------
   let goldFC = EMPTY, goldLakeFC = EMPTY, spots = [], gauges = [], spotsState = 'loading', gaugesState = 'loading', nwpsList = null;
@@ -2454,7 +2432,6 @@ function start() {
       map.getSource('spots').setData(fc(spots));
       spotsState = 'ok';
     } catch (e) { console.warn('CPW fishing spots', e); spotsState = 'failed'; errs.spots = 'trouble loading'; updateNotes(); }
-    renderSpots();
   }
   async function loadGauges() {
     const pre = await prebuilt('gauges');
@@ -2467,7 +2444,7 @@ function start() {
       if (!s.temps) errs.wtemp = 'trouble loading';
       if (s.trends) trendsP = Promise.resolve();
       if (pre.nwps) nwpsList = Promise.resolve(RD.read.nwps(pre));
-      setGaugeData(); renderFlows(); updateNotes();
+      setGaugeData(); updateNotes();
       if (isOn('gauges')) ensureTrends();
       return;
     }
@@ -2477,8 +2454,7 @@ function start() {
     gaugesState = list.length ? 'ok' : 'failed';
     if (!list.length) { errs.gauges = 'trouble loading'; updateNotes(); }
     setGaugeData();
-    renderFlows();
-    RD.gaugeNames(IO, gauges).then(renderFlows);
+    RD.gaugeNames(IO, gauges);
     loadTemps();
     loadFlowStats();
     if (isOn('gauges')) ensureTrends();
@@ -2507,7 +2483,7 @@ function start() {
   const SKEY = 'reel-estate-stats';
   let statsCache = {d: MMDD, s: {}};
   try { const c = JSON.parse(localStorage.getItem(SKEY) || 'null'); if (c && c.d === MMDD && c.s) statsCache = c; } catch (e) { /* storage blocked */ }
-  const applyStats = () => { RD.applyStats(gauges, statsCache); setGaugeData(); renderFlows(); };
+  const applyStats = () => { RD.applyStats(gauges, statsCache); setGaugeData(); };
   async function loadFlowStats() {
     const want = RD.statsWanted(gauges, statsCache);
     applyStats();
@@ -2530,7 +2506,7 @@ function start() {
     const ok = await RD.gaugeTemps(IO, gauges, Date.now());
     busy.wtemp = false;
     if (!ok) errs.wtemp = 'trouble loading'; else delete errs.wtemp;
-    updateNotes(); setGaugeData(); renderFlows();
+    updateNotes(); setGaugeData();
   }
 
   // ---------- statewide layers loaded once: snowpack, trailheads and campgrounds, burn scars, cutthroat habitat dots ----------
@@ -2552,7 +2528,7 @@ function start() {
         return {type: 'Feature', geometry: {type: 'Point', coordinates: x.ll}, properties: {i, ic: c >= 0 ? `sn-${c}` : 'sn-x', lbl: x.pct != null ? `${fmt(x.pct)}%` : x.swe != null ? `${fmt(x.swe, 1)} in` : ''}};
       })));
       delete errs.snotel;
-    } catch (e) { errs.snotel = 'trouble loading'; throw e; } finally { busy.snotel = false; updateNotes(); renderSnow(); }
+    } catch (e) { errs.snotel = 'trouble loading'; throw e; } finally { busy.snotel = false; updateNotes(); }
   }
   async function loadRec() {
     busy.rec = true; updateNotes();
@@ -2562,7 +2538,7 @@ function start() {
     if (d.partial) errs.rec = 'partly loaded'; else delete errs.rec;
     recs = RD.read.rec(d);
     map.getSource('rec').setData(fc(recs.map((r, i) => ({type: 'Feature', geometry: {type: 'Point', coordinates: r.ll}, properties: {i, k: r.k, n: r.name}}))));
-    updateNotes(); renderSpots();
+    updateNotes();
   }
   async function loadBurns() {
     busy.burn = true; updateNotes();
@@ -2599,18 +2575,6 @@ function start() {
       if (wide) { const c = [(wide[0] + wide[1]) / 2, y]; if (inPoly(c, poly)) return c; }
     }
     return ring[0];
-  }
-  function burnNear(P) {
-    let best = null;
-    for (const x of burns) {
-      const [w, s, e, n] = x.bb, pad = 0.045;
-      if (P[0] < w - pad || P[0] > e + pad || P[1] < s - pad || P[1] > n + pad) continue;
-      if (inPoly(P, x.geom)) { if (!best || !best.inside || x.year > best.x.year) best = {x, inside: true, d: 0}; continue; }
-      if (best && best.inside) continue;
-      const d = geomDist(P, x.geom);
-      if (d < 3219 && (!best || d < best.d)) best = {x, inside: false, d};
-    }
-    return best;
   }
   // one dot per cutthroat habitat area for the zoomed-out view; the areas themselves load per tile
   async function loadCuttDots() {
@@ -2698,19 +2662,6 @@ function start() {
     return `${plural(n('nzms'), 'place')} with New Zealand mudsnails, ${fmt(n('zm'))} with zebra mussels, ${fmt(n('rc'))} with rusty crayfish and ${fmt(n('ewm'))} with Eurasian watermilfoil. ` +
       `${plural(washes.length, 'cleaning station')} listed as active.` + (ansEdit > 0 ? ` CPW last updated the list on ${longDate(ansEdit)}.` : '') + copyTxt('ans');
   }
-  // the nearest recorded place within about a mile and a half, or within 5 miles on the same stream
-  function ansNear(P, stream) {
-    const core = streamCore(stream);
-    let best = null;
-    for (const o of ansPts) {
-      const d = hav(P, o.ll), oc = streamCore(o.water.replace(/#.*$/, '')), same = !!core && !!oc && (` ${oc} `.includes(` ${core} `) || ` ${core} `.includes(` ${oc} `));
-      if (d > (same ? 8047 : 2500)) continue;
-      const score = d - (same ? 6000 : 0);
-      if (!best || score < best.score) best = {o, d, same, score};
-    }
-    return best;
-  }
-  const nearWash = P => washes.map(x => ({x, d: hav(P, x.ll)})).filter(o => o.d < 40234).sort((a, b) => a.d - b.d)[0] || null;
   // ---------- map symbols drawn on a canvas ----------
   const ICONURL = {};
   function rrect(x, a, b, w, hh, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + hh, r); x.arcTo(a + w, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
@@ -2824,46 +2775,22 @@ function start() {
     mmBusy = false;
   }
 
-  // ---------- spot inspector ----------
-  let tok = 0, lastLL = null, lastStream = '', hlStream = [], hlTrail = [];
+  // ---------- spot card: elevation and coordinates, whether the land is public or private, and the weather when asked for ----------
+  let tok = 0, lastLL = null, hlStream = [], hlTrail = [];
   const setHL = () => map.getSource('hl').setData({type: 'FeatureCollection', features: [...hlStream, ...hlTrail]});
-  const mpp = lat => 40075016.686 * Math.cos(toRad(lat)) / (512 * 2 ** map.getZoom());
   const pending = (el, text) => el.replaceChildren(h('span', {class: 'muted'}, text));
   const featBox = (...kids) => $('#i-feat').replaceChildren(h('div', {class: 'feat'}, ...kids));
-  const AG = {USFS: ['National Forest (USFS)', 'ok'], BLM: ['Bureau of Land Management', 'ok'], NPS: ['National Park Service', 'ok'], FWS: ['US Fish and Wildlife Service', 'ok'], USFW: ['US Fish and Wildlife Service', 'ok'],
-    BOR: ['Bureau of Reclamation', 'ok'], USBR: ['Bureau of Reclamation', 'ok'], DOD: ['Department of Defense', 'warn'], BIA: ['Tribal land', 'warn'], ST: ['State land', 'warn'], STATE: ['State land', 'warn'],
-    LG: ['Local government', 'warn'], LOC: ['Local government', 'warn'], PVT: ['Private', 'bad'], UND: ['Owner not mapped', 'bad']};
-  const PROP = {SP: 'State park', 'Fishing Access': 'CPW fishing access', SWA: 'State wildlife area', 'Recreation Area': 'Recreation area', STL: 'State trust land, seasonal hunting access'};
-  const FCODE = {46000: 'stream', 46003: 'intermittent stream', 46006: 'perennial stream', 46007: 'ephemeral stream', 55800: 'river channel', 33600: 'canal or ditch', 33601: 'aqueduct', 33603: 'stormwater channel', 42800: 'pipeline', 33400: 'connector'};
-  const USES = {1: 'hikers', 2: 'horses', 3: 'bikes', 4: 'motorcycles', 5: 'ATVs', 6: '4x4s'};
-  const TCLASS = {1: 'minimally developed', 2: 'moderately developed', 3: 'developed', 4: 'highly developed', 5: 'fully developed'};
-  const trailUSFS = p => {
-    const uses = [...new Set(String(p.allowed_terra_use || '').replace(/\D/g, '').split(''))].sort().map(c => USES[c]).filter(Boolean);
-    const cls = TCLASS[String(p.trail_class || '').trim()];
-    return {name: titleCase(p.trail_name || 'Unnamed trail'), num: p.trail_no ? `#${p.trail_no}` : '', miles: Number(p.gis_miles), uses, cls: cls ? `class ${p.trail_class}, ${cls}` : '', extra: ''};
-  };
-  const trailNPS = p => {
-    const raw = String(p.TRLUSE || ''), uses = [];
-    if (/hik|pedest/i.test(raw)) uses.push('hikers');
-    if (/pack|saddle|horse|stock/i.test(raw)) uses.push('horses');
-    if (/bicyc|bike/i.test(raw)) uses.push('bikes');
-    if (/motor/i.test(raw)) uses.push('motor vehicles');
-    return {name: p.TRLNAME || 'Unnamed trail', num: '', miles: NaN, uses, cls: p.TRLCLASS || '', extra: [p.UNITNAME, yes(p.SEASONAL) ? (p.SEASDESC || 'seasonal') : ''].filter(Boolean).join(' · ')};
-  };
-  const trailTNM = p => {
-    const uses = [];
-    if (yes(p.hikerpedestrian)) uses.push('hikers');
-    if (yes(p.packsaddle)) uses.push('horses');
-    if (yes(p.bicycle)) uses.push('bikes');
-    if (yes(p.motorcycle)) uses.push('motorcycles');
-    if (yes(p.ohvover50inches)) uses.push('4x4s');
-    return {name: p.name || 'Unnamed trail', num: p.trailnumber ? `#${p.trailnumber}` : '', miles: Number(p.lengthmiles), uses, cls: '', extra: p.primarytrailmaintainer || ''};
-  };
+  // BLM's surface management agency codes for public land: the agency, and a dot that is green where the public is usually welcome
+  // and amber where access depends on the place. PVT is private, and UND (no agency mapped) is treated as private too.
+  const AG = {USFS: ['U.S. Forest Service', 'ok'], BLM: ['Bureau of Land Management', 'ok'], NPS: ['National Park Service', 'ok'], FWS: ['U.S. Fish and Wildlife Service', 'ok'], USFW: ['U.S. Fish and Wildlife Service', 'ok'],
+    BOR: ['Bureau of Reclamation', 'ok'], USBR: ['Bureau of Reclamation', 'ok'], DOD: ['Department of Defense', 'warn'], ST: ['State of Colorado', 'warn'], STATE: ['State of Colorado', 'warn'],
+    LG: ['Local government', 'warn'], LOC: ['Local government', 'warn']};
+  const PRIVATE = new Set(['PVT', 'UND']);
 
   function inspect(ll, feat, example) {
-    const t = ++tok, P = [ll.lng, ll.lat];
-    lastLL = ll; lastStream = '';
-    map.getSource('pin').setData(fc([{type: 'Feature', geometry: {type: 'Point', coordinates: P}, properties: {}}]));
+    const t = ++tok;
+    lastLL = ll;
+    map.getSource('pin').setData(fc([{type: 'Feature', geometry: {type: 'Point', coordinates: [ll.lng, ll.lat]}, properties: {}}]));
     hlStream = []; hlTrail = []; setHL();
     $('#insp').hidden = false;
     $('#insp').scrollTop = 0;
@@ -2876,21 +2803,8 @@ function start() {
     gaugeView = null;
     if (feat) renderFeature(feat);
     pending($('#r-land'), 'Checking land status…');
-    pending($('#r-road'), 'Checking Forest Service roads…');
-    pending($('#r-water'), 'Looking for water…');
-    pending($('#r-trail'), 'Looking for trails…');
-    pending($('#r-wild'), 'Checking CPW wildlife ranges…');
-    arc(wildQ(ll), 20000).then(j => { if (t === tok) renderWild(j); }).catch(e => { console.warn('CPW wildlife ranges', e); if (t === tok) renderWild(null); });
-    renderFlows(); renderSpots(); renderSnow();
-    ensure('rec').then(() => { if (t === tok) renderSpots(); });
-    ensure('snotel').then(() => { if (t === tok) renderSnow(); });
-    loadWeather(ll, t);
-    if (SNOW_OK) {
-      pending($('#r-ssat'), 'Checking satellite snow cover…');
-      snowAt(ll.lng, ll.lat).then(r => { if (t === tok) renderSat(r); }).catch(() => { if (t === tok) $('#r-ssat').replaceChildren(); });
-    } else $('#r-ssat').replaceChildren();
-    const m = mpp(ll.lat) * (example ? 1.4 : 1);
-    const tol = {trail: clamp(16 * m, 25, 400), stream: clamp(14 * m, 20, 300), regs: clamp(12 * m, 30, 250), gold: clamp(14 * m, 40, 300), road: clamp(20 * m, 60, 800)};
+    // the forecast waits for a tap, so a click on the map asks the Weather Service nothing
+    $('#r-wx').replaceChildren(h('button', {type: 'button', class: 'btn', onclick: () => loadWeather(ll, t)}, 'Get Forecast'));
 
     let elevDone = false;
     elevAt(ll.lng, ll.lat).then(mt => { if (t === tok && !elevDone && mt != null) $('#i-elev').textContent = `${fmt(mt * 3.28084)} ft`; });
@@ -2900,257 +2814,25 @@ function start() {
       .then(() => { if (t === tok && $('#i-elev').textContent === '…') $('#i-elev').textContent = 'Elevation n/a'; });
 
     Promise.allSettled([
-      arc(qUrl(`${SVC.sma}/1`, ll, 0, 'ADMIN_AGENCY_CODE,ADMIN_UNIT_NAME', false)),
-      arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName,PropType,CPW_URL', false)),
-      arc(qUrl(`${SVC.parcels}/0`, ll, 0, 'owner,owner2,landAcres,landUseDsc,countyName,URL', false), 15000)
-    ]).then(([a, b, c]) => { if (t === tok) renderLand(a, b, c); });
-    arc(qUrl(`${SVC.mvum}/1`, ll, tol.road, '*', true), 20000).then(j => {
-      if (t !== tok) return;
-      let best = null;
-      for (const f of j.features || []) { const d = geomDist(P, f.geometry); if (!best || d < best.d) best = {p: lc(f.properties), d}; }
-      renderRoad(best, false, tol.road);
-    }).catch(() => { if (t === tok) renderRoad(null, true, tol.road); });
-
-    const ws = {done: false, P, tolC: Math.max(tol.stream, 150)};
-    Promise.allSettled([arc(qUrl(`${SVC.nhd}/6`, ll, tol.stream, 'gnis_name,fcode', true), 20000), arc(qUrl(`${SVC.nd}/5`, ll, tol.regs, 'LOC_ID', false)), arc(qUrl(`${SVC.nd}/12`, ll, 0, 'LOC_ID', false))])
-      .then(([fl, rs, rl]) => {
-        if (t !== tok) return;
-        let best = null;
-        if (fl.status === 'fulfilled') for (const f of fl.value.features || []) {
-          const d = geomDist(P, f.geometry), score = d - (f.properties && f.properties.gnis_name ? 30 : 0);
-          if (!best || score < best.score) best = {f, d, score};
-        }
-        const regs = (rs.status === 'fulfilled' && (rs.value.features || []).length > 0) || (rl.status === 'fulfilled' && (rl.value.features || []).length > 0);
-        Object.assign(ws, {done: true, best, gold: nearGold(P, tol.gold), regs, failed: fl.status !== 'fulfilled'});
-        renderWater(ws);
-        if (best && best.f.geometry) {
-          lastStream = (best.f.properties && best.f.properties.gnis_name) || '';
-          hlStream = [{type: 'Feature', geometry: best.f.geometry, properties: {k: 'stream'}}];
-          setHL(); renderFlows();
-          if (lastStream) traceStream(lastStream, t);
-        }
-      });
-    const cands = (r, ok) => r.status !== 'fulfilled' ? [] : (r.value.features || []).map(f => ({p: lc(f.properties), d: geomDist(P, f.geometry)})).filter(o => Number.isFinite(o.d) && ok(o.p));
-    Promise.allSettled([
-      arc(qUrl(`${SVC.norwest}/2`, ll, clamp(20 * m, 120, 450), 's1_93_11,gnis_name', true), 20000),
-      arc(qUrl(`${SVC.hr}/3`, ll, tol.stream, 'gnis_name,slope,qama', true), 20000)
-    ]).then(([nw, hr]) => {
-      if (t !== tok) return;
-      ws.nt = cands(nw, p => Number(p.s1_93_11) > -50);
-      ws.sl = cands(hr, p => Number(p.slope) >= 0);
-      renderWater(ws);
-    });
-    ensure('burn').then(() => { if (t === tok) { ws.burn = burnNear(P); renderWater(ws); } });
-    ensure('closures').then(() => { if (t === tok) renderWater(ws); });
-    ensure('ans').then(() => { if (t === tok) renderWater(ws); });
-    Promise.allSettled([arc(qUrl(`${SVC.hph}/0`, ll, 40, 'OBJECTID', false), 15000), arc(qUrl(`${SVC.hph}/2`, ll, 40, 'OBJECTID', false), 15000)]).then(([a, b]) => {
-      if (t !== tok) return;
-      const hit = r => r.status === 'fulfilled' && (r.value.features || []).length > 0;
-      ws.cutt = hit(a) ? 'ct' : hit(b) ? 'ns' : '';
-      renderWater(ws);
-    });
-
-    Promise.allSettled([
-      arc(qUrl(`${SVC.usfs}/0`, ll, tol.trail, 'trail_name,trail_no,trail_class,allowed_terra_use,gis_miles', true)),
-      arc(qUrl(`${SVC.nps}/0`, ll, tol.trail, 'TRLNAME,TRLCLASS,TRLUSE,UNITNAME,SEASONAL,SEASDESC', true)),
-      arc(qUrl(`${SVC.tnm}/37`, ll, tol.trail, 'name,trailnumber,hikerpedestrian,packsaddle,bicycle,motorcycle,ohvover50inches,lengthmiles,primarytrailmaintainer', true))
-    ]).then(([u, n, o]) => {
-      if (t !== tok) return;
-      const cand = [];
-      const add = (r, src, fn) => { if (r.status === 'fulfilled') for (const f of r.value.features || []) cand.push({...fn(f.properties || {}), src, d: geomDist(P, f.geometry), geom: f.geometry}); };
-      add(u, 'Forest Service', trailUSFS); add(n, 'Park Service', trailNPS); add(o, 'USGS trails', trailTNM);
-      const w = c => c.d + (c.src === 'USGS trails' ? 40 : 0);
-      cand.sort((a, b) => w(a) - w(b));
-      const c = cand.find(x => Number.isFinite(x.d)) || null;
-      renderTrail(c, [u, n, o].every(r => r.status !== 'fulfilled'), tol.trail);
-      if (c && c.geom) { hlTrail = [{type: 'Feature', geometry: c.geom, properties: {k: 'trail'}}]; setHL(); }
-    });
+      arc(qUrl(`${SVC.sma}/1`, ll, 0, 'ADMIN_AGENCY_CODE', false)),
+      arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName', false))
+    ]).then(([a, b]) => { if (t === tok) renderLand(a, b); });
   }
-  async function traceStream(name, t) {
-    if (map.getZoom() < 9.5) return;
-    const b = map.getBounds();
-    const env = encodeURIComponent(JSON.stringify({xmin: b.getWest(), ymin: b.getSouth(), xmax: b.getEast(), ymax: b.getNorth(), spatialReference: {wkid: 4326}}));
-    const where = encodeURIComponent(`gnis_name = '${name.replace(/'/g, "''")}'`);
-    const off = (mpp(map.getCenter().lat) / 111320).toFixed(7);
-    try {
-      const j = await arc(`${SVC.nhd}/6/query?where=${where}&geometry=${env}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=gnis_name&returnGeometry=true&outSR=4326&maxAllowableOffset=${off}&f=geojson`, 15000);
-      if (t !== tok || !j.features || !j.features.length) return;
-      hlStream = j.features.filter(f => f.geometry).map(f => ({type: 'Feature', geometry: f.geometry, properties: {k: 'stream'}}));
-      setHL();
-    } catch (e) { /* keep the clicked segment */ }
-  }
-  function nearGold(P, tol) {
-    for (const f of goldFC.features) if (geomDist(P, f.geometry) <= tol) { const p = f.properties || {}; return `${p.WATERNAME || 'Gold Medal water'}${p.Gold_Medal_Stretch ? ': ' + String(p.Gold_Medal_Stretch).trim() : ''}`; }
-    for (const f of goldLakeFC.features) if (inPoly(P, f.geometry)) { const p = f.properties || {}; return p.NAME || p.DOW_NAME || 'Gold Medal lake'; }
-    return '';
-  }
-  function renderLand(a, b, c) {
-    const out = [];
+  // public or private, and for public land the agency. A CPW property (a state wildlife area, a state park, a fishing easement or lease
+  // on private land, leased state trust land) is open to the public, so it counts as public land managed by CPW.
+  function renderLand(a, b) {
+    const el = $('#r-land'), line = (tone, label, agency) => [h('div', {class: 't'}, h('span', {class: `dot ${tone}`}), label), agency ? h('div', {class: 's'}, agency) : null].filter(Boolean);
     const cpw = b.status === 'fulfilled' ? (b.value.features || [])[0] : null;
-    if (cpw) {
-      const p = cpw.properties || {}, url = safeUrl(p.CPW_URL), nm = p.PropName || 'CPW property';
-      out.push(h('div', {class: 't'}, url ? h('a', {href: url, target: '_blank', rel: 'noopener'}, nm) : nm), h('div', {class: 's'}, PROP[p.PropType] || p.PropType || 'CPW property'));
-    }
-    let tone = '';
-    if (a.status === 'fulfilled') {
-      const f = (a.value.features || [])[0], p = (f && f.properties) || {};
-      const code = f ? String(p.ADMIN_AGENCY_CODE || 'UND').toUpperCase() : 'UND';
-      const ag = AG[code] || [code, 'warn'], label = ag[0];
-      tone = ag[1];
-      out.push(h('div', {class: cpw ? 's' : 't'}, h('span', {class: `dot ${tone}`}), label, p.ADMIN_UNIT_NAME ? ` · ${p.ADMIN_UNIT_NAME}` : ''));
-      if (tone === 'bad' && !cpw) out.push(h('div', {class: 's'}, 'Get permission before you cross or wade. In Colorado the streambed belongs to the landowner.'));
-      if ((code === 'ST' || code === 'STATE') && !cpw) out.push(h('div', {class: 's'}, 'Most state trust land is closed to the public unless CPW leases it.'));
-    } else if (!cpw) out.push(h('span', {class: 'muted'}, 'The land status service did not answer.'));
-    const par = c && c.status === 'fulfilled' ? (c.value.features || [])[0] : null;
-    if (par) {
-      const p = lc(par.properties), own = ownerName([p.owner, p.owner2].filter(Boolean).join(' & ')), acres = Number(p.landacres), url = safeUrl(p.url);
-      const cn = capsFix(p.countyname);
-      const bits = [Number.isFinite(acres) && acres > 0 ? `${fmt(acres, acres < 10 ? 1 : 0)} acres` : '', capsFix(p.landusedsc), cn ? (/county$/i.test(cn) ? cn : `${cn} County`) : ''].filter(Boolean).join(' · ');
-      out.push(h('div', {class: 's'}, 'Parcel owner: ', h('span', {class: 't'}, own || 'not listed')));
-      if (bits) out.push(h('div', {class: 's'}, bits));
-      if (url) out.push(h('div', {class: 's'}, h('a', {href: url, target: '_blank', rel: 'noopener'}, 'County assessor record')));
-    } else if (c && c.status === 'fulfilled' && tone !== 'ok') out.push(h('div', {class: 's'}, "No county parcel here. Some counties don't share their parcels with the state."));
-    $('#r-land').replaceChildren(...out);
-  }
-  function renderRoad(r, failed, tolM) {
-    const el = $('#r-road');
-    if (!r) { pending(el, failed ? 'The Forest Service road service did not answer.' : `No Forest Service road within ${distTxt(tolM)}.`); return; }
-    const p = r.p, c = roadClass(p);
-    const open = VEH.filter(([f]) => isOpenVal(p[f])).map(([f, label]) => `${label} ${datesTxt(p[`${f}_datesopen`]) || 'all year'}`);
-    const maint = String(p.operationalmaintlevel || '').replace(/^\s*\d+\s*-\s*/, '').trim().toLowerCase();
-    const surf = String(p.surfacetype || '').replace(/^[A-Z]+\s*-\s*/, '').trim().toLowerCase();
-    el.replaceChildren(...[
-      h('div', {class: 't'}, h('span', {class: 'dot', style: `background:${MVUMCOL[c]}`}), roadName(p) || 'Forest road'),
-      h('div', {class: 's'}, `${ROADTXT[c]} · ${distTxt(r.d)} away`),
-      open.length ? h('div', {class: 's'}, `Open to ${open.join('; ')}`) : null,
-      maint || surf ? h('div', {class: 's'}, [maint ? `Road standard: ${maint}` : '', surf ? `${surf} surface` : ''].filter(Boolean).join(' · ')) : null
-    ].filter(Boolean));
-  }
-  const pickNear = (list, name) => {
-    if (!list || !list.length) return null;
-    const core = streamCore(name), sc = o => o.d - (core && streamCore(o.p.gnis_name) === core ? 60 : 0);
-    return list.slice().sort((a, b) => sc(a) - sc(b))[0];
-  };
-  function renderWater(ws) {
-    if (!ws.done) return;
-    const out = [], best = ws.best, name = best && best.f.properties ? best.f.properties.gnis_name : '';
-    if (best) {
-      const p = best.f.properties || {};
-      out.push(h('div', {class: 't'}, p.gnis_name || 'Unnamed channel'), h('div', {class: 's'}, `${FCODE[p.fcode] || 'channel'} · ${distTxt(best.d)} away`));
-    } else out.push(h('span', {class: 'muted'}, ws.failed ? 'The stream service did not answer.' : 'No mapped stream right here.'));
-    const more = [], nt = pickNear(ws.nt, name), sl = pickNear(ws.sl, name);
-    if (nt) { const f = Math.round(Number(nt.p.s1_93_11) * 1.8 + 32); more.push(h('div', {}, h('span', {class: 'dot', style: `background:${ntempCol(f)}`}), `Summer: about ${f}°F on average in August, ${ntempTxt(f)}`)); }
-    if (sl) {
-      const s = Number(sl.p.slope), q = Number(sl.p.qama), ftmi = s * 5280;
-      more.push(h('div', {}, h('span', {class: 'dot', style: `background:${slopeCol(s)}`}), ftmi < 1 ? 'Nearly flat, slow water' : `Drops about ${fmt(ftmi)} ft per mile (${fmt(s * 100, 1)}%), ${slopeTxt(s)}`));
-      if (q > 0) more.push(h('div', {class: 'muted'}, `Modeled average flow about ${fmtFlow(q)} cfs`));
-    }
-    if (more.length) out.push(h('div', {class: 'tags'}, more));
-    const tags = [];
-    if (closState === 'ok') for (const {c, d} of closNear(ws.P, ws.tolC)) tags.push(h('div', {}, h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSTAG[c.c]), ' ', closText(c, d)));
-    if (ws.gold) tags.push(h('div', {}, h('span', {class: 'b gold'}, 'Gold Medal'), ' ', ws.gold));
-    if (ws.regs) tags.push(h('div', {}, h('span', {class: 'b warn'}, 'Special regulations'), ' Check CPW rules for this water.'));
-    if (ws.cutt === 'ct') tags.push(h('div', {}, h('span', {class: 'b cut'}, 'Native cutthroat'), ' CPW crucial habitat for native cutthroat trout. Check the regulations before you keep a fish.'));
-    else if (ws.cutt === 'ns') tags.push(h('div', {}, h('span', {class: 'b cut'}, 'Native fish'), ' A CPW native fish conservation water.'));
-    if (ws.burn) {
-      const x = ws.burn.x;
-      tags.push(h('div', {}, h('span', {class: 'b fire'}, 'Burn scar'), ' ', ws.burn.inside ? `Inside the ${x.year} ${x.name} (${fmt(x.acres)} acres).` : `The ${x.year} ${x.name} burned ${distTxt(ws.burn.d)} away.`,
-        YEAR - x.year <= 5 ? ' Recent burns flood easily, so heavy rain upstream can muddy the water for days.' : ''));
-    }
-    const an = ansState === 'ok' ? ansNear(ws.P, name) : null;
-    if (an) {
-      const w = nearWash(ws.P);
-      tags.push(h('div', {}, h('span', {class: 'b ans'}, 'Invasive species'), ' ',
-        `${an.o.list.map(x => x.y ? `${x.n} (${x.y})` : x.n).join(', ')} recorded ${an.d < 300 ? 'here' : `${distTxt(an.d)} away`}, in ${an.o.water}. Clean, drain and dry your gear before the next water.`,
-        w ? ` Nearest cleaning station: ${w.x.name}, ${distTxt(w.d)} away.` : ''));
-    }
-    if (tags.length) out.push(h('div', {class: 'tags'}, tags));
-    $('#r-water').replaceChildren(...out);
+    if (cpw) { el.replaceChildren(...line('ok', 'Public land', 'Colorado Parks and Wildlife')); return; }
+    if (a.status !== 'fulfilled') { pending(el, 'The land status service did not answer.'); return; }
+    const f = (a.value.features || [])[0], code = f ? String((f.properties || {}).ADMIN_AGENCY_CODE || 'UND').toUpperCase() : 'UND';
+    if (PRIVATE.has(code)) { el.replaceChildren(...line('bad', 'Private land')); return; }
+    if (code === 'BIA') { el.replaceChildren(...line('warn', 'Tribal land')); return; }
+    const [agency, tone] = AG[code] || [code, 'warn'];
+    el.replaceChildren(...line(tone, 'Public land', agency), ...(code === 'ST' || code === 'STATE' ? [h('div', {class: 's'}, 'Most state trust land is closed to the public unless CPW leases it.')] : []));
   }
   const CLOSBADGE = {m: 'bad', v: 'vol', s: 'ok'};
   const notJustCpw = s => s && !/^cpw fishing closure\.?$/i.test(s) ? s : '';
-  function closText(c, d) {
-    const why = notJustCpw(c.reason);
-    return [`${[c.water, c.loc].filter(Boolean).join(', ')}${c.g === 'p' && d > 200 ? ` (${distTxt(d)} away)` : ''}: ${closWhen(c)}.${why ? ` ${/[.!]$/.test(why) ? why : why + '.'}` : ''} `,
-      c.url ? h('a', {href: c.url, target: '_blank', rel: 'noopener'}, 'Notice') : null];
-  }
-  // every CPW wildlife polygon layer checked at the clicked spot in one request; the migration pattern lines are left out
-  const WQ_DEFS = encodeURIComponent(JSON.stringify(Object.fromEntries(WVAR.filter(v => !WKIND[v.k].line).map(v => [v.id, WDEF[v.id] || '1=1']))));
-  const wildQ = ll => `${SVC.species}/query?layerDefs=${WQ_DEFS}&geometry=${encodeURIComponent(JSON.stringify({x: +ll.lng.toFixed(6), y: +ll.lat.toFixed(6), spatialReference: {wkid: 4326}}))}` +
-    '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&returnCountOnly=true&f=json';
-  function renderWild(j) {
-    const el = $('#r-wild');
-    if (!j || !Array.isArray(j.layers)) { pending(el, 'The CPW wildlife service did not answer.'); return; }
-    const hit = new Set(j.layers.filter(l => Number(l.count) > 0).map(l => Number(l.id))), out = [], tags = [];
-    for (const [sp, name] of WSP) {
-      const vs = WVAR.filter(v => v.sp === sp && hit.has(v.id));
-      if (!vs.length) continue;
-      // an overall range only says the animal lives here, so it's left out when a more specific area is listed; each rattlesnake layer names its own snake
-      const show = sp === 'rattle' || vs.every(v => v.k === 'overall') ? vs : vs.filter(v => v.k !== 'overall');
-      out.push(h('div', {}, h('span', {class: 'dot', style: `background:${WCOL[sp]}`}), h('span', {class: 't'}, name), ': ', show.map(v => {
-        const now = v.w && inRange(TODAY_DOY, [doy(v.w[0], v.w[1]), doy(v.w[2], v.w[3])]);
-        return `${v.s}${v.w ? ` (${winTxt(v.w)}${now ? ', now' : ''})` : ''}`;
-      }).join(', ')));
-      if (vs.some(v => v.k === 'conflict')) tags.push(h('div', {}, h('span', {class: 'b bad'}, `${name} conflict area`), ' ',
-        sp === 'bear' ? 'CPW has logged two or more confirmed bear complaints in a season around here.' : 'CPW has recorded mountain lion incidents with people, pets or livestock around here.'));
-    }
-    if (!out.length) { pending(el, 'No CPW-mapped range here for moose, elk, black bears, mountain lions, wild turkeys or rattlesnakes.'); return; }
-    if (tags.length) out.push(h('div', {class: 'tags'}, tags));
-    el.replaceChildren(...out);
-  }
-  function renderTrail(c, failed, tolM) {
-    const el = $('#r-trail');
-    if (!c) { pending(el, failed ? 'The trail services did not answer.' : `No mapped trail within ${distTxt(tolM)}.`); return; }
-    const bits = [Number.isFinite(c.miles) && c.miles > 0 ? `${fmt(c.miles, c.miles < 10 ? 1 : 0)} mi segment` : '', c.uses.join(', '), c.cls].filter(Boolean).join(' · ');
-    el.replaceChildren(...[h('div', {class: 't'}, c.name, c.num ? ` ${c.num}` : ''), h('div', {class: 's'}, `${c.src} · ${distTxt(c.d)} away`), bits ? h('div', {class: 's'}, bits) : null, c.extra ? h('div', {class: 's'}, c.extra) : null].filter(Boolean));
-  }
-  function sameStream(g, core) {
-    if (!core) return false;
-    const s = norm(`${g.name} ${g.stream}`), needle = ` ${core} `;
-    for (let i = s.indexOf(needle); i >= 0; i = s.indexOf(needle, i + 1)) if (!/((NORTH|SOUTH|EAST|WEST|MIDDLE) FORK|LITTLE)$/.test(s.slice(0, i).trim())) return true;
-    return false;
-  }
-  function nearestGauges(ll, stream) {
-    const P = [ll.lng, ll.lat], core = streamCore(stream);
-    const seen = new Set();
-    const arr = gauges.filter(g => g.ok).map(g => ({g, d: hav(P, g.ll), same: sameStream(g, core)})).filter(x => x.d < 64374).sort((a, b) => a.d - b.d)
-      .filter(x => { const k = `${x.g.name}|${fmtFlow(x.g.v)}`; if (seen.has(k)) return false; seen.add(k); return true; });
-    const picks = arr.filter(x => x.same).slice(0, 2);
-    for (const x of arr) { if (picks.length >= 3) break; if (!picks.includes(x)) picks.push(x); }
-    return picks.sort((a, b) => (b.same - a.same) || (a.d - b.d));
-  }
-  function renderFlows() {
-    const el = $('#r-flow');
-    if (!lastLL) return;
-    if (gaugesState === 'loading') { pending(el, 'Loading live gauges…'); return; }
-    const list = nearestGauges(lastLL, lastStream);
-    if (!list.length) { pending(el, gaugesState === 'failed' ? 'The gauge services did not answer.' : 'No gauge has reported in the last day within 40 miles.'); return; }
-    el.replaceChildren(...list.map(x => h('button', {type: 'button', class: 'gline', onclick: () => focusGauge(x.g)},
-      h('span', {class: 'gv'}, `${fmtFlow(x.g.v)} cfs`), h('span', {class: 'gn'}, x.g.pc ? h('span', {class: 'dot', style: `background:${FLOWCOL[x.g.pc]}`}) : null, x.g.name || x.g.id),
-      h('span', {class: 'gm'}, [x.g.pc ? flowShort(x.g) : '', x.g.tf != null ? `water ${x.g.tf}°F` : '', distTxt(x.d), ago(x.g.t), x.g.src, x.same ? 'same stream' : ''].filter(Boolean).join(' · ')))));
-  }
-  function renderSnow() {
-    const el = $('#r-snow');
-    if (!lastLL) return;
-    if (!snow.length) { pending(el, errs.snotel ? 'The snowpack service did not answer.' : 'Loading snowpack…'); return; }
-    const P = [lastLL.lng, lastLL.lat];
-    const near = snow.filter(x => x.swe != null).map(x => ({x, d: hav(P, x.ll)})).filter(o => o.d < 64374).sort((a, b) => a.d - b.d).slice(0, 2);
-    if (!near.length) { pending(el, 'No SNOTEL station within 40 miles.'); return; }
-    el.replaceChildren(...near.map(({x, d}) => h('button', {type: 'button', class: 'gline', onclick: () => focusSnow(x)},
-      h('span', {class: 'gv'}, x.pct != null ? `${fmt(x.pct)}%` : x.zero ? 'No snow' : `${fmt(x.swe, 1)} in`),
-      h('span', {class: 'gn'}, x.name),
-      h('span', {class: 'gm'}, [x.pct != null ? 'of median' : '', `${fmt(x.swe, 1)} in snow water`, Number.isFinite(x.elev) ? `${fmt(x.elev)} ft` : '', distTxt(d)].filter(Boolean).join(' · ')))));
-  }
-  function renderSat(r) {
-    let txt, col = null;
-    if (!r) txt = 'Satellite snow cover did not load.';
-    else if (r.v === 255) txt = `Satellite: clouds hid this spot on every pass since ${dateTxt(r.since)}`;
-    else if (r.v === 200) txt = `Satellite: open water on ${dateTxt(r.date)} (${r.sat})`;
-    else if (r.v === 0) txt = `Satellite: no snow on ${dateTxt(r.date)} (${r.sat}, clear view)`;
-    else { const b = snowBand(r.v); col = SNOWRAMP[b]; txt = `Satellite: ${SNOWBANDTXT[b]} on ${dateTxt(r.date)} (${r.sat})`; }
-    $('#r-ssat').replaceChildren(h('div', {class: 's', style: 'margin-bottom:4px'}, col ? h('span', {class: 'dot', style: `background:${col}`}) : null, txt));
-  }
-
   // ---------- weather at the spot: the National Weather Service hourly forecast, with gusts and thunder from its grid data; sun and moon worked out here ----------
   const TZ = 'America/Denver';
   const ampm = s => s.replace(/\s?([AP])M$/i, (m, a) => ` ${a.toLowerCase()}m`);
@@ -3287,25 +2969,6 @@ function start() {
     const meta = w ? [`Forecast: ${w.src}`, Number.isFinite(w.elevFt) ? `for its 2.5 km grid square, average ${fmt(w.elevFt)} ft` : '', Number.isFinite(w.updated) ? `updated ${ago(w.updated)}` : ''].filter(Boolean).join(', ') : '';
     out.push(h('div', {class: 's'}, meta ? `${meta} · ` : '', h('a', {href: `https://forecast.weather.gov/MapClick.php?lat=${ll.lat.toFixed(4)}&lon=${ll.lng.toFixed(4)}`, target: '_blank', rel: 'noopener'}, 'NWS forecast')));
     el.replaceChildren(...out);
-  }
-  function renderSpots() {
-    const el = $('#r-spots');
-    if (!lastLL) return;
-    const P = [lastLL.lng, lastLL.lat], items = [];
-    const nearRec = ks => recs.filter(r => ks.includes(r.k)).map(r => ({r, d: hav(P, r.ll)})).filter(o => o.d < 12875).sort((a, b) => a.d - b.d)[0];
-    for (const o of [nearRec(['th', 'day', 'fish', 'boat']), nearRec(['camp'])]) if (o) items.push(h('button', {type: 'button', class: 'gline', onclick: () => focusRec(o.r)},
-      h('span', {class: 'gv spot'}, distTxt(o.d)), h('span', {class: 'gn'}, o.r.name),
-      h('span', {class: 'gm'}, [REC[o.r.k].label, o.r.src === 'USFS' ? 'Forest Service' : o.r.src].filter(Boolean).join(' · '))));
-    const near = spots.map(f => ({f, d: hav(P, f.geometry.coordinates)})).filter(x => x.d < 8047).sort((a, b) => a.d - b.d).slice(0, 2);
-    for (const x of near) {
-      const p = x.f.properties || {}, name = !blankish(p.FA_NAME) ? p.FA_NAME : p.DOW_NAME;
-      items.push(h('button', {type: 'button', class: 'gline', onclick: () => focusSpot(x.f)},
-        h('span', {class: 'gv spot'}, distTxt(x.d)), h('span', {class: 'gn'}, name || 'CPW fishing spot'),
-        h('span', {class: 'gm'}, ['CPW fishing spot', p.DOW_NAME && p.DOW_NAME !== name ? p.DOW_NAME : '', stockTxt(p.STOCKED).toLowerCase()].filter(Boolean).join(' · '))));
-    }
-    if (items.length) { el.replaceChildren(...items); return; }
-    const waiting = (spotsState === 'loading') || (!recs.length && !errs.rec && isOn('rec'));
-    pending(el, waiting ? 'Looking for trailheads, campgrounds and CPW spots…' : 'No trailhead, campground or CPW fishing spot within 5 miles.');
   }
   function renderFeature(f) {
     const id = f.layer && f.layer.id, p = f.properties || {};
@@ -3546,23 +3209,6 @@ function start() {
     featBox(h('span', {class: 'b ok'}, REC[r.k].label), h('h2', {}, r.name), where ? h('div', {class: 's'}, where) : null, when ? h('div', {class: 's'}, when) : null,
       r.sites ? h('div', {class: 's'}, `${r.sites} sites${yes(r.reserve) ? ', reservable' : ''}`) : null,
       r.url ? h('a', {href: r.url, target: '_blank', rel: 'noopener'}, 'Site page') : null);
-  }
-  function focusGauge(g) {
-    map.easeTo({center: g.ll, zoom: Math.max(map.getZoom(), 12), duration: 800});
-    inspect({lng: g.ll[0], lat: g.ll[1]}, {layer: {id: 'gauges'}, properties: {i: gauges.indexOf(g)}});
-  }
-  function focusSpot(f) {
-    const c = f.geometry.coordinates;
-    map.easeTo({center: c, zoom: Math.max(map.getZoom(), 12.5), duration: 800});
-    inspect({lng: c[0], lat: c[1]}, {layer: {id: 'spots'}, properties: f.properties || {}});
-  }
-  function focusSnow(x) {
-    map.easeTo({center: x.ll, zoom: Math.max(map.getZoom(), 11), duration: 800});
-    inspect({lng: x.ll[0], lat: x.ll[1]}, {layer: {id: 'snotel'}, properties: {i: snow.indexOf(x)}});
-  }
-  function focusRec(r) {
-    map.easeTo({center: r.ll, zoom: Math.max(map.getZoom(), 13), duration: 800});
-    inspect({lng: r.ll[0], lat: r.ll[1]}, {layer: {id: 'rec'}, properties: {i: recs.indexOf(r)}});
   }
   function closeInspector() {
     tok++; lastLL = null;
