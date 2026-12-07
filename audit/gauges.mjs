@@ -288,14 +288,24 @@ const nearest = (arr, t, tol) => { let b = null; for (const x of arr || []) { co
 const newest = arr => { let b = null; for (const x of arr || []) if (Number.isFinite(x.v) && x.v >= 0 && (!b || x.t > b.t)) b = x; return b; };
 const hav = (a, b) => { const R = 6371008.8, k = Math.PI / 180, dLa = (b[1] - a[1]) * k, dLo = (b[0] - a[0]) * k; const s = Math.sin(dLa / 2) ** 2 + Math.cos(a[1] * k) * Math.cos(b[1] * k) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(s))); };
 const squash = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-const cls = p => p < 10 ? 'mlow' : p < 25 ? 'low' : p <= 75 ? 'norm' : p <= 90 ? 'high' : 'mhigh';
-// percentile of a flow from (percentile, flow) points, by straight lines between them; past the ends, half way to 0 or 100
+// percentile of a flow from (percentile, flow) points, by straight lines between them; past the ends, half way to 0 or 100.
+// A flow equal to two or more of the points (a dry channel that is dry most years) sits in the middle of them
 function pctFrom(v, pts) {
   const P = pts.slice().sort((a, b) => a[0] - b[0]);
   if (v < P[0][1]) return P[0][0] / 2;
   if (v > P[P.length - 1][1]) return (P[P.length - 1][0] + 100) / 2;
+  const eq = P.filter(x => x[1] === v);
+  if (eq.length > 1) return (eq[0][0] + eq[eq.length - 1][0]) / 2;
   for (let i = 1; i < P.length; i++) if (v <= P[i][1]) return P[i][1] > P[i - 1][1] ? P[i - 1][0] + (P[i][0] - P[i - 1][0]) * (v - P[i - 1][1]) / (P[i][1] - P[i - 1][1]) : (P[i - 1][0] + P[i][0]) / 2;
   return P[P.length - 1][0];
+}
+// the WaterWatch class straight from the percentiles USGS gives (no interpolation): a split USGS gives no percentile for can't be
+// made, so a short record with only the quartiles has no much-below or much-above
+function clsFrom(v, pts) {
+  const at = q => { const e = pts.find(x => x[0] === q); return e ? e[1] : null; };
+  const p10 = at(10), p25 = at(25), p75 = at(75), p90 = at(90);
+  if (p25 == null || p75 == null) return '';
+  return p10 != null && v < p10 ? 'mlow' : v < p25 ? 'low' : v <= p75 ? 'norm' : p90 != null && v > p90 ? 'mhigh' : 'high';
 }
 // the WaterWatch-style class from the NWIS 10th, 25th, 75th and 90th percentiles, with no interpolation
 const wwClass = (v, s) => v < s.p10 ? 'mlow' : v < s.p25 ? 'low' : v <= s.p75 ? 'norm' : v <= s.p90 ? 'high' : 'mhigh';
@@ -390,7 +400,12 @@ for (const g of G) {
         r.issues.push(near && near.v === g.v ? 'dwr-raw-time-shifted' : 'dwr-no-raw-at-time');
         if (near) r.dwrNear = {v: near.v, s: near.s, dMin: Math.round((near.t - g.t) / M)};
       } else {
-        if (!here.some(x => same(x.v, g.v))) { r.issues.push('dwr-raw-value-differs'); r.dwrAtT = here.map(x => x.v); }
+        if (!here.some(x => same(x.v, g.v))) {
+          r.dwrAtT = here.map(x => x.v);
+          // the raw series rounds to 3 significant figures, the station list to 2 decimals (225.27 there is 225 here)
+          if (here.some(x => Number.isFinite(x.v) && Number.isFinite(g.v) && Number(g.v.toPrecision(3)) === Number(x.v.toPrecision(3)))) r.info.push(`DWR's raw series rounds ${g.v} to ${r.dwrAtT.join(', ')}`);
+          else r.issues.push('dwr-raw-value-differs');
+        }
         const fl = here.filter(x => (x.fa && String(x.fa).trim()) || (x.fb && String(x.fb).trim()));
         if (fl.length) { r.dwrFlags = fl.map(x => `${x.fa || ''}/${x.fb || ''}`); r.info.push('DWR flags on the published reading: ' + r.dwrFlags.join(' ')); }
         if (here.some(x => x.fb && BADF.test(String(x.fb)))) r.issues.push('dwr-flagged-shown');
@@ -422,8 +437,13 @@ for (const g of G) {
         if (u) { r.usgsSame = {v: u.v, q: u.q, dMin: Math.round((u.t - g.t) / M)}; r.issues.push('usgs-twin-reporting'); }
       }
     } else {
-      const nn = newest(raw.DISCHRG);
-      if (nn && built - nn.t < DAY - H) { r.issues.push('gray-but-dwr-has-reading'); r.dwrGood = {v: nn.v, s: nn.s}; }
+      const nn = newest(raw.DISCHRG), bad = x => x && x.fb && BADF.test(String(x.fb));
+      if (nn && bad(nn)) {
+        r.info.push(`gray: DWR flags its newest reading (${nn.v} cfs, ${nn.s}) ${nn.fb}`);
+        if (!g.q && built - nn.t < DAY - H) r.issues.push('gray-flag-not-named');
+        const good = newest(raw.DISCHRG.filter(x => !bad(x)));
+        if (good) r.dwrLastGood = {v: good.v, s: good.s};
+      } else if (nn && built - nn.t < DAY - H) { r.issues.push('gray-but-dwr-has-reading'); r.dwrGood = {v: nn.v, s: nn.s}; }
     }
   }
   // normal flows: recomputed from the statistics API, and checked against NWIS's own percentiles
@@ -438,9 +458,10 @@ for (const g of G) {
     if (best) {
       r.normPts = best.pts; r.normYears = best.n;
       const p = pctFrom(g.v, best.pts), med = (() => { const P = best.pts; const i = P.findIndex(x => x[0] >= 50); if (i <= 0) return P[0][1]; const [a, va] = P[i - 1], [b, vb] = P[i]; return va + (vb - va) * (50 - a) / ((b - a) || 1); })();
-      r.pctExpected = r2(p); r.pcExpected = cls(p); r.medExpected = r2(med);
+      const pcx = clsFrom(g.v, best.pts);
+      r.pctExpected = r2(p); r.pcExpected = pcx; r.medExpected = r2(med);
       if (!Number.isFinite(g.pct) || Math.abs(g.pct - p) > 0.01) r.issues.push('pct-differs');
-      if (g.pc !== cls(p)) r.issues.push('class-differs');
+      if ((g.pc || '') !== pcx) r.issues.push('class-differs');
       if (!Number.isFinite(g.med) || Math.abs(g.med - med) > 0.01 * Math.max(1, med)) r.issues.push('median-differs');
       if (g.nyr !== best.n) r.issues.push('years-differ');
       if (best.n < 10) r.issues.push('few-years');
@@ -530,7 +551,7 @@ const summary = {
     locations: locs.size, normalsSites: normals.size, normalsWanted: sids.length, nwisRequestsOk: nwisOk, nwisSites: nwis.size, nwisStatSites: nwisStat.size, nwisStatFail, dwrRows: dwrRows.length, dwrStations: dwrByAb.size,
     dwrRowsAsBuilt: ((dwrAsBuilt && dwrAsBuilt.ResultList) || []).length, dwrRawStations: dwrRaw.size, usgsApiRateLimited: usgsApiBlocked},
   issueCounts: Object.fromEntries(ISSUES.map(k => [k, count(k)])),
-  dwr: {keys: dwrKeys, parameters: tally(dwrRows, 'parameter'), units: tally(dwrRows, 'measUnit'), timeHasOffset: dwrRows.length ? dwrRows.filter(r => hasOffset(r.measDateTime)).length : 0, duplicates: [...dwrByAb].filter(([, v]) => v.length > 1).map(([k, v]) => ({abbrev: k, rows: v.map(x => ({parameter: x.parameter, measValue: x.measValue, measUnit: x.measUnit, measDateTime: x.measDateTime}))}))},
+  dwr: {keys: dwrKeys, parameters: tally(dwrRows, 'parameter'), units: tally(dwrRows, 'units'), timeHasOffset: dwrRows.length ? dwrRows.filter(r => hasOffset(r.measDateTime)).length : 0, duplicates: [...dwrByAb].filter(([, v]) => v.length > 1).map(([k, v]) => ({abbrev: k, rows: v.map(x => ({parameter: x.parameter, measValue: x.measValue, units: x.units, measDateTime: x.measDateTime}))}))},
   missing, twins, notes,
   samples: {latest: latestSample, continuous: contSample, location: locSample, normals: normalsSample, nwis: nwisSample, dwrRow: dwrRows[0] || null, dwrRaw: dwrRawSample}
 };

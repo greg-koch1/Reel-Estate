@@ -4,7 +4,7 @@ name: Gauge audit
 on:
   push:
     branches: [gauge-audit]
-    paths: ['audit/gauges.mjs', '.github/workflows/gauge-audit.yml']
+    paths: ['audit/gauges.mjs', '.github/workflows/gauge-audit.yml', 'index.html', 'build/build.mjs']
   workflow_dispatch:
 permissions:
   contents: write
