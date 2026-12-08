@@ -356,10 +356,14 @@ for (const g of G) {
         if (g.tr && g.tr !== r.trExpected) r.issues.push('trend-class-differs');
       } else if (g.v24 != null) r.info.push('trend given, but no reading 24 h earlier found now');
     } else {
-      // not shown as current: is there really no good reading in the last day?
+      // not shown as current: is there really no good reading in the last day? A gauge whose latest report USGS flags (ice, off
+      // season...) is meant to be gray; if NWIS's latest report isn't flagged while the API's is, the two USGS services disagree
       const good = newest(nw.filter(x => !x.nd && !x.q.some(q => /ice|eqp|dis|ssn|mnt|bkw/i.test(q))));
-      if (good && built - good.t < DAY - H) { r.issues.push('gray-but-nwis-has-reading'); r.nwisGood = {v: good.raw, t: new Date(good.t).toISOString(), q: good.q}; }
       const last = nw.slice().sort((a, b) => b.t - a.t)[0];
+      const apiFlag = String(g.q || '').split(',').some(x => BAD_API.test(x.trim()));
+      const lastHeld = last && (last.nd || last.q.some(q => BAD_Q.test(q)) || !(Number.isFinite(last.v) && last.v >= 0));
+      if (apiFlag && (!last || lastHeld)) r.info.push(`gray: USGS flags the latest report ${g.q}${last ? `, and so does NWIS (${last.q.join(',')})` : ''}`);
+      else if (good && built - good.t < DAY - H) { r.issues.push(apiFlag ? 'usgs-api-and-nwis-disagree' : 'gray-but-nwis-has-reading'); r.nwisGood = {v: good.raw, t: new Date(good.t).toISOString(), q: good.q}; }
       if (last) r.nwisLast = {v: last.raw, q: last.q, t: new Date(last.t).toISOString()};
     }
     // water temperature
@@ -449,6 +453,10 @@ for (const g of G) {
         if (!g.q && built - nn.t < DAY - H) r.issues.push('gray-flag-not-named');
         const good = newest(raw.DISCHRG.filter(x => !bad(x)));
         if (good) r.dwrLastGood = {v: good.v, s: good.s};
+      } else if (row && g.q && ((row.flagB && BADF.test(String(row.flagB))) || row.measValue == null)) {
+        // DWR's latest report (the station list) is flagged or has no value: gray is meant, even with good readings earlier in the day
+        r.info.push(`gray: DWR's latest report is flagged ${row.flagB}${row.measValue == null ? ' and has no value' : ''}`);
+        if (nn) r.dwrLastGood = {v: nn.v, s: nn.s};
       } else if (nn && built - nn.t < DAY - H) { r.issues.push('gray-but-dwr-has-reading'); r.dwrGood = {v: nn.v, s: nn.s}; }
     }
   }
