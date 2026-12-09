@@ -154,6 +154,7 @@ a{color:var(--water);font-weight:600}
 #status{position:absolute;z-index:2;left:12px;bottom:40px;display:flex;gap:10px;padding:5px 11px;font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:999px;font-variant-numeric:tabular-nums;pointer-events:none}
 #s-el{font-weight:700}
 .fatal{left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,420px);padding:16px 18px;font-weight:600}
+.toast{left:50%;top:70px;transform:translateX(-50%);width:min(90vw,380px);padding:10px 14px;font-size:14px;z-index:5}
 [hidden]{display:none!important}
 .scale{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:0 0 3px 27px;font-size:11.5px;line-height:1.15;color:var(--muted);text-align:center}
 .scale span::before{content:"";display:block;height:6px;border-radius:2px;margin-bottom:3px;background:var(--c)}
@@ -1426,6 +1427,20 @@ function start() {
   const copyTxt = k => { if (!dataAt[k]) return ''; const a = ago(dataAt[k]); return ` Reel Estate updated its copy ${/^[A-Z]/.test(a) ? 'on ' + a : a}.`; };
   const EMPTY = {type: 'FeatureCollection', features: []};
   const EXAMPLE = {lng: -105.80445, lat: 40.62808};
+  // the map covers Colorado only: its border (the surveyed lines run within a few hundred feet of these corners), the area the
+  // map can pan over (a little past the border, and more to the west so the side panel can't hide the Western Slope), and whether
+  // a point is in the state
+  const CO_RING = [[-109.0502, 41.0006], [-102.0518, 41.0024], [-102.0517, 40.0031], [-102.0420, 36.9930], [-103.0022, 36.9933], [-109.0452, 36.9990], [-109.0502, 41.0006]];
+  const CO_VIEW = [[-112.3, 36.3], [-100.6, 41.7]];
+  function inCO(lng, lat) {
+    let inside = false;
+    for (let i = 0, j = CO_RING.length - 1; i < CO_RING.length; j = i++) {
+      const [xi, yi] = CO_RING[i], [xj, yj] = CO_RING[j];
+      if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  const OUTSIDE = 'Reel Estate maps Colorado only.';
   const exportTiles = (svc, layers) => [`${svc}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`];
   const esri = path => [`https://server.arcgisonline.com/ArcGIS/rest/services/${path}/MapServer/tile/{z}/{y}/{x}`];
   const fc = feats => ({type: 'FeatureCollection', features: (feats || []).filter(f => f && f.geometry)});
@@ -1803,7 +1818,9 @@ function start() {
     wash: {type: 'geojson', data: EMPTY},
     wild: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife species activity mapping'},
     hl: {type: 'geojson', data: EMPTY},
-    pin: {type: 'geojson', data: EMPTY}
+    pin: {type: 'geojson', data: EMPTY},
+    // everything but Colorado, to fade out
+    comask: {type: 'geojson', data: {type: 'Feature', properties: {}, geometry: {type: 'Polygon', coordinates: [[[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]], CO_RING.slice().reverse()]}}}
   };
   if (contourUrl) sources.contours = {type: 'vector', tiles: [contourUrl], maxzoom: 15};
   if (SNOW_OK) sources.satsnow = {type: 'raster', tiles: ['cbsnow://{z}/{x}/{y}'], tileSize: 256, minzoom: RD.SNOWZ[0], maxzoom: RD.SNOWZ[1], attribution: 'NASA GIBS (VIIRS NOAA-20 and NOAA-21 snow cover)'};
@@ -1885,6 +1902,8 @@ function start() {
     {id: 'clos-pt', type: 'symbol', source: 'closures', filter: ['==', ['get', 'g'], 'p'], layout: {...vis('clos-pt'), 'icon-image': ['concat', 'cl-', ['get', 'c']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.85, 12, 1.1], 'icon-allow-overlap': true,
       'text-field': ['step', ['zoom'], '', 9, ['get', 'n']], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 9, 'text-optional': true},
       paint: {'text-color': ['match', ['get', 'c'], 's', '#1f5c2e', 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
+    {id: 'co-mask', type: 'fill', source: 'comask', paint: {'fill-color': '#f2efe8', 'fill-opacity': 0.78}},
+    {id: 'co-line', type: 'line', source: 'comask', paint: {'line-color': '#3d3d3d', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.2, 12, 2.2], 'line-opacity': 0.75}},
     {id: 'pin', type: 'circle', source: 'pin', paint: {'circle-radius': 8, 'circle-color': 'rgba(255,255,255,0.2)', 'circle-stroke-color': '#111111', 'circle-stroke-width': 2.5}}
   );
 
@@ -1896,14 +1915,26 @@ function start() {
   let map;
   try {
     map = new maplibregl.Map({container: 'map', style: {version: 8, glyphs: GLYPHS, sources, layers},
-      center: startView.center, zoom: startView.zoom, minZoom: 4.5, maxZoom: 18, maxPitch: 75, hash: true, attributionControl: {compact: true}});
+      center: startView.center, zoom: startView.zoom, minZoom: 4.5, maxZoom: 18, maxBounds: CO_VIEW, maxPitch: 75, hash: true, attributionControl: {compact: true}});
   } catch (e) {
     console.error(e);
     fatal(/worker|blob/i.test(String(e && (e.message || e))) ? OPEN_IT : 'This browser could not start the map. WebGL may be turned off.');
     return;
   }
   map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'bottom-right');
-  try { map.addControl(new maplibregl.GeolocateControl({positionOptions: {enableHighAccuracy: true}, trackUserLocation: true}), 'bottom-right'); } catch (e) { /* no geolocation */ }
+  try {
+    const geo = new maplibregl.GeolocateControl({positionOptions: {enableHighAccuracy: true}, trackUserLocation: true});
+    map.addControl(geo, 'bottom-right');
+    // the map can't pan past Colorado, so a phone outside the state stays put and says why
+    let warned = false;
+    geo.on('outofmaxbounds', () => {
+      if (warned) return;
+      warned = true;
+      const n = h('div', {class: 'card toast', role: 'status'}, `You're outside Colorado. ${OUTSIDE}`);
+      document.body.append(n);
+      setTimeout(() => n.remove(), 6000);
+    });
+  } catch (e) { /* no geolocation */ }
   map.addControl(new maplibregl.ScaleControl({unit: 'imperial', maxWidth: 110}), 'bottom-left');
 
   // ---------- notes, errors, legends ----------
@@ -2862,10 +2893,12 @@ function start() {
     $('#i-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
     $('#i-feat').replaceChildren();
     gaugeView = null;
-    if (feat) renderFeature(feat);
-    pending($('#r-land'), 'Checking land status…');
+    const out = !inCO(ll.lng, ll.lat);
+    if (feat && !out) renderFeature(feat);
+    if (out) featBox(h('h2', {}, 'Outside Colorado'), h('div', {class: 's'}, `${OUTSIDE} It has no land status, gauges or forecast here.`));
+    pending($('#r-land'), out ? 'Outside Colorado' : 'Checking land status…');
     // the forecast waits for a tap, so a click on the map asks the Weather Service nothing
-    $('#r-wx').replaceChildren(h('button', {type: 'button', class: 'btn', onclick: () => loadWeather(ll, t)}, 'Get Forecast'));
+    $('#r-wx').replaceChildren(out ? h('div', {class: 's'}, 'Outside Colorado') : h('button', {type: 'button', class: 'btn', onclick: () => loadWeather(ll, t)}, 'Get Forecast'));
 
     let elevDone = false;
     elevAt(ll.lng, ll.lat).then(mt => { if (t === tok && !elevDone && mt != null) $('#i-elev').textContent = `${fmt(mt * 3.28084)} ft`; });
@@ -2873,6 +2906,7 @@ function start() {
       .then(j => { const v = Number(j && j.value); if (Number.isFinite(v) && v > -1000 && t === tok) { elevDone = true; $('#i-elev').textContent = `${fmt(v)} ft`; } })
       .catch(() => {})
       .then(() => { if (t === tok && $('#i-elev').textContent === '…') $('#i-elev').textContent = 'Elevation n/a'; });
+    if (out) return;
 
     Promise.allSettled([
       arc(qUrl(`${SVC.sma}/1`, ll, 0, 'ADMIN_AGENCY_CODE', false)),
@@ -3307,6 +3341,7 @@ function start() {
       hits.sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
       f = hits[0] || null;
     }
+    if (f && f.geometry && f.geometry.type === 'Point' && !inCO(...f.geometry.coordinates)) f = null;
     const pt = f && f.geometry && f.geometry.type === 'Point' ? {lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]} : {lng: e.lngLat.lng, lat: e.lngLat.lat};
     inspect(pt, f, false);
   });
@@ -3326,7 +3361,6 @@ function start() {
     const notes = [];
     const done = (lat, lng) => {
       if (!(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
-      if (lat < 36.9 || lat > 41.1 || lng < -109.2 || lng > -101.9) notes.push('outside Colorado, where most layers stop');
       return {lat, lng, notes};
     };
     const link = /(?:[@=]|^geo:)\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/i.exec(s);
@@ -3382,6 +3416,7 @@ function start() {
   const coordTxt = c => `${Math.abs(c.lat).toFixed(5)}° ${c.lat < 0 ? 'S' : 'N'}, ${Math.abs(c.lng).toFixed(5)}° ${c.lng < 0 ? 'W' : 'E'}`;
   function goToCoords(c) {
     clearTimeout(sTimer); sTok++;
+    if (!inCO(c.lng, c.lat)) { resEl.hidden = false; resEl.replaceChildren(h('li', {class: 'muted'}, `${coordTxt(c)} is outside Colorado. ${OUTSIDE}`)); return; }
     resEl.hidden = true;
     qEl.blur();
     if (matchMedia('(max-width: 640px)').matches) setPanel(false);
@@ -3412,7 +3447,8 @@ function start() {
     if (c || (COORDISH.test(v) && /\d/.test(v))) {
       sTok++;
       resEl.hidden = false;
-      resEl.replaceChildren(c ? h('li', {}, h('button', {type: 'button', onclick: () => goToCoords(c)}, h('span', {class: 'rn'}, coordTxt(c)), h('span', {class: 'rm'}, ['Go to these coordinates', ...c.notes].join(' · '))))
+      resEl.replaceChildren(c && !inCO(c.lng, c.lat) ? h('li', {class: 'muted'}, `${coordTxt(c)} is outside Colorado. ${OUTSIDE}`)
+        : c ? h('li', {}, h('button', {type: 'button', onclick: () => goToCoords(c)}, h('span', {class: 'rn'}, coordTxt(c)), h('span', {class: 'rm'}, ['Go to these coordinates', ...c.notes].join(' · '))))
         : h('li', {class: 'muted'}, 'For a GPS spot, type latitude then longitude, like 40.6281, -105.8045 or N40 37.685 W105 48.267'));
       return;
     }
