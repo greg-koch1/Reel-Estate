@@ -10,7 +10,8 @@ name: Data and site
 on:
   push:
   schedule:
-    # hourly, off the top of the hour when GitHub's scheduler is busiest; runs can still start late
+    # a backup only: GitHub fires this about twice a day. The hourly runs come from the Cloudflare Worker in cron/, which starts
+    # this workflow (workflow_dispatch) at 5 past every hour
     - cron: '17 * * * *'
   workflow_dispatch:
     inputs:

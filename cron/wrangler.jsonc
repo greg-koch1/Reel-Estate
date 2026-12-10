@@ -1,0 +1,14 @@
+// For deploying with Wrangler instead of the dashboard (npx wrangler deploy, run from this folder); the secret is set once with
+// npx wrangler secret put GITHUB_TOKEN. Cron Triggers run on UTC; minute 5 keeps clear of the top of the hour.
+{
+  "name": "reel-estate-cron",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "triggers": {
+    "crons": ["5 * * * *"]
+  },
+  "observability": {
+    "enabled": true
+  }
+}
