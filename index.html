@@ -68,6 +68,8 @@ dialog.about::backdrop{background:rgba(10,16,14,.45)}
 .rm{font-size:13px;color:var(--muted)}
 .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
 .seg button{height:38px;border:0;border-radius:8px;background:none;font-weight:600;color:var(--muted);cursor:pointer}
+.namesw{display:flex;align-items:center;gap:8px;margin:8px 4px 0;font-size:13px;color:var(--muted);cursor:pointer}
+.namesw[hidden]{display:none}
 .seg button[aria-checked=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .grp{display:grid;border-top:1px solid var(--line)}
 .gh{display:flex;align-items:center;gap:10px;min-height:44px}
@@ -248,6 +250,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
       <button type="button" role="radio" data-base="topo" aria-checked="true">Topo</button>
       <button type="button" role="radio" data-base="sat" aria-checked="false">Satellite</button>
     </div>
+    <label class="namesw" id="namesw" hidden><input type="checkbox" id="names" checked><span>Place, road and lake names</span></label>
     <section class="grp" data-grp="water">
       <div class="gh">
         <button class="gx" type="button" aria-expanded="true" aria-controls="gb-water"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Streams and conditions</span><span class="gcount"></span></button>
@@ -1470,9 +1473,18 @@ function start() {
   // USGS's free, public-domain base maps (The National Map): Topo, and NAIP aerial imagery with roads and place names drawn on top
   const TNM_BASE = 'https://basemap.nationalmap.gov/arcgis/rest/services';
   const TNM_NAMES = 'https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer';
-  // road lines and labels at every scale (not trails, which have their own layer); then incorporated places, and closer in the
-  // smaller places, peaks and other named features, which would bury the map if drawn statewide
-  const ROADS = '2,3,8,9,15,16,17,18,19,20,21,22,29,30,31,32,33,35';
+  // Satellite's road lines come in squares like the imagery (not trails, which have their own layer). Their labels and the place
+  // names come as one picture of the whole view (labelView), so USGS places each name once; drawn square by square, a name near
+  // a square's edge was moved to a different side of its dot in each square and showed twice
+  const ROAD_LINES = '8,9,29,30,31,32,33,35';
+  // highway labels and shields at every scale; local road names and Forest Service road numbers only from zoom 13
+  const ROAD_LBL = z => z < 13 ? '2,3,15,16,17,18,19' : '2,3,15,16,17,18,19,20,21,22';
+  // incorporated towns statewide; closer in, smaller places, peaks and other named features, which would bury the map if drawn statewide
+  const NAME_LBL = z => z < 12 ? '1' : '1,2,3,5';
+  // rivers without names, for Satellite with names off: the NHD service's own drawing (from about zoom 10) with its labels turned off
+  const HYDRO_NL = `${SVC.nhd}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&f=image&dynamicLayers=` +
+    encodeURIComponent(JSON.stringify([6, 4, 12, 10, 9, 7].map(id => ({id, source: {type: 'mapLayer', mapLayerId: id}, drawingInfo: {showLabels: false}}))));
+  const BLANK = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQYV2NgAAIAAAUAAarVyFEAAAAASUVORK5CYII=';
   const fc = feats => ({type: 'FeatureCollection', features: (feats || []).filter(f => f && f.geometry)});
 
   // fetching with time limits, ArcGIS paging and the USGS v0/v1 fallback, shared with the data build
@@ -1503,7 +1515,7 @@ function start() {
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
-    open: {water: true, char: false, access: false, trails: false, wild: false, elev: false}, view: null};
+    open: {water: true, char: false, access: false, trails: false, wild: false, elev: false}, view: null, names: true};
   let firstRun = true;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
@@ -1513,10 +1525,11 @@ function start() {
       if (['map', 'topo', 'sat'].includes(s.base)) st.base = s.base === 'map' ? 'topo' : s.base;
       for (const k in st.open) if (typeof (s.open || {})[k] === 'boolean') st.open[k] = s.open[k];
       if (s.view && Array.isArray(s.view.c) && Number.isFinite(s.view.z)) st.view = s.view;
+      if (s.names === false) st.names = false;
     }
   } catch (e) { /* storage blocked */ }
   let saveT = 0;
-  const saved = () => JSON.stringify({base: st.base, open: st.open, view: st.view});
+  const saved = () => JSON.stringify({base: st.base, open: st.open, view: st.view, names: st.names});
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } }, 300); };
   window.addEventListener('pagehide', () => { if (saveT) try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } });
 
@@ -1528,7 +1541,7 @@ function start() {
     usfs: {g: 'trails', ids: ['t-usfs-case', 't-usfs', 't-usfs-label']},
     nps: {g: 'trails', ids: ['t-nps-case', 't-nps', 't-nps-label']},
     other: {g: 'trails', ids: ['other']},
-    hydro: {g: 'water', ids: ['hydro']},
+    hydro: {g: 'water', ids: ['hydro', 'hydro-nl']},
     gauges: {g: 'water', ids: ['gauges', 'gauge-trend', 'gauge-label']},
     wtemp: {g: 'water', ids: ['wtemp']},
     snotel: {g: 'water', ids: ['snotel']},
@@ -1557,8 +1570,12 @@ function start() {
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
-  const baseVis = id => id === 'b-' + st.base || (['b-lbl', 'b-lbl2', 'b-roads'].includes(id) && st.base === 'sat');
-  const vis = id => ({visibility: (id.slice(0, 2) === 'b-' ? baseVis(id) : (owner[id] ? isOn(owner[id]) : true)) ? 'visible' : 'none'});
+  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || (['b-lbl', 'b-rlbl'].includes(id) && st.names)));
+  // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
+  const noNames = () => st.base === 'sat' && !st.names;
+  // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
+  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && (id !== 'hydro-nl' || noNames()) : true;
+  const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
   const CONTOUR = b => b === 'sat' ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
   const HILL = b => b === 'topo' ? 0.2 : 0.45;
   const LANDOP = b => b === 'sat' ? 0.28 : 0.45;
@@ -1818,14 +1835,15 @@ function start() {
   const sources = {
     'b-topo': {type: 'raster', tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'USGS The National Map'},
     'b-sat': {type: 'raster', tiles: [`${TNM_BASE}/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 16, attribution: 'USDA NAIP imagery, USGS The National Map'},
-    'b-roads': {type: 'raster', tiles: exportTiles(SVC.tnm, ROADS), tileSize: 512, attribution: 'USGS National Transportation Dataset'},
-    'b-lbl': {type: 'raster', tiles: exportTiles(TNM_NAMES, '1'), tileSize: 512, attribution: 'USGS Geographic Names Information System'},
-    'b-lbl2': {type: 'raster', tiles: exportTiles(TNM_NAMES, '2,3,5'), tileSize: 512, minzoom: 12},
+    'b-roads': {type: 'raster', tiles: exportTiles(SVC.tnm, ROAD_LINES), tileSize: 512, attribution: 'USGS National Transportation Dataset and Geographic Names Information System'},
+    'b-rlbl': {type: 'image', url: BLANK, coordinates: [[CO_VIEW[0][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[0][1]], [CO_VIEW[0][0], CO_VIEW[0][1]]]},
+    'b-lbl': {type: 'image', url: BLANK, coordinates: [[CO_VIEW[0][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[0][1]], [CO_VIEW[0][0], CO_VIEW[0][1]]]},
     hill: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain Tiles on AWS: USGS 3DEP, SRTM and GMTED2010; NOAA ETOPO1'},
     terrain: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15},
     land: {type: 'raster', tiles: [`${SVC.sma}/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 14, attribution: 'BLM Surface Management Agency'},
     cpw: {type: 'raster', tiles: exportTiles(SVC.land, '0'), tileSize: 512, minzoom: 6, attribution: 'Colorado Parks and Wildlife'},
     hydro: {type: 'raster', tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'USGS NHD'},
+    'hydro-nl': {type: 'raster', tiles: [HYDRO_NL], tileSize: 512, minzoom: 10, attribution: 'USGS NHD'},
     regs: {type: 'raster', tiles: exportTiles(SVC.fish, REGS), tileSize: 512, minzoom: 7},
     't-usfs': {type: 'geojson', data: EMPTY, attribution: 'USDA Forest Service'},
     't-nps': {type: 'geojson', data: EMPTY, attribution: 'National Park Service'},
@@ -1883,7 +1901,8 @@ function start() {
     {id: 'wild-case', type: 'line', source: 'wild', layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': wildCase}},
     {id: 'wild-line', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'p'], layout: {visibility: 'none', 'line-join': 'round', 'line-sort-key': ['get', 'z']}, paint: {'line-color': ['get', 'lc'], 'line-width': wildWidth}},
     {id: 'wild-mig', type: 'line', source: 'wild', filter: ['==', ['get', 'g'], 'l'], layout: {visibility: 'none', 'line-join': 'round'}, paint: {'line-color': ['get', 'lc'], 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.4, 12, 2.8], 'line-dasharray': [2.2, 1.6]}},
-    {id: 'hydro', type: 'raster', source: 'hydro', layout: vis('hydro')},
+    {id: 'hydro', type: 'raster', source: 'hydro', maxzoom: noNames() ? 10 : 24, layout: vis('hydro')},
+    {id: 'hydro-nl', type: 'raster', source: 'hydro-nl', minzoom: 10, layout: vis('hydro-nl')},
     {id: 'regs', type: 'raster', source: 'regs', layout: vis('regs'), paint: {'raster-opacity': 0.9}},
     {id: 'cutt2-fill', type: 'fill', source: 'cutt2', layout: vis('cutt2-fill'), paint: {'fill-color': CUTCOL.ns, 'fill-opacity': 0.16}},
     {id: 'cutt2-line', type: 'line', source: 'cutt2', layout: vis('cutt2-line'), paint: {'line-color': CUTCOL.ns, 'line-opacity': 0.55, 'line-width': 1}},
@@ -1909,8 +1928,8 @@ function start() {
       {id: `t-${k}-case`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}-case`), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 14, 4.6, 17, 7]}},
       {id: `t-${k}`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}`), 'line-join': 'round'}, paint: {'line-color': TRAILCOL[k], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6, 17, 4], 'line-dasharray': [2.2, 1.2]}}
     ]),
-    {id: 'b-lbl', type: 'raster', source: 'b-lbl', layout: vis('b-lbl')},
-    {id: 'b-lbl2', type: 'raster', source: 'b-lbl2', minzoom: 12, layout: vis('b-lbl2')},
+    {id: 'b-rlbl', type: 'raster', source: 'b-rlbl', layout: vis('b-rlbl'), paint: {'raster-fade-duration': 0}},
+    {id: 'b-lbl', type: 'raster', source: 'b-lbl', layout: vis('b-lbl'), paint: {'raster-fade-duration': 0}},
     ...['usfs', 'nps'].map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 360, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK[k], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     {id: 'gold-label', type: 'symbol', source: 'gold', minzoom: 9, layout: {...vis('gold-label'), 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Gold Medal', 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': '#4a3700', 'text-halo-color': '#fff3c4', 'text-halo-width': 1.6}},
     {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
@@ -1970,7 +1989,7 @@ function start() {
 
   // ---------- notes, errors, legends ----------
   const errs = {}, errN = {}, busy = {};
-  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'cpw', hydro: 'hydro', regs: 'regs', other: 'other', contours: 'contour'};
+  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'cpw', hydro: 'hydro', 'hydro-nl': 'hydro', regs: 'regs', other: 'other', contours: 'contour'};
   map.on('error', e => {
     const k = e && e.sourceId ? SRC2KEY[e.sourceId] : null;
     if (!k) { if (e && e.error) console.warn(e.error.message || e.error); return; }
@@ -2026,7 +2045,7 @@ function start() {
   function applyLayer(k) {
     const on = isOn(k);
     if (k === 't3d') set3d(on);
-    for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
     if (WSPNAME[k]) { if (on) wildDefaults(k); applyWild(); }
     if (on) ensureLegend(k);
     if (on) for (const v of Object.keys(TILEKEYS)) if ((VEC[v].lay || v) === k) ensureTiles(v);
@@ -2305,11 +2324,49 @@ function start() {
     for (const cb of $$('[data-l]')) cb.checked = !!st.l[cb.dataset.l];
     for (const cb of $$('[data-wv]')) cb.checked = !!wv[cb.dataset.wv];
     for (const b of $$('[data-base]')) b.setAttribute('aria-checked', String(b.dataset.base === st.base));
+    $('#namesw').hidden = st.base !== 'sat';
+    $('#names').checked = st.names;
     for (const box of $$('[data-key]')) box.hidden = !isOn(box.dataset.key);
+  }
+  // Satellite's labels: one picture of the view, with a quarter-view margin so a short pan still has names, at most 4096 image
+  // pixels on a side (USGS's limit; a tilted 3D view gets names around the middle), inside Colorado's view box
+  const MR = 6378137, mX = d => d * Math.PI / 180 * MR, mY = d => MR * Math.log(Math.tan(Math.PI / 4 + d * Math.PI / 360));
+  const dX = m => m / MR * 180 / Math.PI, dY = m => (2 * Math.atan(Math.exp(m / MR)) - Math.PI / 2) * 180 / Math.PI;
+  function labelView() {
+    const z = map.getZoom(), res = 2 * Math.PI * MR / (512 * 2 ** z), b = map.getBounds(), c = map.getCenter();
+    const vx0 = mX(b.getWest()), vx1 = mX(b.getEast()), vy0 = mY(b.getSouth()), vy1 = mY(b.getNorth());
+    const half = 4096 / DPR / 2 * res, cx = mX(c.lng), cy = mY(c.lat), px = (vx1 - vx0) / 4, py = (vy1 - vy0) / 4;
+    const x0 = Math.max(vx0 - px, cx - half, mX(CO_VIEW[0][0])), y0 = Math.max(vy0 - py, cy - half, mY(CO_VIEW[0][1]));
+    const w = Math.round((Math.min(vx1 + px, cx + half, mX(CO_VIEW[1][0])) - x0) / res), hgt = Math.round((Math.min(vy1 + py, cy + half, mY(CO_VIEW[1][1])) - y0) / res);
+    if (w < 1 || hgt < 1) return null;
+    const x1 = x0 + w * res, y1 = y0 + hgt * res;
+    return {z, w, h: hgt, x0, y0, x1, y1, view: [vx0, vy0, vx1, vy1], bbox: [x0, y0, x1, y1].map(v => v.toFixed(1)).join(','),
+      coords: [[dX(x0), dY(y1)], [dX(x1), dY(y1)], [dX(x1), dY(y0)], [dX(x0), dY(y0)]]};
+  }
+  const labelUrl = (svc, layers, v) => `${svc}/export?bbox=${v.bbox}&bboxSR=3857&imageSR=3857&size=${v.w * DPR},${v.h * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`;
+  let labelT = 0, labelNow = null;
+  function refreshLabels(force) {
+    clearTimeout(labelT);
+    labelT = setTimeout(() => {
+      if (!baseVis('b-lbl') || !map.getSource('b-lbl')) return;
+      const v = labelView(), L = labelNow;
+      if (!v) return;
+      // the picture still covers the view at about the same zoom: keep it
+      if (!force && L && Math.abs(L.z - v.z) < 0.15 && v.view[0] >= L.x0 && v.view[1] >= L.y0 && v.view[2] <= L.x1 && v.view[3] <= L.y1) return;
+      labelNow = v;
+      map.getSource('b-lbl').updateImage({url: labelUrl(TNM_NAMES, NAME_LBL(v.z), v), coordinates: v.coords});
+      map.getSource('b-rlbl').updateImage({url: labelUrl(SVC.tnm, ROAD_LBL(v.z), v), coordinates: v.coords});
+    }, 150);
+  }
+  function setNamesVis() {
+    for (const id of ['b-topo', 'b-sat', 'b-roads', 'b-lbl', 'b-rlbl']) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    map.setLayerZoomRange('hydro', 0, noNames() ? 10 : 24);
+    map.setLayoutProperty('hydro-nl', 'visibility', shown('hydro-nl') ? 'visible' : 'none');
+    refreshLabels(true);
   }
   function setBase(b) {
     st.base = b;
-    for (const id of ['b-topo', 'b-sat', 'b-roads', 'b-lbl', 'b-lbl2']) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    setNamesVis();
     map.setPaintProperty('hill', 'hillshade-exaggeration', HILL(b));
     map.setPaintProperty('land', 'raster-opacity', LANDOP(b));
     if (map.getLayer('contour-line')) {
@@ -2321,6 +2378,9 @@ function start() {
     syncUI(); save();
   }
   for (const b of $$('[data-base]')) b.addEventListener('click', () => setBase(b.dataset.base));
+  $('#names').addEventListener('change', e => { st.names = e.target.checked; setNamesVis(); syncUI(); save(); });
+  map.on('moveend', () => refreshLabels());
+  map.on('load', () => refreshLabels(true));
   for (const cb of $$('[data-g]')) cb.addEventListener('change', () => {
     st.g[cb.dataset.g] = cb.checked;
     for (const k in LAY) if (LAY[k].g === cb.dataset.g) applyLayer(k);
@@ -2362,7 +2422,7 @@ function start() {
   const INFO = {
     hydro: {what: 'Rivers, creeks, lakes and reservoirs from the USGS National Hydrography Dataset, drawn as map images by The National Map.',
       src: [['USGS National Hydrography Dataset', 'https://www.usgs.gov/national-hydrography/national-hydrography-dataset']],
-      feeds: [['USGS Hydro map service', 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer']],
+      feeds: [['USGS Hydro map service', 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer'], ['USGS NHD map service (Satellite with names off)', SVC.nhd]],
       upd: 'Maintained by USGS. The mapped streams rarely change.', note: "A blue line doesn't mean water flows all year, or that you can legally reach it."},
     gauges: {what: "Live flow in cubic feet per second at USGS and Colorado Division of Water Resources (DWR) gauges. The color ranks today's flow against the same date in past years from USGS daily statistics: much below is the lowest 10%, below 10–25%, normal 25–75%, above 75–90% and much above the top 10%. ▲ or ▼ means the flow changed at least 10% (and 1 cfs) since this time yesterday. Click a gauge for a 7-day graph and any National Weather Service river forecast.",
       src: [USGSWD, DWRST, ['NOAA National Water Prediction Service', 'https://water.noaa.gov/']],
@@ -2594,7 +2654,7 @@ function start() {
       h('ul', {},
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
-          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), '.'),
+          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), '. The switch under Satellite turns the names off.'),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
