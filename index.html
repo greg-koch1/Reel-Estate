@@ -1477,8 +1477,9 @@ function start() {
   // names come as one picture of the whole view (labelView), so USGS places each name once; drawn square by square, a name near
   // a square's edge was moved to a different side of its dot in each square and showed twice
   const ROAD_LINES = '8,9,29,30,31,32,33,35';
-  // highway labels and shields at every scale; local road names and Forest Service road numbers only from zoom 13
-  const ROAD_LBL = z => z < 13 ? '2,3,15,16,17,18,19' : '2,3,15,16,17,18,19,20,21,22';
+  // Interstate and US highway shields and highway names at every scale; state highway shields from zoom 11 (USGS repeats them every
+  // few hundred feet); local road names and Forest Service road numbers from zoom 13; no airport or heliport names
+  const ROAD_LBL = z => z < 11 ? '2,3,16,17,19' : z < 13 ? '2,3,16,17,18,19' : '2,3,16,17,18,19,20,21,22';
   // Towns, census places and small settlements are drawn by Reel Estate from USGS's place list (placeNames): USGS stores many as a
   // cluster of points and its own drawing labels every point, so Vail showed twice. Peaks and other landforms, 11,000 of them,
   // stay a USGS picture from zoom 12
