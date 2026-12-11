@@ -38,6 +38,20 @@ a{color:var(--water);font-weight:600}
 .mlist{position:absolute;right:0;top:42px;z-index:7;min-width:180px;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
 .mlist button{display:block;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:8px;background:none;text-align:left;font-weight:600;cursor:pointer}
 .mlist button:hover,.mlist button:focus-visible{background:var(--soft)}
+dialog.about{width:min(94vw,660px);max-height:min(88vh,920px);margin:auto;padding:0;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+dialog.about::backdrop{background:rgba(10,16,14,.45)}
+.about .ah{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px 12px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+.about h2{margin:0;font-size:18px}
+.about .ab{padding:4px 20px 20px;font-size:14px}
+.about h3{margin:18px 0 6px;font-size:14.5px}
+.about p{margin:6px 0}
+.about ul{display:grid;gap:5px;margin:4px 0;padding-left:18px}
+.about .lay{display:grid;gap:2px;padding:7px 0;border-top:1px solid var(--line)}
+.about .lay:first-of-type{border-top:0}
+.about .lay b{font-weight:700}
+.about h4{margin:14px 0 2px;font-size:13px;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+.about .fresh{padding:10px 12px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
+.about .warn{color:var(--warn);font-weight:600}
 .btn{min-height:40px;padding:8px 14px;border:1px solid var(--water);border-radius:8px;background:var(--panel);color:var(--water);font-weight:700;cursor:pointer}
 .btn:hover{background:var(--soft)}
 #panel:not(.open) #pbody{display:none}
@@ -52,7 +66,7 @@ a{color:var(--water);font-weight:600}
 .results button:hover,.results button:focus-visible{background:var(--soft)}
 .rn{font-weight:600}
 .rm{font-size:13px;color:var(--muted)}
-.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
 .seg button{height:38px;border:0;border-radius:8px;background:none;font-weight:600;color:var(--muted);cursor:pointer}
 .seg button[aria-checked=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .grp{display:grid;border-top:1px solid var(--line)}
@@ -207,13 +221,18 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 <body>
 <div id="map" aria-label="Map of Colorado"></div>
 
+<dialog id="about" class="about" aria-labelledby="about-h">
+  <div class="ah"><h2 id="about-h">About the data</h2><button id="about-x" class="iconbtn" type="button" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="about-b" class="ab"></div>
+</dialog>
+
 <aside id="panel" class="card open" aria-label="Map layers">
   <div class="ph">
     <div class="brand"><h1>Reel Estate</h1><p class="sub">Colorado trout water</p></div>
     <div class="menu">
       <button id="menubtn" class="iconbtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <ul id="menu" class="mlist" role="menu" aria-label="Menu" hidden>
-        <li role="none"><button type="button" role="menuitem">Test menu</button></li>
+        <li role="none"><button type="button" role="menuitem" data-act="about">About the data</button></li>
       </ul>
     </div>
     <button id="ptoggle" class="iconbtn" type="button" aria-expanded="true" aria-controls="pbody" aria-label="Show or hide layers"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -239,7 +258,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="gauges"><i class="mk gauge"></i><span>Flow gauges, compared to normal</span><em data-note="gauges"></em></label>
         <div data-key="gauges" hidden>
           <div class="scale"><span style="--c:#b2182b">Much below</span><span style="--c:#f08c00">Below</span><span style="--c:#2f9e44">Normal</span><span style="--c:#22b8cf">Above</span><span style="--c:#1c3f94">Much above</span></div>
-          <p class="cap">Today's flow against the same date in past years. Slate: no long-term record. Gray: no reading today. A ▲ or ▼ beside a gauge means it rose or fell at least 10% since this time yesterday.</p>
+          <p class="cap">Today's flow against the same date in past years. Slate: no long-term record. Gray: no reading in the last 6 hours, or USGS or DWR flags the latest one. A ▲ or ▼ beside a gauge means it rose or fell at least 10% since this time yesterday.</p>
         </div>
         <label class="it"><input type="checkbox" data-l="wtemp"><i class="mk wtemp">48°</i><span>Water temperature at gauges</span><em data-note="wtemp"></em></label>
         <div data-key="wtemp" hidden>
@@ -432,6 +451,9 @@ var ReelData = (function () {
   const FIRE_NEW = 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters/FeatureServer/0';
   const CO_BBOX = '-109.1,36.95,-102.0,41.05';
   const DAY = 864e5;
+  // a gauge reading older than this isn't shown as the current flow (most gauges report every 15 minutes, and reach USGS and DWR
+  // within a few hours)
+  const FRESH_READ = 6 * 36e5;
 
   // ---------- small helpers, shared with the page ----------
   const pad2 = n => String(n).padStart(2, '0');
@@ -564,7 +586,7 @@ var ReelData = (function () {
       for (const f of best.values()) {
         const p = f.properties, v = parseFloat(p.value), t = Date.parse(p.time), q = qList(p.qualifier);
         const bad = q.some(x => QBAD.test(x));
-        const ok = Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < DAY && !bad;
+        const ok = Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < FRESH_READ && !bad;
         if (ok) fresh.add(p.monitoring_location_id.replace(/^USGS-/, ''));
         const g = {src: 'USGS', id: p.monitoring_location_id, name: '', stream: '', v, t, ok, ll: f.geometry.coordinates.slice(0, 2)};
         if (q.length) g.q = q.join(',');
@@ -588,7 +610,7 @@ var ReelData = (function () {
         // a row with no value (DWR sends none in a gauge's off season, among other times) has no flow, not a flow of 0
         const v = r.measValue == null || r.measValue === '' ? NaN : Number(r.measValue), t = dwrTime(r.measDateTime), q = qList(r.flagB);
         const bad = q.some(x => QBAD.test(x));
-        const ok = r.measValue != null && Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < DAY && !bad;
+        const ok = r.measValue != null && Number.isFinite(v) && v >= 0 && Number.isFinite(t) && now - t < FRESH_READ && !bad;
         const g = {src: 'DWR', id: r.abbrev, usgs, name: titleCase(r.stationName || r.abbrev || 'DWR gauge'), stream: r.waterSource || '', v, t, ok, stage: r.stage, ll: [r.longitude, r.latitude]};
         if (par !== 'DISCHRG') g.par = par;
         if (q.length) g.q = q.join(',');
@@ -1293,7 +1315,7 @@ var ReelData = (function () {
     return {tileId, header, directory, archive, decode, encode, pick};
   })();
 
-  return {V, io, table, rows, read, pm,
+  return {V, io, table, rows, read, pm, FRESH_READ,
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
@@ -1413,17 +1435,21 @@ function start() {
   // The page reads a copy first and asks the services itself, with the same ReelData code, when a copy is missing, unreadable or too old.
   // A copy of the page opened from disk reads them from the site.
   const DATA = new URL('data/', location.protocol === 'file:' ? 'https://greg-koch1.github.io/Reel-Estate/' : location.href).href;
-  const FRESH_H = {gauges: 3, closures: 3, snow: 26}, dataAt = {}, preReq = {};
+  const FRESH_H = {gauges: 3, closures: 3, snow: 26}, dataAt = {}, dataSeen = {}, preReq = {};
+  // when the gauge readings on the map were collected: the saved copy's build time, or when the page asked USGS and DWR itself
+  let gaugesAt = 0;
   function prebuilt(name) {
     return preReq[name] || (preReq[name] = fetchJSON(`${DATA}${name}.json`, 10000).then(j => {
       const t = Date.parse(j && j.built), age = Date.now() - t;
+      if (j && Number.isFinite(t)) dataSeen[name] = t;
       if (!j || j.v !== RD.V || !(age > -36e5 && age < (FRESH_H[name] || 50) * 36e5)) return null;
       dataAt[name] = t;
       return j;
     }).catch(() => null));
   }
   // for the (i) notes: when Reel Estate last updated the copy a layer came from
-  const copyTxt = k => { if (!dataAt[k]) return ''; const a = ago(dataAt[k]); return ` Reel Estate updated its copy ${/^[A-Z]/.test(a) ? 'on ' + a : a}.`; };
+  const agoOn = t => { const a = ago(t); return /^[A-Z]/.test(a) ? 'on ' + a : a; };
+  const copyTxt = k => dataAt[k] ? ` Reel Estate updated its copy ${agoOn(dataAt[k])}.` : '';
   const EMPTY = {type: 'FeatureCollection', features: []};
   const EXAMPLE = {lng: -105.80445, lat: 40.62808};
   // the map covers Colorado only: its border (the surveyed lines run within a few hundred feet of these corners), the area the
@@ -1795,7 +1821,7 @@ function start() {
     'b-roads': {type: 'raster', tiles: exportTiles(SVC.tnm, ROADS), tileSize: 512, attribution: 'USGS National Transportation Dataset'},
     'b-lbl': {type: 'raster', tiles: exportTiles(TNM_NAMES, '1'), tileSize: 512, attribution: 'USGS Geographic Names Information System'},
     'b-lbl2': {type: 'raster', tiles: exportTiles(TNM_NAMES, '2,3,5'), tileSize: 512, minzoom: 12},
-    hill: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain Tiles (AWS Open Data, USGS 3DEP)'},
+    hill: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain Tiles on AWS: USGS 3DEP, SRTM and GMTED2010; NOAA ETOPO1'},
     terrain: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15},
     land: {type: 'raster', tiles: [`${SVC.sma}/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 14, attribution: 'BLM Surface Management Agency'},
     cpw: {type: 'raster', tiles: exportTiles(SVC.land, '0'), tileSize: 512, minzoom: 6, attribution: 'Colorado Parks and Wildlife'},
@@ -1956,6 +1982,7 @@ function start() {
     const hint = {other: z < 10 ? 'zoom in' : '', contour: z < 10 ? 'zoom in' : '', spots: z < 7 ? 'zoom in' : '', rec: z < 8 ? 'zoom in' : '', wtemp: z < 7.5 ? 'zoom in' : ''};
     for (const k in VEC) if (!VEC[k].lay) hint[k] = z < VEC[k].min ? 'zoom in' : '';
     for (const [k] of WSP) hint[k] = WVAR.some(v => v.sp === k && wv[v.id]) ? '' : 'none picked';
+    if (gaugesAt && gaugesState === 'ok') hint.gauges = `updated ${ago(gaugesAt)}`;
     for (const el of $$('[data-note]')) { const k = el.dataset.note; el.textContent = errs[k] || (isOn(k) ? ((busy[k] ? 'loading…' : '') || hint[k] || '') : ''); }
   }
   const LEG = {land: {svc: SVC.sma, ids: [23, 21, 22, 24, 25, 20, 26, 27, 28, 29], list: true}, cpw: {svc: SVC.land, ids: [0], list: true},
@@ -2342,7 +2369,7 @@ function start() {
       feeds: [['USGS Water Data API', USGS], ['USGS flow statistics API', STATS], DWRAPI, ['NWS river forecast API', NWPS]],
       upd: 'Most gauges report every 15 minutes. Reel Estate collects the latest readings about once an hour.',
       note: 'Recent readings are provisional and can be revised. A reading USGS or DWR marks as affected by ice, backwater or an equipment problem shows gray rather than as the current flow, and an estimated one says so on its card. DWR gauges get a normal-flow comparison only when they share a USGS station number.',
-      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok).length)} of ${fmt(gauges.length)} gauges reported in the last day.${copyTxt('gauges')}` : gaugesState === 'failed' ? 'The gauge services did not answer.' : 'Still loading gauges.'},
+      live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok).length)} of ${fmt(gauges.length)} gauges reported in the last 6 hours.${copyTxt('gauges')}` : gaugesState === 'failed' ? 'The gauge services did not answer.' : 'Still loading gauges.'},
     wtemp: {what: 'The latest water temperature in °F at gauges with a sensor: USGS readings from the past day and DWR readings from the past 4 hours.',
       src: [USGSWD, DWRST], feeds: [['USGS Water Data API', USGS], DWRAPI],
       upd: 'Sensors report as often as every 15 minutes. Reel Estate collects the latest readings about once an hour.',
@@ -2500,7 +2527,7 @@ function start() {
   const setPanel = open => { panel.classList.toggle('open', open); ptoggle.setAttribute('aria-expanded', String(open)); };
   setPanel(!matchMedia('(max-width: 640px)').matches);
   ptoggle.addEventListener('click', () => setPanel(!panel.classList.contains('open')));
-  // the menu: one placeholder item for now
+  // the menu
   const menuBtn = $('#menubtn'), menu = $('#menu');
   const setMenu = (open, focus) => {
     menu.hidden = !open;
@@ -2509,9 +2536,93 @@ function start() {
     if (!open && focus) menuBtn.focus();
   };
   menuBtn.addEventListener('click', () => setMenu(menu.hidden, true));
-  menu.addEventListener('click', e => { if (e.target.closest('[role="menuitem"]')) setMenu(false, true); });
+  menu.addEventListener('click', e => {
+    const it = e.target.closest('[role="menuitem"]');
+    if (!it) return;
+    setMenu(false, !it.dataset.act);
+    if (it.dataset.act === 'about') openAbout();
+  });
   $('.menu').addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); setMenu(false, true); } });
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.menu')) setMenu(false, false); });
+
+  // ---------- About the data: where everything comes from, how fresh it is, credits and caveats ----------
+  const aboutDlg = $('#about');
+  const aLink = (t, u) => h('a', {href: u, target: '_blank', rel: 'noopener'}, t);
+  // the hourly copy (gauges and closures) and the daily one (spots, Gold Medal, snowpack, burn scars and the rest)
+  const HOURLY_OK = 2 * 36e5;
+  function freshKids() {
+    const out = [];
+    if (gaugesState === 'ok' && gaugesAt) {
+      const now = gauges.filter(g => g.ok).length;
+      out.push(h('p', {}, h('b', {}, 'Flow gauges: '), `readings collected ${agoOn(gaugesAt)}${dataAt.gauges ? '' : ', straight from USGS and DWR'}. `,
+        `${fmt(now)} of ${fmt(gauges.length)} gauges reported in the last 6 hours; the rest show gray.`));
+    } else out.push(h('p', {}, h('b', {}, 'Flow gauges: '), gaugesState === 'failed' ? 'USGS and DWR did not answer.' : 'still loading.'));
+    if (dataSeen.gauges) {
+      const late = Date.now() - dataSeen.gauges > HOURLY_OK;
+      out.push(h('p', {class: late ? 'warn' : null}, h('b', {}, 'Hourly update: '), `Reel Estate last saved the gauges and fishing closures ${agoOn(dataSeen.gauges)}.`,
+        late ? ' That is later than usual, so this page asked the agencies directly instead.' : ''));
+    }
+    const daily = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'].map(k => dataSeen[k]).filter(Number.isFinite);
+    if (daily.length) out.push(h('p', {}, h('b', {}, 'Daily update: '), `the daily layers (fishing spots, Gold Medal waters, snowpack, burn scars and others) were last saved ${agoOn(Math.max(...daily))}.`));
+    return out;
+  }
+  function aboutKids() {
+    const layers = [];
+    for (const sec of $$('[data-grp]')) {
+      const rows = [];
+      for (const cb of $$('[data-l]', sec)) {
+        const k = cb.dataset.l, I = INFO[k], lab = cb.closest('label');
+        if (!I || !lab) continue;
+        const src = I.src || I.feeds;
+        rows.push(h('div', {class: 'lay'}, h('b', {}, $('span', lab).textContent),
+          src ? h('span', {class: 's'}, 'Source: ', ...infoList(src)) : null,
+          I.upd ? h('span', {class: 's'}, I.upd) : null));
+      }
+      if (rows.length) layers.push(h('h4', {}, $('.gname', sec).textContent), ...rows);
+    }
+    return [
+      h('p', {}, "Reel Estate puts public data from federal agencies and the State of Colorado on one map of Colorado, for scouting trout water. It's a starting point: check the agencies' own pages and Colorado Parks and Wildlife's regulations before you go."),
+      h('h3', {}, 'How fresh it is'), h('div', {class: 'fresh'}, ...freshKids()),
+      h('h3', {}, 'Keep in mind'),
+      h('ul', {},
+        h('li', {}, 'Gauge, water temperature and snowpack readings are provisional. The agencies check and can revise them later.'),
+        h('li', {}, "Land status comes from the Bureau of Land Management's map, not a survey. Small private parcels can be missing, most state trust land is closed to the public unless CPW leases it, and private land needs the owner's permission."),
+        h('li', {}, "Colorado Parks and Wildlife's printed regulations and closure notices are what count. The map can lag behind them."),
+        h('li', {}, "Elevations aren't surveyed, and forecasts are the National Weather Service's, for the point you click."),
+        h('li', {}, "Don't rely on the map for navigation or safety.")),
+      h('h3', {}, 'Base maps and terrain'),
+      h('ul', {},
+        h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
+        h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
+          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), '.'),
+        h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
+          ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
+        h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
+        h('li', {}, h('b', {}, 'Forecasts: '), aLink('National Weather Service', 'https://www.weather.gov/'), '.')),
+      h('h3', {}, 'Map layers'), h('p', {class: 's'}, 'Each layer’s (i) button has more: what it shows, its data feeds and anything to keep in mind.'),
+      ...layers,
+      h('h3', {}, 'Credits'),
+      h('ul', {},
+        h('li', {}, 'Fishing, access and wildlife layers: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.'),
+        h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
+        h('li', {}, "Land status: BLM Surface Management Agency data. Reel Estate's copy simplifies the boundaries to about 2 m."),
+        h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
+        h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
+        h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
+        h('li', {}, 'Map display: ', aLink('MapLibre GL JS', 'https://maplibre.org/'), ', open source.')),
+      h('p', {class: 's'}, 'Reel Estate is a personal project and is not affiliated with or endorsed by any of these agencies.')];
+  }
+  function openAbout() {
+    $('#about-b').replaceChildren(...aboutKids());
+    // the browser hands focus back to whatever had it when the page opened: the menu button, not the hidden menu item
+    menuBtn.focus();
+    aboutDlg.showModal();
+    $('#about-b').scrollTop = 0; aboutDlg.scrollTop = 0;
+    $('#about-x').focus();
+  }
+  $('#about-x').addEventListener('click', () => aboutDlg.close());
+  // a click on the backdrop closes it too
+  aboutDlg.addEventListener('click', e => { if (e.target === aboutDlg) aboutDlg.close(); });
 
   // ---------- data: Gold Medal, CPW spots, gauges ----------
   let goldFC = EMPTY, goldLakeFC = EMPTY, spots = [], gauges = [], spotsState = 'loading', gaugesState = 'loading', nwpsList = null;
@@ -2530,11 +2641,20 @@ function start() {
       spotsState = 'ok';
     } catch (e) { console.warn('CPW fishing spots', e); spotsState = 'failed'; errs.spots = 'trouble loading'; updateNotes(); }
   }
+  // a reading that was current when collected goes gray once it's 6 hours old, in a saved copy or on a page left open
+  function ageGauges() {
+    let n = 0;
+    for (const g of gauges) if (g.ok && !(Date.now() - g.t < RD.FRESH_READ)) { g.ok = false; n++; }
+    return n;
+  }
+  setInterval(() => { if (ageGauges()) setGaugeData(); updateNotes(); }, 60000);
   async function loadGauges() {
     const pre = await prebuilt('gauges');
     if (pre) {
       const s = pre.status || {};
       gauges = RD.read.gauges(pre);
+      gaugesAt = dataAt.gauges;
+      ageGauges();
       gaugesState = gauges.length ? 'ok' : 'failed';
       if (!gauges.length) errs.gauges = 'trouble loading';
       else if (!s.stats) errs.gauges = 'normal flows unavailable';
@@ -2548,6 +2668,7 @@ function start() {
     // no fresh copy: ask USGS and DWR, then fill in names, water temperature and normal flows as each answer lands
     const {list} = await RD.gaugeList(IO, Date.now());
     gauges = list;
+    gaugesAt = Date.now();
     gaugesState = list.length ? 'ok' : 'failed';
     if (!list.length) { errs.gauges = 'trouble loading'; updateNotes(); }
     setGaugeData();
@@ -3243,16 +3364,18 @@ function start() {
   const qWords = g => [...new Set(String(g.q || '').split(',').map(x => x.trim()).filter(Boolean).map(x => QTXT[x.toLowerCase()] || `flagged "${x}"`))];
   function gaugeCard(g) {
     if (!g) return;
-    const qw = qWords(g), hasV = Number.isFinite(g.v), recent = Number.isFinite(g.t) && Date.now() - g.t < 864e5, who = g.src === 'DWR' ? 'DWR' : 'USGS';
+    const qw = qWords(g), hasV = Number.isFinite(g.v), recent = Number.isFinite(g.t) && Date.now() - g.t < RD.FRESH_READ, who = g.src === 'DWR' ? 'DWR' : 'USGS';
     // a flagged report may carry a flow (DWR's ice readings) or none (USGS holds back ice-affected and off-season flows)
     const qLine = !qw.length ? null : h('div', {class: 's'}, g.ok ? `${who} marks this reading as ${qw.join(' and ')}.`
       : hasV ? `${who} marks the latest reading (${fmtFlow(g.v)} cfs${Number.isFinite(g.t) ? `, ${ago(g.t)}` : ''}) as ${qw.join(' and ')}.`
       : `${who} marks the latest report${Number.isFinite(g.t) ? ` (${ago(g.t)})` : ''} as ${qw.join(' and ')}, and gives no flow.`);
-    const head = g.ok ? `${fmtFlow(g.v)} cfs` : qw.length && recent ? (hasV ? 'No usable reading' : 'No flow reported') : 'No reading in the last day';
+    const head = g.ok ? `${fmtFlow(g.v)} cfs` : qw.length && recent ? (hasV ? 'No usable reading' : 'No flow reported') : 'No recent reading';
+    // an old reading isn't the current flow, but it's still worth knowing (when no flag already gives it)
+    const oldLine = !g.ok && !qw.length && hasV && Number.isFinite(g.t) ? h('div', {class: 's'}, `The latest reading was ${fmtFlow(g.v)} cfs, ${agoOn(g.t)}. Reel Estate shows a reading as the current flow for 6 hours.`) : null;
     const t0 = tok, extra = h('div', {class: 's'}), norm = h('div', {class: 's'}), trendEl = h('div', {class: 's'}), fcEl = h('div', {class: 's'});
     const chart = h('div', {class: 'fchart'}, g.ok ? h('span', {class: 'muted'}, 'Loading the last 7 days…') : null);
     const meta = [g.src === 'DWR' ? 'Colorado DWR' : 'USGS', Number.isFinite(g.t) ? ago(g.t) : '', g.stage != null && Number.isFinite(Number(g.stage)) ? `gage height ${fmt(g.stage, 2)} ft` : ''].filter(Boolean).join(' · ');
-    featBox(h('h2', {}, g.name || g.id), h('div', {class: 'fv'}, head), qLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
+    featBox(h('h2', {}, g.name || g.id), h('div', {class: 'fv'}, head), qLine, oldLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
       g.link ? h('a', {href: g.link, target: '_blank', rel: 'noopener'}, 'Station page') : null);
     if (g.ok) Promise.allSettled([flowSeries(g), nwpsFor(g)]).then(([s, f]) => {
       if (t0 !== tok) return;
