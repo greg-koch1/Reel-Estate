@@ -70,6 +70,8 @@ dialog.about::backdrop{background:rgba(10,16,14,.45)}
 .seg button{height:38px;border:0;border-radius:8px;background:none;font-weight:600;color:var(--muted);cursor:pointer}
 .namesw{display:flex;align-items:center;gap:8px;margin:8px 4px 0;font-size:13px;color:var(--muted);cursor:pointer}
 .namesw[hidden]{display:none}
+#rivsw{margin-bottom:8px}
+.namesw em{font-style:normal;color:var(--warn);white-space:nowrap}
 .seg button[aria-checked=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.2)}
 .grp{display:grid;border-top:1px solid var(--line)}
 .gh{display:flex;align-items:center;gap:10px;min-height:44px}
@@ -251,13 +253,13 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
       <button type="button" role="radio" data-base="sat" aria-checked="false">Satellite</button>
     </div>
     <label class="namesw" id="namesw" hidden><input type="checkbox" id="names" checked><span>Place, road and lake names</span></label>
-    <section class="grp" data-grp="water">
+    <label class="namesw" id="rivsw"><input type="checkbox" data-l="hydro"><span>Rivers, creeks and lakes</span><em data-note="hydro"></em></label>
+    <section class="grp" data-grp="cond">
       <div class="gh">
-        <button class="gx" type="button" aria-expanded="true" aria-controls="gb-water"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Streams and conditions</span><span class="gcount"></span></button>
-        <input class="tog" type="checkbox" data-g="water" aria-label="Show the Streams and conditions layers">
+        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-cond"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Conditions</span><span class="gcount"></span></button>
+        <input class="tog" type="checkbox" data-g="cond" aria-label="Show the Conditions layers">
       </div>
-      <div class="gb" id="gb-water">
-        <label class="it"><input type="checkbox" data-l="hydro"><i class="mk hydro"></i><span>Rivers, creeks and lakes</span><em data-note="hydro"></em></label>
+      <div class="gb" id="gb-cond">
         <label class="it"><input type="checkbox" data-l="gauges"><i class="mk gauge"></i><span>Flow gauges, compared to normal</span><em data-note="gauges"></em></label>
         <div data-key="gauges" hidden>
           <div class="scale"><span style="--c:#b2182b">Much below</span><span style="--c:#f08c00">Below</span><span style="--c:#2f9e44">Normal</span><span style="--c:#22b8cf">Above</span><span style="--c:#1c3f94">Much above</span></div>
@@ -278,14 +280,19 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="scale"><span style="--c:#a5d8ff">Thin or patchy</span><span style="--c:#4dabf7">Partial</span><span style="--c:#1971c2">Snow-covered</span><span style="--c:#c5cacf">Cloudy every pass</span></div>
           <p class="cap">The latest cloud-free look in the past 5 days from the NOAA-20 and NOAA-21 satellites, in squares about 500 m across. No color means no snow.</p>
         </div>
+        <label class="it"><input type="checkbox" data-l="burn"><i class="mk burn"></i><span>Burn scars since 2010</span><em data-note="burn"></em></label>
+        <div data-key="burn" hidden>
+          <div class="scale" id="burnscale"></div>
+          <p class="cap">Fires over 300 acres. Rain on a recent burn can muddy a river for days.</p>
+        </div>
       </div>
     </section>
-    <section class="grp" data-grp="char">
+    <section class="grp" data-grp="fish">
       <div class="gh">
-        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-char"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Stream character</span><span class="gcount"></span></button>
-        <input class="tog" type="checkbox" data-g="char" aria-label="Show the Stream character layers">
+        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-fish"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Fishery</span><span class="gcount"></span></button>
+        <input class="tog" type="checkbox" data-g="fish" aria-label="Show the Fishery layers">
       </div>
-      <div class="gb" id="gb-char">
+      <div class="gb" id="gb-fish">
         <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
         <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
         <label class="it"><input type="checkbox" data-l="cutt"><i class="mk cutt"></i><span>Native cutthroat waters</span><em data-note="cutt"></em></label>
@@ -307,11 +314,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <div data-key="slope" hidden>
           <div class="scale"><span style="--c:#2b6cb0">Under 0.5%</span><span style="--c:#2f9e44">0.5–2%</span><span style="--c:#f59f00">2–4%</span><span style="--c:#a61e4d">Over 4%</span></div>
           <p class="cap">Named and larger streams: flat runs, pools and runs, pocket water, cascades. One stream coloring shows at a time.</p>
-        </div>
-        <label class="it"><input type="checkbox" data-l="burn"><i class="mk burn"></i><span>Burn scars since 2010</span><em data-note="burn"></em></label>
-        <div data-key="burn" hidden>
-          <div class="scale" id="burnscale"></div>
-          <p class="cap">Fires over 300 acres. Rain on a recent burn can muddy a river for days.</p>
         </div>
       </div>
     </section>
@@ -1560,11 +1562,11 @@ function start() {
 
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
-  const st = {base: 'topo', g: {elev: true, water: true, char: true, access: true, wild: true},
+  const st = {base: 'topo', g: {top: true, elev: true, cond: true, fish: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
-    open: {water: true, char: false, access: false, wild: false, elev: false}, view: null, names: true};
+    open: {cond: false, fish: false, access: false, wild: false, elev: false}, view: null, names: true};
   let firstRun = true;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
@@ -1575,6 +1577,8 @@ function start() {
       for (const k in st.open) if (typeof (s.open || {})[k] === 'boolean') st.open[k] = s.open[k];
       // Trails was its own section until December 2026; its layers are under Access now
       if (s.open && s.open.trails === true) st.open.access = true;
+      // Stream character became Fishery in December 2026 (Streams and conditions, open by default, became Conditions, closed by default)
+      if (s.open && s.open.char === true) st.open.fish = true;
       if (s.view && Array.isArray(s.view.c) && Number.isFinite(s.view.z)) st.view = s.view;
       if (s.names === false) st.names = false;
     }
@@ -1594,18 +1598,18 @@ function start() {
     usfs: {g: 'access', ids: ['t-usfs-case', 't-usfs', 't-usfs-label']},
     nps: {g: 'access', ids: ['t-nps-case', 't-nps', 't-nps-label']},
     other: {g: 'access', ids: ['other']},
-    hydro: {g: 'water', ids: ['hydro', 'hydro-nl']},
-    gauges: {g: 'water', ids: ['gauges', 'gauge-trend', 'gauge-label']},
-    wtemp: {g: 'water', ids: ['wtemp']},
-    snotel: {g: 'water', ids: ['snotel']},
-    satsnow: {g: 'water', ids: ['satsnow']},
-    gold: {g: 'char', ids: ['goldlake', 'gold-case', 'gold', 'gold-label']},
-    regs: {g: 'char', ids: ['regs']},
-    cutt: {g: 'char', ids: ['cutt2-fill', 'cutt2-line', 'cutt-fill', 'cutt-line', 'cutt-dot']},
-    ans: {g: 'char', ids: ['ans', 'ans-wash']},
-    ntemp: {g: 'char', ids: ['ntemp']},
-    slope: {g: 'char', ids: ['slope']},
-    burn: {g: 'char', ids: ['burn-fill', 'burn-line', 'burn-label']},
+    hydro: {g: 'top', ids: ['hydro', 'hydro-nl']},
+    gauges: {g: 'cond', ids: ['gauges', 'gauge-trend', 'gauge-label']},
+    wtemp: {g: 'cond', ids: ['wtemp']},
+    snotel: {g: 'cond', ids: ['snotel']},
+    satsnow: {g: 'cond', ids: ['satsnow']},
+    gold: {g: 'fish', ids: ['goldlake', 'gold-case', 'gold', 'gold-label']},
+    regs: {g: 'fish', ids: ['regs']},
+    cutt: {g: 'fish', ids: ['cutt2-fill', 'cutt2-line', 'cutt-fill', 'cutt-line', 'cutt-dot']},
+    ans: {g: 'fish', ids: ['ans', 'ans-wash']},
+    ntemp: {g: 'fish', ids: ['ntemp']},
+    slope: {g: 'fish', ids: ['slope']},
+    burn: {g: 'cond', ids: ['burn-fill', 'burn-line', 'burn-label']},
     closures: {g: 'access', ids: ['clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
     land: {g: 'access', ids: ['land']},
     cpw: {g: 'access', ids: ['cpw']},
@@ -2408,7 +2412,9 @@ function start() {
       coords: [[dX(x0), dY(y1)], [dX(x1), dY(y1)], [dX(x1), dY(y0)], [dX(x0), dY(y0)]]};
   }
   const labelUrl = (svc, layers, v) => `${svc}/export?bbox=${v.bbox}&bboxSR=3857&imageSR=3857&size=${v.w * DPR},${v.h * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`;
-  let labelT = 0, labelNow = null;
+  let labelT = 0, labelNow = null, lblUrl = '';
+  // the names picture, asked for only when it differs from the one already shown (a forced refresh of the same view would ask USGS again)
+  const setLbl = (url, coords) => { if (url === lblUrl) return; lblUrl = url; map.getSource('b-lbl').updateImage({url, coordinates: coords}); };
   // the place names, once: Reel Estate's weekly copy, or else the towns and settlements straight from USGS
   let placesP = null;
   function placeNames() {
@@ -2425,7 +2431,7 @@ function start() {
       namesKnown = true;
       // without the copy: add USGS's landform picture to the view the road labels already cover
       const v = labelNow;
-      if (v && baseVis('b-lbl') && NAME_LBL(v.z)) map.getSource('b-lbl').updateImage({url: labelUrl(TNM_NAMES, NAME_LBL(v.z), v), coordinates: v.coords});
+      if (v && baseVis('b-lbl') && NAME_LBL(v.z)) setLbl(labelUrl(TNM_NAMES, NAME_LBL(v.z), v), v.coords);
     }));
   }
   function refreshLabels(force) {
@@ -2440,7 +2446,7 @@ function start() {
       // the picture still covers the view at about the same zoom: keep it
       if (!force && L && Math.abs(L.z - v.z) < 0.15 && v.view[0] >= L.x0 && v.view[1] >= L.y0 && v.view[2] <= L.x1 && v.view[3] <= L.y1) return;
       labelNow = v;
-      map.getSource('b-lbl').updateImage({url: NAME_LBL(v.z) ? labelUrl(TNM_NAMES, NAME_LBL(v.z), v) : BLANK, coordinates: v.coords});
+      setLbl(NAME_LBL(v.z) ? labelUrl(TNM_NAMES, NAME_LBL(v.z), v) : BLANK, v.coords);
       // USGS's road label picture only once it's known the roads archive can't be read
       if (roadState === 'live') map.getSource('b-rlbl').updateImage({url: labelUrl(SVC.tnm, ROAD_LBL(v.z), v), coordinates: v.coords});
     }, 150);
@@ -2764,7 +2770,8 @@ function start() {
   }
   function aboutKids() {
     const layers = [];
-    for (const sec of $$('[data-grp]')) {
+    // the rivers checkbox stands above the sections, so it is listed first, under no heading
+    for (const sec of $$('#rivsw, [data-grp]')) {
       const rows = [];
       for (const cb of $$('[data-l]', sec)) {
         const k = cb.dataset.l, I = INFO[k], lab = cb.closest('label');
@@ -2774,7 +2781,7 @@ function start() {
           src ? h('span', {class: 's'}, 'Source: ', ...infoList(src)) : null,
           I.upd ? h('span', {class: 's'}, I.upd) : null));
       }
-      if (rows.length) layers.push(h('h4', {}, $('.gname', sec).textContent), ...rows);
+      if (rows.length) layers.push(...(sec.dataset.grp ? [h('h4', {}, $('.gname', sec).textContent)] : []), ...rows);
     }
     return [
       h('p', {}, "Reel Estate puts public data from federal agencies and the State of Colorado on one map of Colorado, for scouting trout water. It's a starting point: check the agencies' own pages and Colorado Parks and Wildlife's regulations before you go."),
