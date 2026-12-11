@@ -1533,6 +1533,11 @@ function start() {
   const NAME_LBL = z => z < 12 || ownLand || !namesKnown ? '' : '5';
   const PLACE_RANKS = [[1, 7, 12.5], [2, 10, 11.5], [3, 12, 11], [4, 11, 11], [5, 11, 11], [6, 12, 10.5]];
   const NAME_IDS = ['b-lbl', 'b-rlbl', 'b-placedot', ...PLACE_RANKS.map(([r]) => `b-place${r}`)];
+  // Satellite's road labels, drawn by Reel Estate from the roads archive on the tiles site (roadLabels): USGS's own label picture
+  // repeats a shield or name on every segment between intersections, so it is only the fallback. roadState: '' (not tried yet),
+  // 'pending', 'tiles' or 'live' (USGS's picture)
+  const ROAD_IDS = ['rd-fs', 'rd-name', 'rd-hwyname', 'rd-shield'];
+  let roadState = '';
   // rivers without names, for Satellite with names off: the NHD service's own drawing (from about zoom 10) with its labels turned off
   const HYDRO_NL = `${SVC.nhd}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&f=image&dynamicLayers=` +
     encodeURIComponent(JSON.stringify([6, 4, 12, 10, 9, 7].map(id => ({id, source: {type: 'mapLayer', mapLayerId: id}, drawingInfo: {showLabels: false}}))));
@@ -1624,7 +1629,7 @@ function start() {
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
-  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || (NAME_IDS.includes(id) && st.names)));
+  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
   const noNames = () => st.base === 'sat' && !st.names;
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
@@ -2245,6 +2250,8 @@ function start() {
     pmReg = true;
     maplibregl.addProtocol('reelpm', async params => {
       const [, k, z, x, y] = /^reelpm:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url) || [];
+      // the roads archive's tiles go to the map as they are: its two layers already hold just what the labels use
+      if (k === 'roads') { const raw = await pmTile('roads', +z, +x, +y); return {data: (raw || new Uint8Array(0)).slice().buffer}; }
       if (!TILEKEYS[k]) throw new Error(`no map tiles for ${params.url}`);
       const raw = await pmTile(TILEKEYS[k][0], +z, +x, +y), S = VEC[k];
       const out = raw ? RD.pm.pick(raw, TILEKEYS[k][1], p => S.props(lc(p))) : new Uint8Array(0);
@@ -2431,19 +2438,70 @@ function start() {
     clearTimeout(labelT);
     labelT = setTimeout(() => {
       if (!baseVis('b-lbl') || !map.getSource('b-lbl')) return;
-      // the place names load alongside the road labels, not before them
+      // the place names and the roads archive load alongside each other
       if (!placesP) placeNames();
+      if (!roadState) roadLabels();
       const v = labelView(), L = labelNow;
       if (!v) return;
       // the picture still covers the view at about the same zoom: keep it
       if (!force && L && Math.abs(L.z - v.z) < 0.15 && v.view[0] >= L.x0 && v.view[1] >= L.y0 && v.view[2] <= L.x1 && v.view[3] <= L.y1) return;
       labelNow = v;
       map.getSource('b-lbl').updateImage({url: NAME_LBL(v.z) ? labelUrl(TNM_NAMES, NAME_LBL(v.z), v) : BLANK, coordinates: v.coords});
-      map.getSource('b-rlbl').updateImage({url: labelUrl(SVC.tnm, ROAD_LBL(v.z), v), coordinates: v.coords});
+      // USGS's road label picture only once it's known the roads archive can't be read
+      if (roadState === 'live') map.getSource('b-rlbl').updateImage({url: labelUrl(SVC.tnm, ROAD_LBL(v.z), v), coordinates: v.coords});
     }, 150);
   }
+  // the roads archive, opened the first time Satellite shows names; its labels go under the place names, which win when they collide
+  function roadLabels() {
+    roadState = 'pending';
+    const ready = PM_OK && typeof map.getLayersOrder === 'function' ? pmOpen('roads') : Promise.resolve(null);
+    return ready.then(ar => {
+      const a = ar && tilesMeta && tilesMeta.archives.roads;
+      if (a) { try { addRoadLayers(a); roadState = 'tiles'; } catch (e) { console.warn('road labels:', e); } }
+      if (roadState !== 'tiles') roadState = 'live';
+      setNamesVis();
+    });
+  }
+  // route shields as stretchable images: interstate blue, US highways white with a black edge, Colorado highways white with a green
+  // rounded edge, Forest Service roads brown
+  function shieldIcons() {
+    const mk = (id, fill, stroke, r) => {
+      if (map.hasImage(id)) return;
+      const W = 48, H = 36, c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const x = c.getContext('2d');
+      x.beginPath();
+      if (x.roundRect) x.roundRect(2, 2, W - 4, H - 4, r); else x.rect(2, 2, W - 4, H - 4);
+      x.fillStyle = fill; x.fill(); x.lineWidth = 3; x.strokeStyle = stroke; x.stroke();
+      map.addImage(id, x.getImageData(0, 0, W, H), {pixelRatio: 2, stretchX: [[18, 30]], stretchY: [[16, 20]], content: [8, 6, 40, 30]});
+    };
+    mk('sh-i', '#1d4f91', '#ffffff', 6); mk('sh-us', '#ffffff', '#1d2622', 5); mk('sh-st', '#ffffff', '#2f6b3a', 14); mk('sh-fs', '#6b4a2b', '#ffffff', 3);
+  }
+  // each label is spaced along its road (the archive joins a road's segments into one line) and placed only where it fits. MapLibre
+  // starts a long road's labels half a spacing into each map tile, and a tile holds only a few pixels of road past its edge, so the
+  // spacings put a road's name 200 px and its shield or Forest Service number 400 px into each 512 px tile: one of each per tile,
+  // apart from each other
+  function addRoadLayers(a) {
+    pmProtocol();
+    shieldIcons();
+    if (!map.getSource('rd')) map.addSource('rd', {type: 'vector', tiles: ['reelpm://roads/{z}/{x}/{y}'], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: 'USGS National Transportation Dataset'});
+    const before = map.getLayer('b-placedot') ? 'b-placedot' : undefined;
+    const line = {'symbol-placement': 'line', 'text-font': ['Open Sans Semibold'], 'text-max-angle': 35, 'text-padding': 4};
+    const box = {'text-rotation-alignment': 'viewport', 'icon-rotation-alignment': 'viewport', 'icon-text-fit': 'both'};
+    const halo = {'text-color': '#1d2622', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5};
+    const L = [
+      {id: 'rd-fs', 'source-layer': 'roads', minzoom: 12, filter: ['has', 'fs'], layout: {...line, ...box, 'symbol-spacing': 800, 'text-field': ['get', 'fs'], 'text-size': 9.5,
+        'icon-image': 'sh-fs', 'icon-text-fit-padding': [1, 3, 1, 3]}, paint: {'text-color': '#ffffff'}},
+      {id: 'rd-name', 'source-layer': 'roads', minzoom: 13, filter: ['has', 'n'], layout: {...line, 'symbol-spacing': 400, 'text-field': ['get', 'n'], 'text-size': 10}, paint: halo},
+      {id: 'rd-hwyname', 'source-layer': 'highways', minzoom: 11, filter: ['has', 'n'], layout: {...line, 'symbol-spacing': 400, 'text-field': ['get', 'n'], 'text-size': 10.5}, paint: halo},
+      {id: 'rd-shield', 'source-layer': 'highways', filter: ['has', 'ref'], layout: {...line, ...box, 'symbol-spacing': 800, 'text-field': ['get', 'ref'], 'text-size': 10.5,
+        'icon-image': ['match', ['get', 'k'], 'i', 'sh-i', 'us', 'sh-us', 'sh-st'], 'icon-text-fit-padding': [1, 4, 1, 4]},
+        paint: {'text-color': ['match', ['get', 'k'], 'i', '#ffffff', '#1d2622']}}
+    ];
+    for (const l of L) if (!map.getLayer(l.id)) map.addLayer({type: 'symbol', source: 'rd', ...l, layout: {...l.layout, visibility: baseVis(l.id) ? 'visible' : 'none'}}, before);
+  }
   function setNamesVis() {
-    for (const id of ['b-topo', 'b-sat', 'b-roads', ...NAME_IDS]) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    for (const id of ['b-topo', 'b-sat', 'b-roads', ...NAME_IDS, ...ROAD_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
     map.setLayerZoomRange('hydro', 0, noNames() ? 10 : 24);
     map.setLayoutProperty('hydro-nl', 'visibility', shown('hydro-nl') ? 'visible' : 'none');
     refreshLabels(true);
@@ -2738,7 +2796,7 @@ function start() {
       h('ul', {},
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
-          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by Reel Estate, one label each, from a copy updated weekly). The switch under Satellite turns the names off.'),
+          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by Reel Estate, one label each, from a copy updated weekly). Route numbers and road names are drawn by Reel Estate from its copy of the National Transportation Dataset on its map tiles site. The switch under Satellite turns the names off.'),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
