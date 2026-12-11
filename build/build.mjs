@@ -2,7 +2,8 @@
 //
 //   node build/build.mjs --out <folder> [--site <published site URL>] [--daily] [--now <ISO time>]
 //
-// Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. The daily sets (CPW spots, Gold Medal
+// Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. USGS place names for Satellite
+// (names.json) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
 // waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species) are rebuilt on the first run after 5 am in
 // Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json and the tiles it lists in
 // snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too. When a set fails, the
@@ -20,6 +21,8 @@ process.env.TZ = 'America/Denver';
 export const HOURLY = ['gauges', 'closures'];
 export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'];
 export const DAILY_HOUR = 5;
+// rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite
+export const WEEKLY = ['names'];
 // the satellite passes over Colorado land on NASA GIBS through the afternoon; 7 pm catches the day's passes, 5 am any late ones
 export const SNOW_HOURS = [5, 19];
 const SITE = 'https://greg-koch1.github.io/Reel-Estate/';
@@ -88,7 +91,7 @@ async function pool(items, n, fn) {
 }
 
 const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes.features.length : name === 'cutt' ? d.pts.length : name === 'ans' ? d.places.length
-  : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+  : name === 'names' ? d.places.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
 
 export async function run(opt) {
   const {out, site = SITE, daily = false, fetchFn = fetch, log = console.log} = opt;
@@ -107,7 +110,7 @@ export async function run(opt) {
       return j && j.v === RD.V && Number.isFinite(Date.parse(j.built)) ? j : null;
     } catch (e) { return null; }
   };
-  const prev = Object.fromEntries(await Promise.all([...HOURLY, ...DAILY, 'flowstats', 'snow'].map(async n => [n, await published(n)])));
+  const prev = Object.fromEntries(await Promise.all([...HOURLY, ...DAILY, ...WEEKLY, 'flowstats', 'snow'].map(async n => [n, await published(n)])));
   const age = j => now - Date.parse(j.built);
   const write = (name, obj) => { const s = JSON.stringify(obj); writeFileSync(path.join(out, `${name}.json`), s); return Math.round(s.length / 1024); };
 
@@ -124,7 +127,8 @@ export async function run(opt) {
     rec: () => RD.rec(io),
     burns: () => RD.burns(io, {now}),
     cutt: () => RD.cutt(io),
-    ans: () => RD.ans(io)
+    ans: () => RD.ans(io),
+    names: () => RD.names(io)
   };
 
   const status = {};
@@ -185,9 +189,9 @@ export async function run(opt) {
     return {state: 'missing', note};
   }
 
-  await Promise.all([...[...HOURLY, ...DAILY].map(async name => {
-    const p = prev[name], isDaily = DAILY.includes(name);
-    if (isDaily && p && !daily && dataDay(Date.parse(p.built)) === dataDay(now)) {
+  await Promise.all([...[...HOURLY, ...DAILY, ...WEEKLY].map(async name => {
+    const p = prev[name], isDaily = DAILY.includes(name) || WEEKLY.includes(name);
+    if (p && !daily && (DAILY.includes(name) ? dataDay(Date.parse(p.built)) === dataDay(now) : WEEKLY.includes(name) && age(p) < 7 * 24 * H)) {
       status[name] = {state: 'current', built: p.built, kb: write(name, p), n: count(name, p)};
       return;
     }
@@ -202,7 +206,7 @@ export async function run(opt) {
   if (stats.d && stats.s) write('flowstats', {v: RD.V, built, d: stats.d, s: stats.s});
   write('status', {v: RD.V, built, sets: status});
 
-  const rows = [...HOURLY, ...DAILY, 'snow'].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
+  const rows = [...HOURLY, ...DAILY, ...WEEKLY, 'snow'].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
   for (const r of rows) log(`${r[0].padEnd(9)} ${r[1].padEnd(8)} ${String(r[2]).padStart(5)} items ${String(r[3]).padStart(5)} KB ${r[4] ? r[4].padStart(5) + ' s' : '       '}  ${r[5]} ${r[6]}`);
   if (process.env.GITHUB_STEP_SUMMARY && !opt.quiet) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +
