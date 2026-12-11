@@ -1528,8 +1528,9 @@ function start() {
   // Place names are drawn by Reel Estate, one label each, from USGS's place list (RD.placeList): USGS stores many places as several
   // points and its own drawing labels every one. The weekly names.json has towns, settlements and all 11,000 landforms; without it
   // the page asks USGS for the towns and settlements itself and shows peaks and other landforms as USGS's picture from zoom 12
-  let ownLand = false;
-  const NAME_LBL = z => z < 12 || ownLand ? '' : '5';
+  // USGS's landform picture is asked for only once the page knows the weekly copy is missing
+  let ownLand = false, namesKnown = false;
+  const NAME_LBL = z => z < 12 || ownLand || !namesKnown ? '' : '5';
   const PLACE_RANKS = [[1, 7, 12.5], [2, 10, 11.5], [3, 12, 11], [4, 11, 11], [5, 11, 11], [6, 12, 10.5]];
   const NAME_IDS = ['b-lbl', 'b-rlbl', 'b-placedot', ...PLACE_RANKS.map(([r]) => `b-place${r}`)];
   // rivers without names, for Satellite with names off: the NHD service's own drawing (from about zoom 10) with its labels turned off
@@ -1579,6 +1580,8 @@ function start() {
       if (s.names === false) st.names = false;
     }
   } catch (e) { /* storage blocked */ }
+  // a visitor who last used Satellite with names on: start loading the place names with the page
+  if (st.base === 'sat' && st.names) prebuilt('names');
   let saveT = 0;
   const saved = () => JSON.stringify({base: st.base, open: st.open, view: st.view, names: st.names});
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } }, 300); };
@@ -2417,14 +2420,19 @@ function start() {
         feats = RD.read.names({places: RD.table(RD.placeList(inc, cdp, pop, []), ['n', 'x', 'y', 'r'])});
       }
       map.getSource('places').setData(fc(feats));
-    }).catch(() => {}));
+    }).catch(() => {}).then(() => {
+      namesKnown = true;
+      // without the copy: add USGS's landform picture to the view the road labels already cover
+      const v = labelNow;
+      if (v && baseVis('b-lbl') && NAME_LBL(v.z)) map.getSource('b-lbl').updateImage({url: labelUrl(TNM_NAMES, NAME_LBL(v.z), v), coordinates: v.coords});
+    }));
   }
   function refreshLabels(force) {
     clearTimeout(labelT);
     labelT = setTimeout(() => {
       if (!baseVis('b-lbl') || !map.getSource('b-lbl')) return;
-      // first time: the place names decide whether USGS's landform picture is still needed
-      if (!placesP) { placeNames().then(() => refreshLabels(true)); return; }
+      // the place names load alongside the road labels, not before them
+      if (!placesP) placeNames();
       const v = labelView(), L = labelNow;
       if (!v) return;
       // the picture still covers the view at about the same zoom: keep it
