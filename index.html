@@ -278,8 +278,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="scale"><span style="--c:#a5d8ff">Thin or patchy</span><span style="--c:#4dabf7">Partial</span><span style="--c:#1971c2">Snow-covered</span><span style="--c:#c5cacf">Cloudy every pass</span></div>
           <p class="cap">The latest cloud-free look in the past 5 days from the NOAA-20 and NOAA-21 satellites, in squares about 500 m across. No color means no snow.</p>
         </div>
-        <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
-        <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
       </div>
     </section>
     <section class="grp" data-grp="char">
@@ -288,6 +286,8 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <input class="tog" type="checkbox" data-g="char" aria-label="Show the Stream character layers">
       </div>
       <div class="gb" id="gb-char">
+        <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
+        <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
         <label class="it"><input type="checkbox" data-l="cutt"><i class="mk cutt"></i><span>Native cutthroat waters</span><em data-note="cutt"></em></label>
         <div data-key="cutt" hidden>
           <div class="key"><span class="chip"><i class="band" style="--c:#c2255c"></i>Cutthroat crucial habitat</span><span class="chip"><i class="band" style="--c:#f06595"></i>Other native fish waters</span></div>
@@ -317,8 +317,8 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
     </section>
     <section class="grp" data-grp="access">
       <div class="gh">
-        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-access"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Can I legally get there?</span><span class="gcount"></span></button>
-        <input class="tog" type="checkbox" data-g="access" aria-label="Show the Can I legally get there? layers">
+        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-access"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Access</span><span class="gcount"></span></button>
+        <input class="tog" type="checkbox" data-g="access" aria-label="Show the Access layers">
       </div>
       <div class="gb" id="gb-access">
         <label class="it"><input type="checkbox" data-l="closures"><i class="mk clos"></i><span>Fishing closures and salvages</span><em data-note="closures"></em></label>
@@ -335,20 +335,12 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="key"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High-clearance only</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed today</span></div>
           <p class="cap">Forest Service Motor Vehicle Use Map, with today's dates applied.</p>
         </div>
-        <label class="it"><input type="checkbox" data-l="rec"><i class="mk rec"></i><span>Trailheads, parking and campgrounds</span><em data-note="rec"></em></label>
-        <div class="key" data-key="rec" id="reckey" hidden></div>
-        <label class="it"><input type="checkbox" data-l="spots"><i class="mk spot"></i><span>CPW fishing spots</span><em data-note="spots"></em></label>
-      </div>
-    </section>
-    <section class="grp" data-grp="trails">
-      <div class="gh">
-        <button class="gx" type="button" aria-expanded="false" aria-controls="gb-trails"><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><span class="gname">Trails</span><span class="gcount"></span></button>
-        <input class="tog" type="checkbox" data-g="trails" aria-label="Show the Trails layers">
-      </div>
-      <div class="gb" id="gb-trails">
         <label class="it"><input type="checkbox" data-l="usfs"><i class="mk usfs"></i><span>National Forest trails</span><em data-note="usfs"></em></label>
         <label class="it"><input type="checkbox" data-l="nps"><i class="mk nps"></i><span>National Park trails</span><em data-note="nps"></em></label>
         <label class="it"><input type="checkbox" data-l="other"><i class="mk other"></i><span>Other trails (BLM, state, local)</span><em data-note="other"></em></label>
+        <label class="it"><input type="checkbox" data-l="rec"><i class="mk rec"></i><span>Trailheads, parking and campgrounds</span><em data-note="rec"></em></label>
+        <div class="key" data-key="rec" id="reckey" hidden></div>
+        <label class="it"><input type="checkbox" data-l="spots"><i class="mk spot"></i><span>CPW fishing spots</span><em data-note="spots"></em></label>
       </div>
     </section>
     <section class="grp" data-grp="wild">
@@ -1568,11 +1560,11 @@ function start() {
 
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
-  const st = {base: 'topo', g: {elev: true, trails: true, water: true, char: true, access: true, wild: true},
+  const st = {base: 'topo', g: {elev: true, water: true, char: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
-    open: {water: true, char: false, access: false, trails: false, wild: false, elev: false}, view: null, names: true};
+    open: {water: true, char: false, access: false, wild: false, elev: false}, view: null, names: true};
   let firstRun = true;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
@@ -1581,6 +1573,8 @@ function start() {
       // the Esri street map ('map') is gone; Topo is the nearest
       if (['map', 'topo', 'sat'].includes(s.base)) st.base = s.base === 'map' ? 'topo' : s.base;
       for (const k in st.open) if (typeof (s.open || {})[k] === 'boolean') st.open[k] = s.open[k];
+      // Trails was its own section until December 2026; its layers are under Access now
+      if (s.open && s.open.trails === true) st.open.access = true;
       if (s.view && Array.isArray(s.view.c) && Number.isFinite(s.view.z)) st.view = s.view;
       if (s.names === false) st.names = false;
     }
@@ -1597,16 +1591,16 @@ function start() {
     hill: {g: 'elev', ids: ['hill']},
     contour: {g: 'elev', ids: ['contour-line', 'contour-label']},
     t3d: {g: 'elev', ids: []},
-    usfs: {g: 'trails', ids: ['t-usfs-case', 't-usfs', 't-usfs-label']},
-    nps: {g: 'trails', ids: ['t-nps-case', 't-nps', 't-nps-label']},
-    other: {g: 'trails', ids: ['other']},
+    usfs: {g: 'access', ids: ['t-usfs-case', 't-usfs', 't-usfs-label']},
+    nps: {g: 'access', ids: ['t-nps-case', 't-nps', 't-nps-label']},
+    other: {g: 'access', ids: ['other']},
     hydro: {g: 'water', ids: ['hydro', 'hydro-nl']},
     gauges: {g: 'water', ids: ['gauges', 'gauge-trend', 'gauge-label']},
     wtemp: {g: 'water', ids: ['wtemp']},
     snotel: {g: 'water', ids: ['snotel']},
     satsnow: {g: 'water', ids: ['satsnow']},
-    gold: {g: 'water', ids: ['goldlake', 'gold-case', 'gold', 'gold-label']},
-    regs: {g: 'water', ids: ['regs']},
+    gold: {g: 'char', ids: ['goldlake', 'gold-case', 'gold', 'gold-label']},
+    regs: {g: 'char', ids: ['regs']},
     cutt: {g: 'char', ids: ['cutt2-fill', 'cutt2-line', 'cutt-fill', 'cutt-line', 'cutt-dot']},
     ans: {g: 'char', ids: ['ans', 'ans-wash']},
     ntemp: {g: 'char', ids: ['ntemp']},
