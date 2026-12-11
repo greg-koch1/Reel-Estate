@@ -1479,8 +1479,12 @@ function start() {
   const ROAD_LINES = '8,9,29,30,31,32,33,35';
   // highway labels and shields at every scale; local road names and Forest Service road numbers only from zoom 13
   const ROAD_LBL = z => z < 13 ? '2,3,15,16,17,18,19' : '2,3,15,16,17,18,19,20,21,22';
-  // incorporated towns statewide; closer in, smaller places, peaks and other named features, which would bury the map if drawn statewide
-  const NAME_LBL = z => z < 12 ? '1' : '1,2,3,5';
+  // Towns, census places and small settlements are drawn by Reel Estate from USGS's place list (placeNames): USGS stores many as a
+  // cluster of points and its own drawing labels every point, so Vail showed twice. Peaks and other landforms, 11,000 of them,
+  // stay a USGS picture from zoom 12
+  const NAME_LBL = z => z < 12 ? '' : '5';
+  const NAME_IDS = ['b-lbl', 'b-rlbl', 'b-placedot', 'b-place1', 'b-place2', 'b-place3'];
+  const PLACE_Q = l => `${TNM_NAMES}/${l}/query?where=${encodeURIComponent("state_alpha='CO'")}&outFields=gaz_name&returnGeometry=true&outSR=4326&geometryPrecision=5&f=geojson`;
   // rivers without names, for Satellite with names off: the NHD service's own drawing (from about zoom 10) with its labels turned off
   const HYDRO_NL = `${SVC.nhd}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&f=image&dynamicLayers=` +
     encodeURIComponent(JSON.stringify([6, 4, 12, 10, 9, 7].map(id => ({id, source: {type: 'mapLayer', mapLayerId: id}, drawingInfo: {showLabels: false}}))));
@@ -1570,7 +1574,7 @@ function start() {
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
-  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || (['b-lbl', 'b-rlbl'].includes(id) && st.names)));
+  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || (NAME_IDS.includes(id) && st.names)));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
   const noNames = () => st.base === 'sat' && !st.names;
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
@@ -1835,7 +1839,8 @@ function start() {
   const sources = {
     'b-topo': {type: 'raster', tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 16, attribution: 'USGS The National Map'},
     'b-sat': {type: 'raster', tiles: [`${TNM_BASE}/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`], tileSize: 256, maxzoom: 16, attribution: 'USDA NAIP imagery, USGS The National Map'},
-    'b-roads': {type: 'raster', tiles: exportTiles(SVC.tnm, ROAD_LINES), tileSize: 512, attribution: 'USGS National Transportation Dataset and Geographic Names Information System'},
+    'b-roads': {type: 'raster', tiles: exportTiles(SVC.tnm, ROAD_LINES), tileSize: 512, attribution: 'USGS National Transportation Dataset'},
+    places: {type: 'geojson', data: fc([]), attribution: 'USGS Geographic Names Information System'},
     'b-rlbl': {type: 'image', url: BLANK, coordinates: [[CO_VIEW[0][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[0][1]], [CO_VIEW[0][0], CO_VIEW[0][1]]]},
     'b-lbl': {type: 'image', url: BLANK, coordinates: [[CO_VIEW[0][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[1][1]], [CO_VIEW[1][0], CO_VIEW[0][1]], [CO_VIEW[0][0], CO_VIEW[0][1]]]},
     hill: {type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain Tiles on AWS: USGS 3DEP, SRTM and GMTED2010; NOAA ETOPO1'},
@@ -1930,6 +1935,13 @@ function start() {
     ]),
     {id: 'b-rlbl', type: 'raster', source: 'b-rlbl', layout: vis('b-rlbl'), paint: {'raster-fade-duration': 0}},
     {id: 'b-lbl', type: 'raster', source: 'b-lbl', layout: vis('b-lbl'), paint: {'raster-fade-duration': 0}},
+    {id: 'b-placedot', type: 'circle', source: 'places', minzoom: 7, filter: ['==', ['get', 'r'], 1], layout: vis('b-placedot'),
+      paint: {'circle-radius': 2.6, 'circle-color': '#1d2622', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1}},
+    // incorporated towns from zoom 7, census places from 10, other settlements from 12; towns win when labels collide
+    ...[[1, 7, 12.5], [2, 10, 11.5], [3, 12, 11]].map(([r, minzoom, size]) => ({id: `b-place${r}`, type: 'symbol', source: 'places', minzoom, filter: ['==', ['get', 'r'], r],
+      layout: {...vis(`b-place${r}`), 'text-field': ['get', 'n'], 'text-font': ['Open Sans Semibold'], 'text-size': size, 'text-max-width': 8,
+        'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.45, 'text-justify': 'auto'},
+      paint: {'text-color': '#1d2622', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     ...['usfs', 'nps'].map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 360, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK[k], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     {id: 'gold-label', type: 'symbol', source: 'gold', minzoom: 9, layout: {...vis('gold-label'), 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Gold Medal', 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': '#4a3700', 'text-halo-color': '#fff3c4', 'text-halo-width': 1.6}},
     {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
@@ -2345,21 +2357,46 @@ function start() {
   }
   const labelUrl = (svc, layers, v) => `${svc}/export?bbox=${v.bbox}&bboxSR=3857&imageSR=3857&size=${v.w * DPR},${v.h * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`;
   let labelT = 0, labelNow = null;
+  // the place list, once: one label per place at the middle of its points; a place in two lists keeps its first entry
+  let placesP = null;
+  function placeNames() {
+    if (placesP) return placesP;
+    const mid = g => { const c = g && (g.type === 'Point' ? [g.coordinates] : g.type === 'MultiPoint' ? g.coordinates : null);
+      return c && c.length ? [c.reduce((a, q) => a + q[0], 0) / c.length, c.reduce((a, q) => a + q[1], 0) / c.length] : null; };
+    return (placesP = Promise.all([1, 2, 3].map(l => fetchJSON(PLACE_Q(l), 25000).then(j => (j && j.features) || [], () => []))).then(([inc, cdp, pop]) => {
+      const out = [], seen = new Map();
+      const add = (f, n, r) => {
+        const p = mid(f.geometry);
+        if (!p || !n) return;
+        const same = seen.get(n) || [];
+        if (same.some(q => Math.abs(q[0] - p[0]) < 0.06 && Math.abs(q[1] - p[1]) < 0.045)) return;
+        seen.set(n, [...same, p]);
+        out.push({type: 'Feature', geometry: {type: 'Point', coordinates: p}, properties: {n, r}});
+      };
+      const nm = f => String((f.properties || {}).gaz_name || '');
+      for (const f of inc) { const m = /^(?:Town|City|City and County) of (.+)$/.exec(nm(f)); if (m) add(f, m[1], 1); }
+      for (const f of cdp) add(f, nm(f).replace(/ Census Designated Place$/, ''), 2);
+      for (const f of pop) add(f, nm(f), 3);
+      if (!out.length) placesP = null;
+      map.getSource('places').setData(fc(out));
+    }));
+  }
   function refreshLabels(force) {
     clearTimeout(labelT);
     labelT = setTimeout(() => {
       if (!baseVis('b-lbl') || !map.getSource('b-lbl')) return;
+      placeNames();
       const v = labelView(), L = labelNow;
       if (!v) return;
       // the picture still covers the view at about the same zoom: keep it
       if (!force && L && Math.abs(L.z - v.z) < 0.15 && v.view[0] >= L.x0 && v.view[1] >= L.y0 && v.view[2] <= L.x1 && v.view[3] <= L.y1) return;
       labelNow = v;
-      map.getSource('b-lbl').updateImage({url: labelUrl(TNM_NAMES, NAME_LBL(v.z), v), coordinates: v.coords});
+      map.getSource('b-lbl').updateImage({url: NAME_LBL(v.z) ? labelUrl(TNM_NAMES, NAME_LBL(v.z), v) : BLANK, coordinates: v.coords});
       map.getSource('b-rlbl').updateImage({url: labelUrl(SVC.tnm, ROAD_LBL(v.z), v), coordinates: v.coords});
     }, 150);
   }
   function setNamesVis() {
-    for (const id of ['b-topo', 'b-sat', 'b-roads', 'b-lbl', 'b-rlbl']) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    for (const id of ['b-topo', 'b-sat', 'b-roads', ...NAME_IDS]) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
     map.setLayerZoomRange('hydro', 0, noNames() ? 10 : 24);
     map.setLayoutProperty('hydro-nl', 'visibility', shown('hydro-nl') ? 'visible' : 'none');
     refreshLabels(true);
@@ -2654,7 +2691,7 @@ function start() {
       h('ul', {},
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
-          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), '. The switch under Satellite turns the names off.'),
+          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (towns and settlements drawn by Reel Estate, one label each). The switch under Satellite turns the names off.'),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
