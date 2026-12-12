@@ -1,0 +1,21 @@
+// TopoTrout on Cloudflare: a Worker with static assets only (no script), serving what the "Data and site" workflow builds into _site/
+// (index.html, vendor/, data/). The workflow deploys it with wrangler after every build on main; only changed files are uploaded.
+// topotrout.com and www.topotrout.com are Custom Domains (Cloudflare makes their DNS records and certificates); a Redirect Rule in the
+// dashboard sends www to the bare domain. The map tiles are not here: they're in the R2 bucket reel-estate-tiles, on tiles.topotrout.com,
+// because static assets are capped at 25 MiB a file and don't answer byte ranges.
+{
+  "name": "reel-estate",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./_site",
+    // a missing data/*.json stays a real 404, which the page treats as "ask the agencies live"
+    "not_found_handling": "none"
+  },
+  "routes": [
+    {"pattern": "topotrout.com", "custom_domain": true},
+    {"pattern": "www.topotrout.com", "custom_domain": true}
+  ],
+  // reel-estate.<account>.workers.dev stays on as a second address for checks
+  "workers_dev": true,
+  "preview_urls": false
+}
