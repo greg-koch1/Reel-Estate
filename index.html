@@ -1636,7 +1636,7 @@ function start() {
   // Rivers drawn from Reel Estate's streams archive (see addRivers): on Topo, which prints its own stream names, and on Satellite with
   // names off. rivState is '', 'pending', 'tiles' (the archive is in use) or 'live' (it couldn't be read; the USGS drawings stay)
   let rivState = '';
-  const RIV_IDS = ['riv', 'riv-int'];
+  const RIV_IDS = ['riv', 'riv-int', 'riv-canal'];
   const rivMode = () => rivState === 'tiles' && (st.base === 'topo' || noNames());
   // CPW properties, special regulations and other trails wait while their archive opens, so their server pictures aren't asked for too
   const ovlWait = {};
@@ -2329,8 +2329,10 @@ function start() {
     9, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.5, 4, 0.8, 7, 2],
     13, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.8, 4, 1.5, 7, 3],
     16, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 1.3, 4, 2.4, 7, 4.5]];
-  // NHD feature codes: 46003 intermittent and 46007 ephemeral streams; underground conduits and pipelines (42000s) aren't drawn
+  // NHD feature codes: 46003 intermittent and 46007 ephemeral streams; canals and ditches (33600s), named and so in the archive from
+  // zoom 9, crowd the plains, so they're drawn thinner and only from zoom 12; underground conduits and pipelines (42000s) aren't drawn
   const RIVINT = ['match', ['get', 'fcode'], [46003, 46007], true, false];
+  const RIVCANAL = ['all', ['>=', ['get', 'fcode'], 33600], ['<', ['get', 'fcode'], 33700]];
   const RIVSKIP = ['all', ['>=', ['get', 'fcode'], 42000], ['<', ['get', 'fcode'], 43000]];
   function applyRivers() {
     map.setLayerZoomRange('hydro', 0, noNames() ? (rivState === 'tiles' ? 9 : 10) : 24);
@@ -2342,7 +2344,8 @@ function start() {
     map.addSource('riv', {type: 'vector', tiles: ['reelpm://rivers/{z}/{x}/{y}'], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: 'USGS NHDPlus High Resolution'});
     SRC2KEY.riv = 'hydro';
     const base = {type: 'line', source: 'riv', 'source-layer': 'flowlines', minzoom: a.minzoom, layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'}};
-    map.addLayer({...base, id: 'riv', filter: ['all', ['!', RIVINT], ['!', RIVSKIP]], paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW}}, 'hydro');
+    map.addLayer({...base, id: 'riv-canal', minzoom: Math.max(12, a.minzoom), filter: RIVCANAL, paint: {'line-color': RIVCOL(st.base), 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.4]}}, 'hydro');
+    map.addLayer({...base, id: 'riv', filter: ['all', ['!', RIVINT], ['!', RIVSKIP], ['!', RIVCANAL]], paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW}}, 'hydro');
     map.addLayer({...base, id: 'riv-int', layout: {...base.layout, 'line-cap': 'butt'}, filter: RIVINT, paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW, 'line-dasharray': [3, 2]}}, 'hydro');
     for (const id of RIV_IDS) { owner[id] = 'hydro'; LAY.hydro.ids.push(id); }
   }
