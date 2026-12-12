@@ -2368,12 +2368,14 @@ function start() {
   // CPW's special regulation end marker (FishingInfo2025 layers 19, 24 and 29: 9×19 pt to 12×26 pt, rotated by ANGLE clockwise from north)
   const REGS_END = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAaCAYAAACD+r1hAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABDklEQVQ4jcXRP04CURDH8U8CxgsYE2io9AJr4x3WxFNg4wG8ipzAHi9hsZWdgPgnLo1aYGEhRovdhWV5i1gYp3nz5s135vfLa/plNP8FiHCEFnpI1gH9BnEHz5jSxWU+YAXo7hKfoY1P9HFBjHOcrACneTM0cIwxrrJNS0AbUSdgaC8Dip60AFJ4w3YFmFbuZUnJgGin0jDKjkkxdAm4ITosFb5wm6X90IbeIDM3jxTviw0rgDt8YGtZTu2GZMZkTGs/LwxLb8ENuY+4AG4rzSEgHeTJDPcbAHPjDzI/SoaDkl7xImw4BJD/x3Axfa0k8h8fBfTXAb1ruk9Znm4CJI8cBOq1QFDKT0Bt/D3wDewUSrNWtsEuAAAAAElFTkSuQmCC';
   const CPWTYPE = (pairs, other) => ['match', ['get', 'PropType'], ...pairs.flat(), other];
+  // CPW's map draws only these five property types (its renderer has no default symbol): not SFU, SAA, WWA, Other and the rest
+  const CPWDRAWN = ['match', ['get', 'PropType'], ['SP', 'Fishing Access', 'SWA', 'Recreation Area', 'STL'], true, false];
   const OVL = {
     cpw: {arch: 'cpw', key: 'cpwtiles', raster: 'cpw', attribution: 'Colorado Parks and Wildlife', layers: () => [
-      {id: 'cpw-fill', type: 'fill', 'source-layer': 'cpw_land', paint: {
+      {id: 'cpw-fill', type: 'fill', 'source-layer': 'cpw_land', filter: CPWDRAWN, paint: {
         'fill-color': CPWTYPE([['SP', '#73dfff'], ['Fishing Access', '#b4d79e'], ['SWA', '#a900e6'], ['Recreation Area', '#d68589']], '#bed2ff'),
         'fill-opacity': CPWTYPE([['SWA', 0.16]], 0.4)}},
-      {id: 'cpw-line', type: 'line', 'source-layer': 'cpw_land', paint: {
+      {id: 'cpw-line', type: 'line', 'source-layer': 'cpw_land', filter: CPWDRAWN, paint: {
         'line-color': CPWTYPE([['Fishing Access', '#828282'], ['Recreation Area', '#894444']], '#343434'),
         'line-width': CPWTYPE([['Fishing Access', 1.7], ['Recreation Area', 1.7]], 0.7), 'line-opacity': 0.8}}]},
     regs: {arch: 'cpw', key: 'cpwtiles', raster: 'regs', attribution: 'Colorado Parks and Wildlife', icon: ['regs-end', REGS_END], layers: () => {
