@@ -178,6 +178,8 @@ dialog.tp{width:min(94vw,560px)}
 .feat{display:grid;gap:3px;justify-items:start;padding:10px 12px;margin-bottom:10px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
 .feat h2{margin:2px 0 0;font-size:16px;line-height:1.25}
 .fv{font-size:26px;font-weight:700;line-height:1.15;color:var(--water);font-variant-numeric:tabular-nums}
+.fv.fvx{color:var(--muted)}
+.fvq{margin-left:2px;font-size:14px;font-weight:600}
 .flinks,.ilinks{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
 .ilinks{padding-top:10px;border-top:1px solid var(--line)}
 .small{font-size:13px;margin:8px 0 0}
@@ -2760,7 +2762,7 @@ function start() {
       src: [USGSWD, DWRST, ['NOAA National Water Prediction Service', 'https://water.noaa.gov/']],
       feeds: [['USGS Water Data API', USGS], ['USGS flow statistics API', STATS], DWRAPI, ['NWS river forecast API', NWPS]],
       upd: 'Most gauges report every 15 minutes. TopoTrout collects the latest readings about once an hour.',
-      note: 'Recent readings are provisional and can be revised. A reading USGS or DWR marks as affected by ice, backwater or an equipment problem shows gray rather than as the current flow, and an estimated one says so on its card. DWR gauges get a normal-flow comparison only when they share a USGS station number.',
+      note: 'Recent readings are provisional and can be revised. A reading USGS or DWR marks as affected by ice, backwater or an equipment problem shows gray on the map, and its card gives the reported number marked as unreliable rather than as the current flow; an estimated one says so on its card. DWR gauges get a normal-flow comparison only when they share a USGS station number.',
       live: () => gaugesState === 'ok' ? `${fmt(gauges.filter(g => g.ok).length)} of ${fmt(gauges.length)} gauges reported in the last 6 hours.${copyTxt('gauges')}` : gaugesState === 'failed' ? 'The gauge services did not answer.' : 'Still loading gauges.'},
     wtemp: {what: 'The latest water temperature in °F at gauges with a sensor: USGS readings from the past day and DWR readings from the past 4 hours.',
       src: [USGSWD, DWRST], feeds: [['USGS Water Data API', USGS], DWRAPI],
@@ -3809,17 +3811,24 @@ function start() {
   function gaugeCard(g) {
     if (!g) return;
     const qw = qWords(g), hasV = Number.isFinite(g.v), recent = Number.isFinite(g.t) && Date.now() - g.t < RD.FRESH_READ, who = g.src === 'DWR' ? 'DWR' : 'USGS';
-    // a flagged report may carry a flow (DWR's ice readings) or none (USGS holds back ice-affected and off-season flows)
+    // a flagged report may carry a flow (DWR's ice readings) or none (USGS holds back ice-affected and off-season flows); a recent one with a
+    // flow gives the number, gray and marked unreliable, while the map still draws the gauge gray with no label, trend or class
+    const flagged = !g.ok && qw.length > 0 && recent && hasV;
+    const codes = String(g.q || '').split(',').map(x => x.trim().toLowerCase());
+    const why = codes.includes('ice') ? 'Ice backs water up at the gauge, so the flow it reports usually reads high.'
+      : codes.some(x => x === 'bkw' || x === 'backwater') ? 'Backwater raises the water at the gauge, so the flow it reports usually reads high.' : 'Treat it as a rough number.';
     const qLine = !qw.length ? null : h('div', {class: 's'}, g.ok ? `${who} marks this reading as ${qw.join(' and ')}.`
+      : flagged ? `${who} marks this reading as ${qw.join(' and ')}, so it isn't a reliable flow. ${why}`
       : hasV ? `${who} marks the latest reading (${fmtFlow(g.v)} cfs${Number.isFinite(g.t) ? `, ${ago(g.t)}` : ''}) as ${qw.join(' and ')}.`
       : `${who} marks the latest report${Number.isFinite(g.t) ? ` (${ago(g.t)})` : ''} as ${qw.join(' and ')}, and gives no flow.`);
-    const head = g.ok ? `${fmtFlow(g.v)} cfs` : qw.length && recent ? (hasV ? 'No usable reading' : 'No flow reported') : 'No recent reading';
+    const head = g.ok ? `${fmtFlow(g.v)} cfs` : flagged ? [`${fmtFlow(g.v)} cfs`, ' ', h('span', {class: 'fvq'}, 'reported')]
+      : qw.length && recent ? 'No flow reported' : 'No recent reading';
     // an old reading isn't the current flow, but it's still worth knowing (when no flag already gives it)
     const oldLine = !g.ok && !qw.length && hasV && Number.isFinite(g.t) ? h('div', {class: 's'}, `The latest reading was ${fmtFlow(g.v)} cfs, ${agoOn(g.t)}. TopoTrout shows a reading as the current flow for 6 hours.`) : null;
     const t0 = tok, extra = h('div', {class: 's'}), norm = h('div', {class: 's'}), trendEl = h('div', {class: 's'}), fcEl = h('div', {class: 's'});
     const chart = h('div', {class: 'fchart'}, g.ok ? h('span', {class: 'muted'}, 'Loading the last 7 days…') : null);
     const meta = [g.src === 'DWR' ? 'Colorado DWR' : 'USGS', Number.isFinite(g.t) ? ago(g.t) : '', g.stage != null && Number.isFinite(Number(g.stage)) ? `gage height ${fmt(g.stage, 2)} ft` : ''].filter(Boolean).join(' · ');
-    featBox(h('h2', {}, g.name || g.id), h('div', {class: 'fv'}, head), qLine, oldLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
+    featBox(h('h2', {}, g.name || g.id), h('div', {class: flagged ? 'fv fvx' : 'fv'}, head), qLine, oldLine, norm, trendEl, h('div', {class: 's'}, meta), extra, chart, fcEl,
       g.link ? h('a', {href: g.link, target: '_blank', rel: 'noopener'}, 'Station page') : null);
     if (g.ok) Promise.allSettled([flowSeries(g), nwpsFor(g)]).then(([s, f]) => {
       if (t0 !== tok) return;
