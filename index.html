@@ -1459,7 +1459,7 @@ const fatal = msg => document.body.append(h('div', {class: 'card fatal', role: '
 // The preview inside the Claude app rewrites blob: links and blocks outside map data, so the map can't run there
 const blobsRewritten = (() => { try { const u = URL.createObjectURL(new Blob([''], {type: 'text/javascript'})); try { URL.revokeObjectURL(u); } catch (e) { /* ignore */ } return !/^blob:/.test(u); } catch (e) { return true; } })();
 const IN_PREVIEW = /(^|\.)claudeusercontent\.com$/.test(location.hostname) || blobsRewritten;
-const OPEN_IT = "This preview can't run the live map. Download reel-estate.html, then double-click it to open it in Chrome or Edge.";
+const OPEN_IT = "This preview can't run the live map. Open greg-koch1.github.io/Reel-Estate in your browser instead.";
 
 if (IN_PREVIEW) fatal(OPEN_IT);
 else if (!window.maplibregl) fatal('The map library did not load. Check your internet connection, then reload this page.');
@@ -2554,7 +2554,7 @@ function start() {
   const longDate = ms => new Date(ms).toLocaleDateString('en-US', {month: 'long', day: 'numeric', year: 'numeric'});
   // the (i) note for one animal's CPW layers, with CPW's own definition of each kind of area
   function sam(noun, item, defs, upd) {
-    return {what: `Where Colorado Parks and Wildlife maps ${noun}, from its species activity mapping. Pick the layers to show in the list under the switch, and click the map to see which ones cover a spot.`,
+    return {what: `Where Colorado Parks and Wildlife maps ${noun}, from its species activity mapping. Pick the layers to show in the list under its checkbox. Zoom in to see each area's name along its edge.`,
       defs, src: [['CPW maps and GIS data', 'https://cpw.state.co.us/maps-and-gis'], ['CPW Species Map Viewer', 'https://cpw.maps.arcgis.com/apps/instant/interactivelegend/index.html?appid=b3e1f4c17e98481c85f9683b02e91250'],
         [`CPW's definitions for ${noun}`, `https://cpw.maps.arcgis.com/home/item.html?id=${item}`]],
       feeds: [['CPW species data service', SVC.species]],
@@ -2567,7 +2567,7 @@ function start() {
       src: [['USGS National Hydrography Dataset', 'https://www.usgs.gov/national-hydrography/national-hydrography-dataset']],
       feeds: [['USGS Hydro map service', 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer'], ['USGS NHD map service (Satellite with names off)', SVC.nhd]],
       upd: 'Maintained by USGS. The mapped streams rarely change.', note: "A blue line doesn't mean water flows all year, or that you can legally reach it."},
-    gauges: {what: "Live flow in cubic feet per second at USGS and Colorado Division of Water Resources (DWR) gauges. The color ranks today's flow against the same date in past years from USGS daily statistics: much below is the lowest 10%, below 10–25%, normal 25–75%, above 75–90% and much above the top 10%. ▲ or ▼ means the flow changed at least 10% (and 1 cfs) since this time yesterday. Click a gauge for a 7-day graph and any National Weather Service river forecast.",
+    gauges: {what: "The latest flow in cubic feet per second at USGS and Colorado Division of Water Resources (DWR) gauges. The color ranks today's flow against the same date in past years from USGS daily statistics: much below is the lowest 10%, below 10–25%, normal 25–75%, above 75–90% and much above the top 10%. ▲ or ▼ means the flow changed at least 10% (and 1 cfs) since this time yesterday. Click a gauge for a 7-day graph and any National Weather Service river forecast.",
       src: [USGSWD, DWRST, ['NOAA National Water Prediction Service', 'https://water.noaa.gov/']],
       feeds: [['USGS Water Data API', USGS], ['USGS flow statistics API', STATS], DWRAPI, ['NWS river forecast API', NWPS]],
       upd: 'Most gauges report every 15 minutes. Reel Estate collects the latest readings about once an hour.',
@@ -2589,7 +2589,7 @@ function start() {
       note: 'Squares are about 500 m across. Clouds and thick forest can hide snow, and the index shows how snow-like a square looks, not how deep the snow is.',
       live: () => snowMeta && snowMeta.newest ? `Newest pass in Reel Estate's copy: ${dateTxt(snowMeta.newest)}.${copyTxt('snow')}` : ''},
     gold: {what: "Waters Colorado Parks and Wildlife designates Gold Medal. CPW's standard is at least 60 pounds of trout per acre and an average of at least 12 trout 14 inches or longer per acre.",
-      src: [ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]], upd: 'Changes when the CPW Commission designates new Gold Medal water.',
+      src: [ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]], upd: 'Changes when the CPW Commission designates new Gold Medal water. Reel Estate refreshes its copy daily.',
       note: 'CPW often adds special rules on Gold Medal water to manage fishing pressure, so check the regulations.',
       live: () => goldFC.features.length ? `${goldFC.features.length} stream stretches and ${goldLakeFC.features.length} lakes.${copyTxt('gold')}` : ''},
     regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only, catch and release, or different bag and size limits. The map shows where they apply; the rules themselves are in the CPW regulations.',
@@ -2798,7 +2798,7 @@ function start() {
       h('ul', {},
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
-          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by Reel Estate, one label each, from a copy updated weekly). Route numbers and road names are drawn by Reel Estate from its copy of the National Transportation Dataset on its map tiles site. The switch under Satellite turns the names off.'),
+          aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by Reel Estate, one label each, from a copy updated weekly). Route numbers and road names are drawn by Reel Estate from its copy of the National Transportation Dataset on its map tiles site. The Place, road and lake names checkbox under Satellite turns the names off.'),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
@@ -2809,7 +2809,7 @@ function start() {
       h('ul', {},
         h('li', {}, 'Fishing, access and wildlife layers: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.'),
         h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
-        h('li', {}, "Land status: BLM Surface Management Agency data. Reel Estate's copy simplifies the boundaries to about 2 m."),
+        h('li', {}, 'Land status: BLM Surface Management Agency data.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
         h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
@@ -3227,7 +3227,7 @@ function start() {
     gaugeView = null;
     const out = !inCO(ll.lng, ll.lat);
     if (feat && !out) renderFeature(feat);
-    if (out) featBox(h('h2', {}, 'Outside Colorado'), h('div', {class: 's'}, `${OUTSIDE} It has no land status, gauges or forecast here.`));
+    if (out) featBox(h('h2', {}, 'Outside Colorado'), h('div', {class: 's'}, `${OUTSIDE} It has no land status or forecast here.`));
     pending($('#r-land'), out ? 'Outside Colorado' : 'Checking land status…');
     // the forecast waits for a tap, so a click on the map asks the Weather Service nothing
     $('#r-wx').replaceChildren(out ? h('div', {class: 's'}, 'Outside Colorado') : h('button', {type: 'button', class: 'btn', onclick: () => loadWeather(ll, t)}, 'Get Forecast'));
