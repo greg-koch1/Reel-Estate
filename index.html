@@ -2964,7 +2964,8 @@ function start() {
       h('h3', {}, 'Keep in mind'),
       h('ul', {},
         h('li', {}, 'Gauge, water temperature and snowpack readings are provisional. The agencies check and can revise them later.'),
-        h('li', {}, "Land status comes from the Bureau of Land Management's map, not a survey. Small private parcels can be missing, most state trust land is closed to the public unless CPW leases it, and private land needs the owner's permission."),
+        h('li', {}, "Land status comes from the Bureau of Land Management's map, not a survey. Small private parcels can be missing, most state trust land is closed to the public unless CPW leases it, and private land needs the owner's permission. In Colorado that includes the streambed: where a stream runs through private land, wading or touching the bottom without permission is trespassing."),
+        h('li', {}, 'Many CPW properties come with their own rules, such as walk-in access only, fishing only or set seasons. Check them before you go.'),
         h('li', {}, "Colorado Parks and Wildlife's printed regulations and closure notices are what count. The map can lag behind them."),
         h('li', {}, "Elevations aren't surveyed, and forecasts are the National Weather Service's, for the point you click."),
         h('li', {}, "Don't rely on the map for navigation or safety.")),
@@ -2988,6 +2989,21 @@ function start() {
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
         h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
         h('li', {}, 'Map display: ', aLink('MapLibre GL JS', 'https://maplibre.org/'), ', open source.')),
+      // terms of use and privacy: plain statements of what the site is and what it keeps, not a click-through agreement
+      h('h3', {id: 'about-terms'}, 'Terms of use'),
+      h('p', {}, 'By using TopoTrout you agree to these terms.'),
+      h('ul', {},
+        h('li', {}, "TopoTrout is free and provided as is, with no warranty of any kind. Its data comes from the agencies named on this page and can be out of date, incomplete or wrong. TopoTrout doesn't check it on the ground."),
+        h('li', {}, "It's a scouting aid. It isn't a survey, a legal ruling on land status or access, a navigation tool or a safety device. Whether you may be somewhere, or fish there, is up to the landowner, the managing agency and Colorado's laws and regulations, not this map."),
+        h('li', {}, 'Rivers, weather, wildlife and backcountry travel carry real risks. You are responsible for your own decisions and safety, and for anyone with you.'),
+        h('li', {}, "To the fullest extent the law allows, TopoTrout and the person who runs it aren't liable for any loss, injury, fine or damage that comes from using the map or relying on it."),
+        h('li', {}, 'Colorado law governs these terms. They can change, and the version on this page is the one that applies.')),
+      h('h3', {id: 'about-privacy'}, 'Privacy'),
+      h('ul', {},
+        h('li', {}, 'TopoTrout has no accounts and sets no cookies. Your map view, base map, open sections and names setting are saved only in your own browser.'),
+        h('li', {}, "When you click the map or ask for a forecast, your browser sends that point straight to the agencies' services (USGS, the Bureau of Land Management, Colorado Parks and Wildlife and the National Weather Service), as their own maps do. The locate button uses your location only to move the map."),
+        h('li', {}, 'The site is hosted by Cloudflare and GitHub, which see the usual details of each web request, such as your IP address. On topotrout.com, Cloudflare Web Analytics counts visits without cookies.'),
+        h('li', {}, "TopoTrout doesn't sell or share anything about you. If you send feedback, your message and address are used only to reply. Questions: contact@topotrout.com.")),
       h('p', {class: 's'}, 'TopoTrout is a personal project and is not affiliated with or endorsed by any of these agencies.')];
   }
   function openAbout(from) {
@@ -3434,18 +3450,27 @@ function start() {
       arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName', false))
     ]).then(([a, b]) => { if (t === tok) renderLand(a, b); });
   }
-  // public or private, and for public land the agency. A CPW property (a state wildlife area, a state park, a fishing easement or lease
-  // on private land, leased state trust land) is open to the public, so it counts as public land managed by CPW.
+  // public or private, and for public land the agency, always worded as what the agencies' maps show rather than a ruling. A CPW property
+  // (a state wildlife area, a state park, a fishing easement or lease on private land, leased state trust land) is open to the public
+  // under CPW's rules for that property, so it reads as public access with the property's name and a reminder to check its rules.
+  const ON_BLM = "on BLM's land status map";
   function renderLand(a, b) {
-    const el = $('#r-land'), line = (tone, label, agency) => [h('div', {class: 't'}, h('span', {class: `dot ${tone}`}), label), agency ? h('div', {class: 's'}, agency) : null].filter(Boolean);
+    const el = $('#r-land'), line = (tone, label, ...notes) => [h('div', {class: 't'}, h('span', {class: `dot ${tone}`}), label), ...notes.filter(Boolean).map(n => h('div', {class: 's'}, n))];
     const cpw = b.status === 'fulfilled' ? (b.value.features || [])[0] : null;
-    if (cpw) { el.replaceChildren(...line('ok', 'Public land', 'Colorado Parks and Wildlife')); return; }
+    if (cpw) {
+      const name = String((cpw.properties || {}).PropName || '').trim();
+      el.replaceChildren(...line('ok', 'Public access', name ? `Colorado Parks and Wildlife: ${name}` : 'Colorado Parks and Wildlife',
+        "Some CPW properties allow only walk-in access, only fishing or only certain seasons. Check the property's rules before you go."));
+      return;
+    }
     if (a.status !== 'fulfilled') { pending(el, 'The land status service did not answer.'); return; }
     const f = (a.value.features || [])[0], code = f ? String((f.properties || {}).ADMIN_AGENCY_CODE || 'UND').toUpperCase() : 'UND';
-    if (PRIVATE.has(code)) { el.replaceChildren(...line('bad', 'Private land')); return; }
-    if (code === 'BIA') { el.replaceChildren(...line('warn', 'Tribal land')); return; }
+    // UND: BLM maps no agency here, which nearly always means private land
+    if (code === 'UND') { el.replaceChildren(...line('bad', 'Private land', `No public agency ${ON_BLM}, so treat it as private.`)); return; }
+    if (PRIVATE.has(code)) { el.replaceChildren(...line('bad', 'Private land', `Private ${ON_BLM}. Ask the owner first.`)); return; }
+    if (code === 'BIA') { el.replaceChildren(...line('warn', 'Tribal land', `Tribal ${ON_BLM}. Tribal permits and rules apply.`)); return; }
     const [agency, tone] = AG[code] || [code, 'warn'];
-    el.replaceChildren(...line(tone, 'Public land', agency), ...(code === 'ST' || code === 'STATE' ? [h('div', {class: 's'}, 'Most state trust land is closed to the public unless CPW leases it.')] : []));
+    el.replaceChildren(...line(tone, 'Public land', `${agency}, ${ON_BLM}`, code === 'ST' || code === 'STATE' ? 'Most state trust land is closed to the public unless CPW leases it.' : ''));
   }
   const CLOSBADGE = {m: 'bad', v: 'vol', s: 'ok'};
   const notJustCpw = s => s && !/^cpw fishing closure\.?$/i.test(s) ? s : '';
