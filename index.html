@@ -137,6 +137,7 @@ dialog.about::backdrop{background:rgba(10,16,14,.45)}
 .chip{display:inline-flex;align-items:center;gap:5px}
 .chip img{width:14px;height:14px}
 .src{margin:0;font-size:13px;color:var(--muted)}
+.lnk{padding:0;border:0;background:none;font:inherit;color:var(--water);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 #insp{top:12px;right:12px;width:344px;max-height:calc(100% - 150px);overflow:auto;padding:14px 16px 12px}
 .ih{display:flex;gap:10px;align-items:flex-start;margin-bottom:8px}
 .ihm{flex:1}
@@ -378,7 +379,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="t3d"><i class="mk tilt"></i><span>3D terrain</span><em data-note="t3d"></em></label>
       </div>
     </section>
-    <p class="src">Live public data from USGS, NOAA and the National Weather Service, NASA, NRCS, NIFC, the Forest Service, the Park Service, BLM, Colorado Parks and Wildlife, and Colorado DWR. Check land status, road closures and regulations on the ground.</p>
+    <p class="src">Check land status, road closures and regulations on the ground. <button type="button" class="lnk" id="about-link">About the data</button></p>
   </div>
 </aside>
 
@@ -2815,15 +2816,17 @@ function start() {
         h('li', {}, 'Map display: ', aLink('MapLibre GL JS', 'https://maplibre.org/'), ', open source.')),
       h('p', {class: 's'}, 'Reel Estate is a personal project and is not affiliated with or endorsed by any of these agencies.')];
   }
-  function openAbout() {
+  function openAbout(from) {
     $('#about-b').replaceChildren(...aboutKids());
-    // the browser hands focus back to whatever had it when the page opened: the menu button, not the hidden menu item
-    menuBtn.focus();
+    // the browser hands focus back to whatever had it when the page opened: the footer link, or the menu button rather than the
+    // hidden menu item
+    (from || menuBtn).focus();
     aboutDlg.showModal();
     $('#about-b').scrollTop = 0; aboutDlg.scrollTop = 0;
     $('#about-x').focus();
   }
   $('#about-x').addEventListener('click', () => aboutDlg.close());
+  $('#about-link').addEventListener('click', e => openAbout(e.currentTarget));
   // a click on the backdrop closes it too
   aboutDlg.addEventListener('click', e => { if (e.target === aboutDlg) aboutDlg.close(); });
 
