@@ -406,7 +406,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
     <div class="row"><dt>Weather</dt><dd id="r-wx"></dd></div>
   </dl>
   <div class="ilinks"><a id="i-dir" href="https://www.google.com/maps" target="_blank" rel="noopener">Directions</a></div>
-  <p id="i-example" class="small muted" hidden>Example spot: the Cache la Poudre at the Big South trailhead. Click anywhere to check another.</p>
 </section>
 
 <div id="status" aria-hidden="true"><span id="s-ll">Point at the map</span><span id="s-el"></span></div>
@@ -1507,7 +1506,8 @@ function start() {
   const agoOn = t => { const a = ago(t); return /^[A-Z]/.test(a) ? 'on ' + a : a; };
   const copyTxt = k => dataAt[k] ? ` TopoTrout updated its copy ${agoOn(dataAt[k])}.` : '';
   const EMPTY = {type: 'FeatureCollection', features: []};
-  const EXAMPLE = {lng: -105.80445, lat: 40.62808};
+  // Colorado's corners: a first visit opens on the whole state, with no spot picked
+  const CO_FIT = [[-109.06, 36.99], [-102.04, 41.0]];
   // the map covers Colorado only: its border (the surveyed lines run within a few hundred feet of these corners), the area the
   // map can pan over (a little past the border, and more to the west so the side panel can't hide the Western Slope), and whether
   // a point is in the state
@@ -1581,11 +1581,9 @@ function start() {
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
     open: {cond: false, fish: false, access: false, wild: false, elev: false}, view: null, names: true};
-  let firstRun = true;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
     if (s && typeof s === 'object') {
-      firstRun = false;
       // the Esri street map ('map') is gone; Topo is the nearest
       if (['map', 'topo', 'sat'].includes(s.base)) st.base = s.base === 'map' ? 'topo' : s.base;
       for (const k in st.open) if (typeof (s.open || {})[k] === 'boolean') st.open[k] = s.open[k];
@@ -2046,14 +2044,21 @@ function start() {
   );
 
   const hadHash = !!location.hash;
-  const startView = (!hadHash && st.view) ? {center: st.view.c, zoom: st.view.z} : {center: [EXAMPLE.lng, EXAMPLE.lat], zoom: 11.5};
+  // a returning visitor starts where they left off; a first visit fits the state in the part of the map the layers panel doesn't cover
+  // (beside it on a laptop, below its title bar on a phone, where it starts folded). A link with a #zoom/lat/lng view overrides both.
+  const phone = matchMedia('(max-width: 640px)').matches;
+  const fitPad = phone ? {top: 72, bottom: 24, left: 16, right: 16} : {top: 32, bottom: 32, left: 372, right: 72};
+  // a portrait phone is too tall for CO_VIEW: zoomed out far enough to fit the state's width, its screen spans about 15 degrees of
+  // latitude, so on phones the map may pan further north and south (everything past the border stays faded)
+  const maxView = phone ? [[CO_VIEW[0][0], 31], [CO_VIEW[1][0], 47]] : CO_VIEW;
+  const startView = (!hadHash && st.view) ? {center: st.view.c, zoom: st.view.z} : {bounds: CO_FIT, fitBoundsOptions: {padding: fitPad}};
   // label glyphs are served with the page (vendor/glyphs). A copy opened straight from disk can't fetch files, so it uses MapLibre's demo server;
   // if a range is missing anyway, MapLibre draws those letters itself with a local font
   const GLYPHS = location.protocol === 'file:' ? 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf' : `${new URL('vendor/glyphs/', location.href).href}{fontstack}/{range}.pbf`;
   let map;
   try {
     map = new maplibregl.Map({container: 'map', style: {version: 8, glyphs: GLYPHS, sources, layers},
-      center: startView.center, zoom: startView.zoom, minZoom: 4.5, maxZoom: 18, maxBounds: CO_VIEW, maxPitch: 75, hash: true, attributionControl: {compact: true}});
+      ...startView, minZoom: 4.5, maxZoom: 18, maxBounds: maxView, maxPitch: 75, hash: true, attributionControl: {compact: true}});
   } catch (e) {
     console.error(e);
     fatal(/worker|blob/i.test(String(e && (e.message || e))) ? OPEN_IT : 'This browser could not start the map. WebGL may be turned off.');
@@ -3357,7 +3362,7 @@ function start() {
     LG: ['Local government', 'warn'], LOC: ['Local government', 'warn']};
   const PRIVATE = new Set(['PVT', 'UND']);
 
-  function inspect(ll, feat, example) {
+  function inspect(ll, feat) {
     const t = ++tok;
     lastLL = ll;
     map.getSource('pin').setData(fc([{type: 'Feature', geometry: {type: 'Point', coordinates: [ll.lng, ll.lat]}, properties: {}}]));
@@ -3365,7 +3370,6 @@ function start() {
     $('#insp').hidden = false;
     $('#insp').scrollTop = 0;
     document.body.classList.add('insp-open');
-    $('#i-example').hidden = !example;
     $('#i-ll').textContent = `${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
     $('#i-elev').textContent = '…';
     $('#i-dir').href = `https://www.google.com/maps/dir/?api=1&destination=${ll.lat.toFixed(6)},${ll.lng.toFixed(6)}`;
@@ -3824,7 +3828,7 @@ function start() {
     }
     if (f && f.geometry && f.geometry.type === 'Point' && !inCO(...f.geometry.coordinates)) f = null;
     const pt = f && f.geometry && f.geometry.type === 'Point' ? {lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]} : {lng: e.lngLat.lng, lat: e.lngLat.lat};
-    inspect(pt, f, false);
+    inspect(pt, f);
   });
   for (const id of CLICKABLE) {
     map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -3902,7 +3906,7 @@ function start() {
     qEl.blur();
     if (matchMedia('(max-width: 640px)').matches) setPanel(false);
     map.easeTo({center: [c.lng, c.lat], zoom: Math.max(map.getZoom(), 13.5), duration: 900});
-    inspect({lng: c.lng, lat: c.lat}, null, false);
+    inspect({lng: c.lng, lat: c.lat}, null);
   }
 
   // ---------- search CPW's own list of waters ----------
@@ -3978,7 +3982,6 @@ function start() {
     syncUI(); updateNotes();
     loadGold(); loadSpots(); loadGauges(); refreshVec();
     for (const k in LOADERS) if (isOn(k)) ensure(k);
-    if (firstRun && !hadHash) inspect(EXAMPLE, null, true);
   });
   map.on('styleimagemissing', () => { try { addIcons(); } catch (e) { /* drawn on load */ } });
   map.on('zoomend', updateNotes);
