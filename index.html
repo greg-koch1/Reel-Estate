@@ -308,7 +308,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="cutt"><i class="mk cutt"></i><span>Native cutthroat waters</span><em data-note="cutt"></em></label>
         <div data-key="cutt" hidden>
           <div class="key"><span class="chip"><i class="band" style="--c:#c2255c"></i>Cutthroat crucial habitat</span><span class="chip"><i class="band" style="--c:#f06595"></i>Other native fish waters</span></div>
-          <p class="cap">Colorado Parks and Wildlife designations, drawn as the stream plus 500 ft on each side. Dots mark cutthroat habitat when you're zoomed out. Check the regulations before you keep a fish.</p>
+          <p class="cap">Colorado Parks and Wildlife designations, drawn as the stream plus 500 ft on each side. Dots mark cutthroat habitat when you're zoomed out. Check local regulations before you fish.</p>
         </div>
         <label class="it"><input type="checkbox" data-l="ans"><i class="mk ans"></i><span>Invasive species in the water</span><em data-note="ans"></em></label>
         <div data-key="ans" hidden>
@@ -1672,7 +1672,7 @@ function start() {
   const CUTCOL = {ct: '#c2255c', ctLine: '#a61e4d', ns: '#f06595'};
   const SNOWRAMP = ['#a5d8ff', '#4dabf7', '#1971c2'];
   const snowBand = v => v < 34 ? 0 : v < 67 ? 1 : 2;
-  // fishing closures: m mandatory, v voluntary, s emergency fish salvage (limits lifted)
+  // fishing closures: m mandatory, v voluntary, s emergency fish salvage (the usual rules changed)
   const CLOSCOL = {m: '#c92a2a', v: '#e67700', s: '#2f9e44'};
   const CLOSTAG = {m: 'Closed to fishing', v: 'Voluntary closure', s: 'Fish salvage'};
   const CLOSCARD = {m: 'Mandatory fishing closure', v: 'Voluntary fishing closure', s: 'Emergency fish salvage'};
@@ -2736,12 +2736,12 @@ function start() {
       src: [ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]], upd: 'Changes when the CPW Commission designates new Gold Medal water. TopoTrout refreshes its copy daily.',
       note: 'CPW often adds special rules on Gold Medal water to manage fishing pressure, so check the regulations.',
       live: () => goldFC.features.length ? `${goldFC.features.length} stream stretches and ${goldLakeFC.features.length} lakes.${copyTxt('gold')}` : ''},
-    regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only, catch and release, or different bag and size limits. The map shows where they apply; the rules themselves are in the CPW regulations.',
+    regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only. The map shows where they apply; check the CPW regulations for the rules.',
       src: [['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'], ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]],
       upd: 'Updated by CPW as regulations change.', note: 'The official regulations, not this map, are what wardens enforce.'},
     cutt: {what: "Colorado Parks and Wildlife's high-priority habitat for native fish: Cutthroat Trout Designated Crucial Habitat (dark) and Native Species Conservation Waters (light), each mapped as the stream plus 500 ft on each side.",
       src: [['Colorado Parks and Wildlife', 'https://cpw.state.co.us/']], feeds: [['CPW high-priority habitat service', SVC.hph]],
-      upd: 'The current version is dated December 2025.', note: 'Check the regulations before you keep a fish.',
+      upd: 'The current version is dated December 2025.', note: 'Check local regulations before you fish.',
       live: () => cuttCount ? `${cuttCount} cutthroat habitat areas statewide.` : ''},
     ans: {what: "Waters where Colorado Parks and Wildlife has confirmed a prohibited invasive species: New Zealand mudsnails, zebra mussels, rusty crayfish and Eurasian watermilfoil. CPW maps one point for each place it found them, so a dot marks the water rather than the exact spot. Teal squares are CPW's wader and boat cleaning stations, many of them at fly shops. Click a dot for the species and the year.",
       src: [['CPW aquatic nuisance species', 'https://cpw.state.co.us/aquatic-nuisance-species'], ['CPW invasive species map', 'https://cpw.maps.arcgis.com/apps/instant/interactivelegend/index.html?appid=3626bb1676194ad4a180dc65f3112308'], ['Clean your gear', 'https://cpw.state.co.us/activities/clean-your-gear']],
@@ -2749,7 +2749,7 @@ function start() {
       upd: 'CPW adds places as it confirms new finds. TopoTrout refreshes its copy daily.',
       note: 'These species are very hard to get rid of once they reach a water. Mudsnails are tiny and ride on waders, boots and dogs, so clean, drain and dry everything before your next water.',
       live: () => ansState === 'ok' ? ansLive() : ansState === 'failed' ? 'The invasive species service did not answer.' : ''},
-    closures: {what: "Fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage lifts bag and possession limits, and sometimes other rules, where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained. Click one for the details and the notice.",
+    closures: {what: "Fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage changes the usual fishing rules where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained; CPW's notice says what's allowed. Click one for the details and the notice.",
       src: [['CPW fishing page', 'https://cpw.state.co.us/fishing'], ATLAS], feeds: [['CPW closures and salvages service', SVC.closures]],
       upd: 'CPW edits the list by hand as closures and salvages start and end. TopoTrout checks it about once an hour.',
       note: "A closure can stay listed after it's lifted, or start before it's mapped, so read the notice. Closures whose listed end date has passed are hidden here.",
@@ -3293,7 +3293,7 @@ function start() {
     if (sw && ICONURL['rc-th']) { sw.style.backgroundImage = `url("${ICONURL['rc-th']}")`; sw.classList.add('img'); }
     const img = id => ICONURL[id] ? h('img', {src: ICONURL[id], alt: ''}) : null;
     $('#closkey').replaceChildren(h('span', {class: 'chip'}, h('i', {style: `--c:${CLOSCOL.m}`}), 'Closed stretch'), h('span', {class: 'chip'}, h('i', {class: 'dash', style: `--c:${CLOSCOL.v}`}), 'Voluntary stretch'),
-      h('span', {class: 'chip'}, img('cl-m'), 'Closed'), h('span', {class: 'chip'}, img('cl-v'), 'Voluntary'), h('span', {class: 'chip'}, img('cl-s'), 'Salvage, limits lifted'));
+      h('span', {class: 'chip'}, img('cl-m'), 'Closed'), h('span', {class: 'chip'}, img('cl-v'), 'Voluntary'), h('span', {class: 'chip'}, img('cl-s'), 'Salvage'));
     $('#anskey').replaceChildren(...ANSORDER.slice(0, 4).map(k => h('span', {class: 'chip'}, h('span', {class: 'dot', style: `background:${ANSSP[k].col};margin:0`}), ANSSP[k].label)),
       h('span', {class: 'chip'}, img('an-wash'), 'Cleaning station'));
   }
@@ -3555,7 +3555,8 @@ function start() {
   }
   function closureCard(c) {
     if (!c) return;
-    const when = closWhen(c), why = notJustCpw(c.reason);
+    // a salvage's reason text is about catch limits; the card stays general and points to the notice instead
+    const when = closWhen(c), why = c.c === 's' ? 'The usual fishing rules are changed here. Check local regulations and CPW\'s notice before you fish.' : notJustCpw(c.reason);
     featBox(h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSCARD[c.c]), h('h2', {}, c.water), c.loc ? h('div', {class: 's'}, c.loc) : null,
       h('div', {class: 's'}, when[0].toUpperCase() + when.slice(1)), why ? h('div', {class: 's'}, why) : null,
       c.url ? h('a', {href: c.url, target: '_blank', rel: 'noopener'}, /cpw\.state\.co\.us/i.test(c.url) ? 'CPW notice' : 'Notice') : null);
