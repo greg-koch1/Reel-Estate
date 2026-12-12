@@ -417,7 +417,9 @@ var ReelData = (function () {
   const V = 1;
   const SVC = {
     usfs: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_TrailNFSPublish_01/MapServer',
-    nps: 'https://mapservices.nps.gov/arcgis/rest/services/NationalDatasets/NPS_Public_Trails/MapServer',
+    // the federal GeoPlatform copy of the Park Service's public trails (September 2026): in December 2026 the Park Service's own service
+    // (mapservices.nps.gov …/NationalDatasets/NPS_Public_Trails) dropped about two thirds of its trails, Rocky Mountain National Park's among them
+    nps: 'https://services2.arcgis.com/FiaPA4ga0iQKduv3/arcgis/rest/services/National_Park_Service_Trails/FeatureServer',
     tnm: 'https://carto.nationalmap.gov/arcgis/rest/services/transportation/MapServer',
     gnis: 'https://carto.nationalmap.gov/arcgis/rest/services/geonames/MapServer',
     nhd: 'https://hydro.nationalmap.gov/arcgis/rest/services/nhd/MapServer',
@@ -2639,7 +2641,7 @@ function start() {
     usfs: {what: 'National Forest System trails with names and numbers, from the Forest Service. Shown when you zoom in.',
       feeds: [['USFS trails map service', SVC.usfs]], upd: "Published from the Forest Service's trail records.", note: "Closures and trail conditions aren't included."},
     nps: {what: 'Trails in national parks and monuments, such as Rocky Mountain and Black Canyon of the Gunnison, from the National Park Service public trails dataset. Shown when you zoom in.',
-      feeds: [['NPS public trails service', SVC.nps]], upd: 'Published by the Park Service.', note: 'Park rules apply on top of state fishing rules.'},
+      feeds: [['GeoPlatform copy of the NPS public trails', SVC.nps]], upd: "Published by the Park Service. Reel Estate uses the federal GeoPlatform copy from September 2026, because in December 2026 the Park Service's own service dropped many parks' trails, Rocky Mountain's among them.", note: 'Park rules apply on top of state fishing rules.'},
     other: {what: 'Trails run by BLM, the state, counties, cities and others, from the USGS National Digital Trails dataset, drawn as map images. Shown when you zoom in.',
       src: [['USGS National Digital Trails', 'https://www.usgs.gov/national-digital-trails/data']], feeds: [['The National Map transportation service', SVC.tnm]],
       upd: 'USGS refreshes federal trail data every 1–3 years and other sources every 3–5 years.'},
