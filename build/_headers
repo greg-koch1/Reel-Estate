@@ -1,0 +1,23 @@
+# Response headers for the Cloudflare copy of the site (copied to _site/_headers by the workflow; GitHub Pages doesn't read it).
+# Everything else keeps Cloudflare's default, which has browsers check back each time (cheap: an unchanged file answers 304), so an
+# hourly data rebuild shows up on the next visit.
+
+# the map library and its stylesheet: the version is in the path, so a copy never changes
+/vendor/maplibre-gl/*
+  Cache-Control: public, max-age=31536000, immutable
+/vendor/maplibre-contour/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# label glyphs and the page font: change almost never
+/vendor/glyphs/*
+  Cache-Control: public, max-age=604800
+/vendor/public-sans/*
+  Cache-Control: public, max-age=604800
+
+# the satellite snow map's tiles: each build writes them under a new id
+/data/snow/*
+  Cache-Control: public, max-age=86400
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin

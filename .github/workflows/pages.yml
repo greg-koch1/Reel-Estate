@@ -1,8 +1,10 @@
-# Builds Reel Estate's data files and publishes the site to GitHub Pages.
+# Builds Reel Estate's data files and publishes the site to GitHub Pages and to Cloudflare (topotrout.com, see wrangler.jsonc).
 # Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time and the
 # satellite snow map on the first run after 5 am and after 7 pm (or when started by hand with "Rebuild the daily data files and the
 # snow map too"); otherwise they are copied from the published site.
-# Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions.
+# Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions, and the
+# repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploy. The two deploys are separate jobs, so a
+# problem on one side never stops the other.
 # GitHub pauses scheduled workflows in a public repository after 60 days without activity, so the keepalive job pushes an empty
 # commit to main once the repository has been quiet for 45 days (a push made with the workflow's own token doesn't start a run).
 name: Data and site
@@ -44,9 +46,15 @@ jobs:
         run: |
           cp index.html _site/
           cp -r vendor _site/
+          cp build/_headers _site/
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
+      - uses: actions/upload-artifact@v5
+        with:
+          name: site
+          path: _site
+          retention-days: 1
 
   deploy:
     if: github.ref == 'refs/heads/main'
@@ -61,6 +69,33 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  cloudflare:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: cloudflare
+      url: https://topotrout.com/
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: wrangler.jsonc
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: site
+          path: _site
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # uploads only the files that changed since the last deploy (assets are matched by hash)
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --message "${{ github.event_name }} ${{ github.sha }}"
 
   keepalive:
     if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'

@@ -1166,7 +1166,9 @@ var ReelData = (function () {
   // An archive is read through read(offset, length) → Uint8Array: byte ranges from the tiles site in the page, a file in the tests.
   // pick() turns a tile into one holding a single layer, each feature with its properties plus what add(properties) returns (a feature
   // is dropped when add returns null), so the page can draw the per-tile layers from the archives with the properties its live queries make
-  const TILES = 'https://greg-koch1.github.io/reel-estate-tiles/';
+  // topotrout.com reads them from Cloudflare R2 (tiles.topotrout.com); every other copy, the GitHub Pages site and tests included, from
+  // the GitHub Pages tiles site
+  const TILES = typeof location !== 'undefined' && /(^|\.)topotrout\.com$/.test(location.hostname) ? 'https://tiles.topotrout.com/' : 'https://greg-koch1.github.io/reel-estate-tiles/';
   const pm = (() => {
     const vi = (b, s) => {
       let r = 0, k = 0, x;
