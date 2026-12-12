@@ -1633,8 +1633,16 @@ function start() {
   const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
   const noNames = () => st.base === 'sat' && !st.names;
+  // Rivers drawn from Reel Estate's streams archive (see addRivers): on Topo, which prints its own stream names, and on Satellite with
+  // names off. rivState is '', 'pending', 'tiles' (the archive is in use) or 'live' (it couldn't be read; the USGS drawings stay)
+  let rivState = '';
+  const RIV_IDS = ['riv', 'riv-int'];
+  const rivMode = () => rivState === 'tiles' && (st.base === 'topo' || noNames());
+  // CPW properties, special regulations and other trails wait while their archive opens, so their server pictures aren't asked for too
+  const ovlWait = {};
+  const riverShown = id => id === 'hydro' ? !(rivState === 'tiles' && st.base === 'topo') : id === 'hydro-nl' ? noNames() && rivState !== 'tiles' : !RIV_IDS.includes(id) || rivMode();
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
-  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && (id !== 'hydro-nl' || noNames()) : true;
+  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && (owner[id] !== 'hydro' || riverShown(id)) : true;
   const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
   const CONTOUR = b => b === 'sat' ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
   const HILL = b => b === 'topo' ? 0.2 : 0.45;
@@ -2065,10 +2073,21 @@ function start() {
     errN[k] = (errN[k] || 0) + 1;
     if (errN[k] >= 4 && !errs[k]) { errs[k] = 'trouble loading'; updateNotes(); }
   });
+  // the zoom where a layer starts to show: its earliest visible style layer, each counting its source's own minimum zoom and, for a
+  // source fetched per tile, the zoom where fetching starts
+  function startZoom(k) {
+    let best = Infinity;
+    for (const id of LAY[k].ids) {
+      const L = map.getLayer(id);
+      if (!L || map.getLayoutProperty(id, 'visibility') === 'none') continue;
+      const S = map.getSource(L.source), v = Object.keys(VEC).find(x => VEC[x].src === L.source);
+      best = Math.min(best, Math.max(L.minzoom || 0, (S && S.minzoom) || 0, v && (!tileState[v] || tileState[v] === 'live') ? VEC[v].min : 0));
+    }
+    return best === Infinity ? 0 : best;
+  }
   function updateNotes() {
-    const z = map.getZoom();
-    const hint = {other: z < 10 ? 'zoom in' : '', contour: z < 10 ? 'zoom in' : '', spots: z < 7 ? 'zoom in' : '', rec: z < 8 ? 'zoom in' : '', wtemp: z < 7.5 ? 'zoom in' : ''};
-    for (const k in VEC) if (!VEC[k].lay) hint[k] = z < VEC[k].min ? 'zoom in' : '';
+    const z = map.getZoom(), hint = {};
+    for (const k in LAY) if (LAY[k].ids.length && isOn(k)) hint[k] = z < startZoom(k) ? 'zoom in' : '';
     for (const [k] of WSP) hint[k] = WVAR.some(v => v.sp === k && wv[v.id]) ? '' : 'none picked';
     if (gaugesAt && gaugesState === 'ok') hint.gauges = `updated ${ago(gaugesAt)}`;
     for (const el of $$('[data-note]')) { const k = el.dataset.note; el.textContent = errs[k] || (isOn(k) ? ((busy[k] ? 'loading…' : '') || hint[k] || '') : ''); }
@@ -2118,6 +2137,8 @@ function start() {
     if (WSPNAME[k]) { if (on) wildDefaults(k); applyWild(); }
     if (on) ensureLegend(k);
     if (on) for (const v of Object.keys(TILEKEYS)) if ((VEC[v].lay || v) === k) ensureTiles(v);
+    if (on && OVL[k]) ensureOvl(k);
+    if (on && k === 'hydro') ensureRivers();
     if (on && VEC[k]) refreshVec();
     if (on && LOADERS[k]) ensure(k);
     if (on && k === 'gauges') ensureTrends();
@@ -2193,6 +2214,8 @@ function start() {
     cutt: ['cpw', 'cutthroat'], cutt2: ['cpw', 'native']};
   // the live query's filter, where the archive holds more than the layer shows (small unnamed streams, from zoom 13)
   const TILEFILTER = {slope: ['any', ['has', 'gnis_name'], ['>=', ['get', 'streamorde'], 3]]};
+  // reelpm:// keys whose tiles go to the map whole, and the archive each reads
+  const RAWTILES = {roads: 'roads', rivers: 'streams', cpwtiles: 'cpw', trailtiles: 'trails'};
   const PM_OK = typeof maplibregl.addProtocol === 'function' && typeof DecompressionStream === 'function';
   const tileState = {}, pmArch = new Map(), pmTiles = new Map(), pmFresh = new Map();
   let tilesP = null, tilesMeta = null, pmReg = false;
@@ -2251,8 +2274,9 @@ function start() {
     pmReg = true;
     maplibregl.addProtocol('reelpm', async params => {
       const [, k, z, x, y] = /^reelpm:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url) || [];
-      // the roads archive's tiles go to the map as they are: its two layers already hold just what the labels use
-      if (k === 'roads') { const raw = await pmTile('roads', +z, +x, +y); return {data: (raw || new Uint8Array(0)).slice().buffer}; }
+      // some archives' tiles go to the map as they are (roads, the rivers, CPW properties and regulations, other trails): the style
+      // layers pick the tile layer they draw
+      if (RAWTILES[k]) { const raw = await pmTile(RAWTILES[k], +z, +x, +y); return {data: (raw || new Uint8Array(0)).slice().buffer}; }
       if (!TILEKEYS[k]) throw new Error(`no map tiles for ${params.url}`);
       const raw = await pmTile(TILEKEYS[k][0], +z, +x, +y), S = VEC[k];
       const out = raw ? RD.pm.pick(raw, TILEKEYS[k][1], p => S.props(lc(p))) : new Uint8Array(0);
@@ -2289,8 +2313,112 @@ function start() {
   // what the (i) note says about a layer drawn from the tiles
   function tilesInfo(k) {
     const v = Object.keys(TILEKEYS).find(x => (VEC[x].lay || x) === k && tileState[x] === 'tiles');
-    const a = v && tilesMeta && tilesMeta.archives[TILEKEYS[v][0]];
+    const arch = v ? TILEKEYS[v][0] : OVL[k] && ovlState[k] === 'tiles' ? OVL[k].arch : k === 'hydro' && rivMode() ? 'streams' : null;
+    const a = arch && tilesMeta && tilesMeta.archives[arch];
     return a ? {feed: ['Reel Estate map tiles', `${RD.url.TILES}`], txt: `Drawn from Reel Estate's copy, made ${dateTxt(a.built)}${a.built.slice(0, 4) === String(new Date().getFullYear()) ? '' : `, ${a.built.slice(0, 4)}`}.`} : null;
+  }
+
+  // ---------- rivers drawn from the streams archive ----------
+  // USGS prints stream and lake names into its rivers pictures, and Topo prints its own, so on Topo every name showed twice; the
+  // nameless USGS drawing used on Satellite with names off is drawn by a server that can stall. So on Topo and on Satellite with names
+  // off, the page draws the streams itself from its copy of NHDPlus HR (zoom 9 in; small unnamed streams from 13), without names:
+  // perennial streams solid, intermittent and ephemeral ones dashed, wider for bigger streams. Below zoom 9 Topo's own rivers show,
+  // and Satellite with names off keeps the USGS rivers. Satellite with names keeps the USGS rivers and their names.
+  const RIVCOL = b => b === 'sat' ? '#6cc0ff' : '#2f7fc6';
+  const RIVW = ['interpolate', ['linear'], ['zoom'],
+    9, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.5, 4, 0.8, 7, 2],
+    13, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.8, 4, 1.5, 7, 3],
+    16, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 1.3, 4, 2.4, 7, 4.5]];
+  // NHD feature codes: 46003 intermittent and 46007 ephemeral streams; underground conduits and pipelines (42000s) aren't drawn
+  const RIVINT = ['match', ['get', 'fcode'], [46003, 46007], true, false];
+  const RIVSKIP = ['all', ['>=', ['get', 'fcode'], 42000], ['<', ['get', 'fcode'], 43000]];
+  function applyRivers() {
+    map.setLayerZoomRange('hydro', 0, noNames() ? (rivState === 'tiles' ? 9 : 10) : 24);
+    for (const id of ['hydro', 'hydro-nl', ...RIV_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
+    for (const id of RIV_IDS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', RIVCOL(st.base));
+  }
+  function addRivers(a) {
+    pmProtocol();
+    map.addSource('riv', {type: 'vector', tiles: ['reelpm://rivers/{z}/{x}/{y}'], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: 'USGS NHDPlus High Resolution'});
+    SRC2KEY.riv = 'hydro';
+    const base = {type: 'line', source: 'riv', 'source-layer': 'flowlines', minzoom: a.minzoom, layout: {visibility: 'none', 'line-cap': 'round', 'line-join': 'round'}};
+    map.addLayer({...base, id: 'riv', filter: ['all', ['!', RIVINT], ['!', RIVSKIP]], paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW}}, 'hydro');
+    map.addLayer({...base, id: 'riv-int', layout: {...base.layout, 'line-cap': 'butt'}, filter: RIVINT, paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW, 'line-dasharray': [3, 2]}}, 'hydro');
+    for (const id of RIV_IDS) { owner[id] = 'hydro'; LAY.hydro.ids.push(id); }
+  }
+  function ensureRivers() {
+    if (rivState || !PM_OK || typeof map.getLayersOrder !== 'function' || !isOn('hydro') || !(st.base === 'topo' || noNames())) return;
+    rivState = 'pending';
+    pmOpen('streams').then(ar => {
+      rivState = 'live';
+      if (ar && tilesMeta) {
+        try { addRivers(tilesMeta.archives.streams); rivState = 'tiles'; } catch (e) { console.warn('map tiles (rivers):', e); }
+      }
+      applyRivers(); updateNotes();
+    });
+  }
+
+  // ---------- CPW properties, special regulations and other trails drawn from the map tiles ----------
+  // These were pictures CPW's and USGS's servers drew on request, slow when zoomed out and stuck when a server struggles. With the
+  // archives they're vector layers in the services' own colors (read from their renderers in December 2026); without them, the
+  // pictures stay.
+  // CPW's special regulation end marker (FishingInfo2025 layers 19, 24 and 29: 9×19 pt to 12×26 pt, rotated by ANGLE clockwise from north)
+  const REGS_END = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAaCAYAAACD+r1hAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABDklEQVQ4jcXRP04CURDH8U8CxgsYE2io9AJr4x3WxFNg4wG8ipzAHi9hsZWdgPgnLo1aYGEhRovdhWV5i1gYp3nz5s135vfLa/plNP8FiHCEFnpI1gH9BnEHz5jSxWU+YAXo7hKfoY1P9HFBjHOcrACneTM0cIwxrrJNS0AbUSdgaC8Dip60AFJ4w3YFmFbuZUnJgGin0jDKjkkxdAm4ITosFb5wm6X90IbeIDM3jxTviw0rgDt8YGtZTu2GZMZkTGs/LwxLb8ENuY+4AG4rzSEgHeTJDPcbAHPjDzI/SoaDkl7xImw4BJD/x3Axfa0k8h8fBfTXAb1ruk9Znm4CJI8cBOq1QFDKT0Bt/D3wDewUSrNWtsEuAAAAAElFTkSuQmCC';
+  const CPWTYPE = (pairs, other) => ['match', ['get', 'PropType'], ...pairs.flat(), other];
+  const OVL = {
+    cpw: {arch: 'cpw', key: 'cpwtiles', raster: 'cpw', attribution: 'Colorado Parks and Wildlife', layers: () => [
+      {id: 'cpw-fill', type: 'fill', 'source-layer': 'cpw_land', paint: {
+        'fill-color': CPWTYPE([['SP', '#73dfff'], ['Fishing Access', '#b4d79e'], ['SWA', '#a900e6'], ['Recreation Area', '#d68589']], '#bed2ff'),
+        'fill-opacity': CPWTYPE([['SWA', 0.16]], 0.4)}},
+      {id: 'cpw-line', type: 'line', 'source-layer': 'cpw_land', paint: {
+        'line-color': CPWTYPE([['Fishing Access', '#828282'], ['Recreation Area', '#894444']], '#343434'),
+        'line-width': CPWTYPE([['Fishing Access', 1.7], ['Recreation Area', 1.7]], 0.7), 'line-opacity': 0.8}}]},
+    regs: {arch: 'cpw', key: 'cpwtiles', raster: 'regs', attribution: 'Colorado Parks and Wildlife', icon: ['regs-end', REGS_END], layers: () => {
+      const area = sl => ({type: 'fill', 'source-layer': sl, minzoom: 7, paint: {'fill-color': '#d79e9e', 'fill-opacity': 0.9, 'fill-outline-color': ['step', ['zoom'], '#d79e9e', 9, '#828282']}});
+      return [{id: 'regs-lake', ...area('regs_lakes')}, {id: 'regs-prop', ...area('regs_properties')},
+        {id: 'regs-line', type: 'line', 'source-layer': 'regs_streams', minzoom: 7, layout: {'line-cap': 'round', 'line-join': 'round'},
+          paint: {'line-color': '#cd6666', 'line-opacity': 0.9, 'line-width': ['step', ['zoom'], 2, 13, 2.7]}},
+        {id: 'regs-end', type: 'symbol', 'source-layer': 'regs_ends', minzoom: 11, layout: {'icon-image': 'regs-end', 'icon-rotate': ['coalesce', ['get', 'ANGLE'], 0],
+          'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': [0, -7.9],
+          'icon-size': ['step', ['zoom'], 1, 13, 1.13, 14, 1.35]}}];
+    }},
+    other: {arch: 'trails', key: 'trailtiles', raster: 'other', attribution: 'USGS National Digital Trails', layers: () => [
+      {id: 'other-line', type: 'line', 'source-layer': 'tnm', minzoom: 10, layout: {'line-cap': 'round', 'line-join': 'round'},
+        paint: {'line-color': '#e64c00', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 14, 1.4, 17, 2.4]}}]}
+  };
+  const ovlState = {};
+  const loadImg = url => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
+  // swap the layer's picture for its vector layers, in the same place in the style
+  async function useOvl(k, a) {
+    const O = OVL[k], src = `pmo-${k}`;
+    if (O.icon && !map.hasImage(O.icon[0])) map.addImage(O.icon[0], await loadImg(O.icon[1]));
+    pmProtocol();
+    if (!map.getSource(src)) map.addSource(src, {type: 'vector', tiles: [`reelpm://${O.key}/{z}/{x}/{y}`], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: O.attribution});
+    SRC2KEY[src] = k;
+    const ids = [];
+    for (const L of O.layers()) {
+      owner[L.id] = k; ids.push(L.id);
+      map.addLayer({...L, source: src, layout: {...(L.layout || {}), visibility: 'none'}}, O.raster);
+    }
+    map.removeLayer(O.raster);
+    delete owner[O.raster];
+    LAY[k].ids = ids;
+    for (const id of ids) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
+  }
+  function ensureOvl(k) {
+    if (!PM_OK || ovlState[k] || typeof map.getLayersOrder !== 'function') return;
+    ovlState[k] = 'pending';
+    ovlWait[k] = true;
+    for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
+    pmOpen(OVL[k].arch).then(async ar => {
+      ovlState[k] = 'live';
+      if (ar && tilesMeta && map.getLayer(OVL[k].raster)) {
+        try { await useOvl(k, tilesMeta.archives[OVL[k].arch]); ovlState[k] = 'tiles'; } catch (e) { console.warn(`map tiles (${k}):`, e); }
+      }
+      ovlWait[k] = false;
+      for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
+      updateNotes();
+    });
   }
 
   // ---------- wildlife layers: each CPW layer loads statewide once, the first time it's picked, simplified to about 40 m ----------
@@ -2505,8 +2633,8 @@ function start() {
   }
   function setNamesVis() {
     for (const id of ['b-topo', 'b-sat', 'b-roads', ...NAME_IDS, ...ROAD_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
-    map.setLayerZoomRange('hydro', 0, noNames() ? 10 : 24);
-    map.setLayoutProperty('hydro-nl', 'visibility', shown('hydro-nl') ? 'visible' : 'none');
+    applyRivers();
+    ensureRivers();
     refreshLabels(true);
   }
   function setBase(b) {
@@ -2525,7 +2653,7 @@ function start() {
   for (const b of $$('[data-base]')) b.addEventListener('click', () => setBase(b.dataset.base));
   $('#names').addEventListener('change', e => { st.names = e.target.checked; setNamesVis(); syncUI(); save(); });
   map.on('moveend', () => refreshLabels());
-  map.on('load', () => refreshLabels(true));
+  map.on('load', () => { refreshLabels(true); ensureRivers(); });
   for (const cb of $$('[data-g]')) cb.addEventListener('change', () => {
     st.g[cb.dataset.g] = cb.checked;
     for (const k in LAY) if (LAY[k].g === cb.dataset.g) applyLayer(k);
@@ -2565,9 +2693,9 @@ function start() {
       live: () => Number.isFinite(wildEdit) ? `CPW last published the species data on ${longDate(wildEdit)}.` : ''};
   }
   const INFO = {
-    hydro: {what: 'Rivers, creeks, lakes and reservoirs from the USGS National Hydrography Dataset, drawn as map images by The National Map.',
+    hydro: {what: "Rivers, creeks, lakes and reservoirs from the USGS National Hydrography Dataset. On Satellite with names on, The National Map's drawing with its stream and lake names. On Topo, which prints its own names, and on Satellite with names off, Reel Estate draws the streams itself from its copy of NHDPlus High Resolution, without names, from zoom 9 in: dashed lines are streams that don't flow all year.",
       src: [['USGS National Hydrography Dataset', 'https://www.usgs.gov/national-hydrography/national-hydrography-dataset']],
-      feeds: [['USGS Hydro map service', 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer'], ['USGS NHD map service (Satellite with names off)', SVC.nhd]],
+      feeds: [['USGS Hydro map service', 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer'], ['USGS NHD map service (Satellite with names off, when Reel Estate\'s copy can\'t load)', SVC.nhd]],
       upd: 'Maintained by USGS. The mapped streams rarely change.', note: "A blue line doesn't mean water flows all year, or that you can legally reach it."},
     gauges: {what: "The latest flow in cubic feet per second at USGS and Colorado Division of Water Resources (DWR) gauges. The color ranks today's flow against the same date in past years from USGS daily statistics: much below is the lowest 10%, below 10–25%, normal 25–75%, above 75–90% and much above the top 10%. ▲ or ▼ means the flow changed at least 10% (and 1 cfs) since this time yesterday. Click a gauge for a 7-day graph and any National Weather Service river forecast.",
       src: [USGSWD, DWRST, ['NOAA National Water Prediction Service', 'https://water.noaa.gov/']],
@@ -2642,7 +2770,7 @@ function start() {
       feeds: [['USFS trails map service', SVC.usfs]], upd: "Published from the Forest Service's trail records.", note: "Closures and trail conditions aren't included."},
     nps: {what: 'Trails in national parks and monuments, such as Rocky Mountain and Black Canyon of the Gunnison, from the National Park Service public trails dataset. Shown when you zoom in.',
       feeds: [['GeoPlatform copy of the NPS public trails', SVC.nps]], upd: "Published by the Park Service. Reel Estate uses the federal GeoPlatform copy from September 2026, because in December 2026 the Park Service's own service dropped many parks' trails, Rocky Mountain's among them.", note: 'Park rules apply on top of state fishing rules.'},
-    other: {what: 'Trails run by BLM, the state, counties, cities and others, from the USGS National Digital Trails dataset, drawn as map images. Shown when you zoom in.',
+    other: {what: 'Trails run by BLM, the state, counties, cities and others, from the USGS National Digital Trails dataset. Shown when you zoom in.',
       src: [['USGS National Digital Trails', 'https://www.usgs.gov/national-digital-trails/data']], feeds: [['The National Map transportation service', SVC.tnm]],
       upd: 'USGS refreshes federal trail data every 1–3 years and other sources every 3–5 years.'},
     hill: {what: 'Shading drawn in your browser from elevation tiles, so ridges and valleys stand out.',
