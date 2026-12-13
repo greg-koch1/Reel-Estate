@@ -1,0 +1,60 @@
+# Tests
+
+Offline tests for the map page (`index.html`), the data build (`build/build.mjs`), the GitHub workflow and the hourly cron Worker (`cron/worker.js`). Nothing here calls a real agency service: every USGS, DWR, NOAA, NRCS, CPW, USFS, NASA GIBS and USGS National Map request is answered by stand-ins in `fixtures/`, and the browser tests serve the page at `https://reel.test/`.
+
+The tests aren't part of the published site. The workflow only copies `index.html`, `vendor/` and the built `data/` into `_site`.
+
+## Setup
+
+- Node 22 or later (the workflow builds with Node 24).
+- Playwright and its Chromium: `cd tests && npm install && npx playwright install chromium`.
+- Python 3 with Pillow and NumPy (`pip install pillow numpy pyyaml`). `make-fixtures.py` makes the stand-in map tiles the first time a browser test needs them, `snow.test.js` uses Pillow to check PNGs independently, and `data.test.js` reads the workflow with PyYAML.
+- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays` and `tiles`. Those three print SKIP without it. To build it: `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
+
+## Running
+
+```sh
+sh tests/run-all.sh                 # every suite, with a summary at the end
+SUITES="name search" sh tests/run-all.sh
+node tests/search.test.js           # one suite
+```
+
+Each suite prints PASS or FAIL for every check and exits non-zero if one failed. The suites set the Colorado time zone where it matters (DWR sends Colorado clock times without an offset); `run-all.sh` also sets `TZ=America/Denver`.
+
+Optional environment variables:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `SITE` | the repository root | the checkout whose `index.html`, `build/`, `cron/`, `vendor/` and workflow are tested |
+| `PLAYWRIGHT` | `playwright` (from `tests/node_modules`) | path to another Playwright install |
+| `CHROME` | Playwright's own Chromium | path to a Chrome or Chromium binary |
+| `TIPPECANOE` | `tippecanoe` on the PATH | path to tippecanoe |
+| `AUDIT` | `audit/results` in the repository | the gauge audit results, for `gauge-cards` |
+
+## The suites
+
+| Suite | What it covers |
+|---|---|
+| `coords` | `parseCoords()` lifted out of the page: 31 coordinate formats and 18 inputs that must be rejected |
+| `cron` | the hourly Worker asks GitHub to run `pages.yml` on `main`, and fails loudly when it can't |
+| `data` | the shared `reel-data` code, every statewide data set, the build's schedules and fallbacks, the command line, and the workflow file |
+| `name` | visitors see TopoTrout; the code, storage keys and site addresses stay Reel Estate |
+| `legal`, `feedback`, `about` | the menu's three dialogs, the panel footer, freshness wording, focus and keyboard handling, phone fit |
+| `rev1` | the cut-down spot card (land and weather), the menu, the first visit fitting the whole state |
+| `search` | coordinate search in the search box, and CPW name search |
+| `weather` | the National Weather Service forecast on the spot card, including failures and retries |
+| `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species |
+| `gauges` | the gauge edge cases from the December 2026 audit, and what the gauge cards say |
+| `prebuilt` | the page with and without the prebuilt data files gives the same map and cards; stale or bad files are ignored |
+| `snow` | the satellite snow map: shared decoding, the build's composite (checked against Pillow) and the page |
+| `colorado`, `basemaps`, `logo`, `render`, `render-rev1` | the real, self-hosted MapLibre in headless Chromium (software WebGL) with stand-in base map tiles |
+| `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, trails and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
+| `gauge-cards` | replays real gauge cards captured by the audit; needs the `gauge-audit` branch's `audit/results` (set `AUDIT`), and prints SKIP without it |
+
+`prebuilt` compares against the page as it was before the data files existed. It makes `fixtures/index-before.html` from git history (`git show de5554a:index.html`), so it needs a checkout with that commit (not a shallow clone); otherwise it prints SKIP.
+
+Screenshots the browser tests take are written next to them in `tests/` and ignored by git.
+
+## Status (December 13, 2026)
+
+Every suite passes against `main`, with `gauge-cards` run against the `gauge-audit` branch's results. `roads` can fail its zoom-13 shield check once under load and passes on a re-run.

@@ -1,0 +1,6 @@
+# screenshots the browser tests write next to themselves
+*.png
+# stand-in map tiles made by make-fixtures.py, and the page before the data files (made from git history by prebuilt.test.js)
+fixtures/*.png
+fixtures/index-before.html
+node_modules/
