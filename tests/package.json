@@ -1,0 +1,11 @@
+{
+  "name": "reel-estate-tests",
+  "private": true,
+  "description": "Offline tests for the Reel Estate map (index.html), its data build and the hourly cron Worker. See README.md.",
+  "scripts": {
+    "test": "sh run-all.sh"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
