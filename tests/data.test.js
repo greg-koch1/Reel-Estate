@@ -46,7 +46,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     for (const url of ['https://topotrout.com/data/gauges.json', RD.url.NWPS, RD.url.AWDB, 'http://dwr.state.co.us/Rest/', 'https://dwr.state.co.us.evil.test/', 'https://evil.test/?u=api.waterdata.usgs.gov']) {
       ok(!/secret/.test(JSON.stringify(await ask(url))), 'key sent to ' + url);
     }
-    for (const status of [401, 403]) {
+    for (const status of [400, 401, 403]) {
       const tries = [], n = {};
       const r = await keyedFetch(async (url, init) => { const k = !!((init && init.headers) || {}).ApiKey; tries.push(k); return {status: k ? status : 200}; }, env, n)(RD.url.DWR, {});
       ok(r.status === 200 && tries.join() === 'true,false' && n.DWR.sent === 1 && n.DWR.refused === 1, JSON.stringify({tries, n}));
