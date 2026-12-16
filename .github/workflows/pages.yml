@@ -42,6 +42,11 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - name: Check the API keys
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+          DWR_API_KEY: ${{ secrets.DWR_API_KEY }}
+        run: node build/check-keys.mjs
       - name: Build the data files
         env:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
