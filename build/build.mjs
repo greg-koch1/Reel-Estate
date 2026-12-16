@@ -25,8 +25,8 @@ export const DAILY_HOUR = 5;
 export const WEEKLY = ['names'];
 // the satellite passes over Colorado land on NASA GIBS through the afternoon; 7 pm catches the day's passes, 5 am any late ones
 export const SNOW_HOURS = [5, 19];
-const SITE = 'https://greg-koch1.github.io/Reel-Estate/';
-const UA = 'ReelEstate-data-build (+https://github.com/greg-koch1/Reel-Estate)';
+const SITE = 'https://topotrout.com/';
+const UA = 'ReelEstate-data-build (+https://topotrout.com/)';
 const H = 36e5;
 
 export function loadReelData(html) {
