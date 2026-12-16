@@ -4,6 +4,7 @@
 # snow map too"); otherwise they are copied from the published site.
 # Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions, and the
 # repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploy.
+# The secrets USGS_API_KEY and DWR_API_KEY raise the agencies' request limits. The build works without them.
 # The old address, greg-koch1.github.io/Reel-Estate, only says the site has moved and sends visitors on (moved/). It has nothing hourly
 # in it, so it is published on pushes to main only.
 # GitHub pauses scheduled workflows in a public repository after 60 days without activity, so the keepalive job pushes an empty
@@ -42,6 +43,9 @@ jobs:
         with:
           node-version: 24
       - name: Build the data files
+        env:
+          USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+          DWR_API_KEY: ${{ secrets.DWR_API_KEY }}
         run: node build/build.mjs --out _site/data --site https://topotrout.com/ ${{ inputs.daily && '--daily' || '' }}
       - name: Add the page and its libraries
         run: |

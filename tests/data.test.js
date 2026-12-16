@@ -35,6 +35,29 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
   // noon in Fort Collins, December 4
   const NOW = Date.parse('2026-12-04T12:00:00-07:00');
 
+  await test('API keys: each goes only to its own agency over https, a refused one is dropped, and none is logged', async () => {
+    const {keyedFetch} = await import(path.join(SITE, 'build', 'build.mjs'));
+    const env = {USGS_API_KEY: ' usgs-secret\n', DWR_API_KEY: 'dwr-secret'}, seen = [], use = {};
+    const f = keyedFetch(async (url, init) => { seen.push({url, h: (init && init.headers) || {}}); return {status: 200, ok: true}; }, env, use);
+    const ask = async url => { seen.length = 0; await f(url, {headers: {'User-Agent': 'x'}}); return seen[0].h; };
+    const u = await ask(`${RD.url.USGS}/continuous/items`), d = await ask(RD.url.DWR);
+    ok(u['X-Api-Key'] === 'usgs-secret' && !u.ApiKey && u['User-Agent'] === 'x', JSON.stringify(u));
+    ok(d.ApiKey === 'dwr-secret' && !d['X-Api-Key'] && d['User-Agent'] === 'x', JSON.stringify(d));
+    for (const url of ['https://topotrout.com/data/gauges.json', RD.url.NWPS, RD.url.AWDB, 'http://dwr.state.co.us/Rest/', 'https://dwr.state.co.us.evil.test/', 'https://evil.test/?u=api.waterdata.usgs.gov']) {
+      ok(!/secret/.test(JSON.stringify(await ask(url))), 'key sent to ' + url);
+    }
+    for (const status of [400, 401, 403]) {
+      const tries = [], n = {};
+      const r = await keyedFetch(async (url, init) => { const k = !!((init && init.headers) || {}).ApiKey; tries.push(k); return {status: k ? status : 200}; }, env, n)(RD.url.DWR, {});
+      ok(r.status === 200 && tries.join() === 'true,false' && n.DWR.sent === 1 && n.DWR.refused === 1, JSON.stringify({tries, n}));
+    }
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'keys-')), lines = [];
+    const st = await run({out: tmp, site: 'https://site.test/', now: NOW, html: HTML, env, fetchFn: fakeFetch(make(NOW), null, []), log: s => lines.push(s)});
+    ok(st.gauges.state === 'built' && lines.some(s => /API keys: USGS sent [1-9]\d* times, refused 0; DWR sent [1-9]\d* times, refused 0/.test(s)), lines.join('\n'));
+    ok(!/secret/.test(lines.join('\n')) && fs.readdirSync(tmp).filter(x => x.endsWith('.json')).every(x => !/(usgs|dwr)-secret/.test(fs.readFileSync(path.join(tmp, x), 'utf8'))), 'a key in the log or the files');
+    ok(!/usgs_api_key|dwr_api_key/i.test(HTML), 'the page names a key');
+  });
+
   await test('library: the page carries one ReelData block, and the build loads the same code', async () => {
     ok((HTML.match(/<script id="reel-data">/g) || []).length === 1, 'reel-data blocks');
     ok(RD.V === 1 && typeof RD.gauges === 'function' && typeof RD.read.gauges === 'function', 'API');
