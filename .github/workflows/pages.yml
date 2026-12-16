@@ -47,6 +47,11 @@ jobs:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           DWR_API_KEY: ${{ secrets.DWR_API_KEY }}
         run: node build/check-keys.mjs
+      - name: Build with made-up keys
+        env:
+          USGS_API_KEY: not-a-real-key-000
+          DWR_API_KEY: not-a-real-key-000
+        run: node build/build.mjs --out /tmp/bad --site https://topotrout.com/
       - name: Build the data files
         env:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
