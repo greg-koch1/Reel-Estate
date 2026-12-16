@@ -41,8 +41,8 @@ export const KEYS = [
   {name: 'DWR', env: 'DWR_API_KEY', host: 'dwr.state.co.us', header: 'ApiKey'}
 ];
 
-// a fetch that sends each key to its own agency's host, over https, and nowhere else. When an agency refuses a keyed request (401 or
-// 403), the request is sent again without the key, so a key that's wrong or revoked never costs a data set. use[name] counts both
+// a fetch that sends each key to its own agency's host, over https, and nowhere else. When an agency refuses a keyed request (USGS
+// answers 403 to a bad key, DWR 400), the request is sent again without the key, so a key that's wrong or revoked never costs a data set. use[name] counts both
 export function keyedFetch(fetchFn, env, use = {}) {
   const keys = KEYS.map(k => ({...k, value: String(env[k.env] || '').trim()})).filter(k => k.value);
   for (const k of keys) use[k.name] = {sent: 0, refused: 0};
@@ -51,7 +51,7 @@ export function keyedFetch(fetchFn, env, use = {}) {
     if (!k) return fetchFn(url, init);
     use[k.name].sent++;
     const r = await fetchFn(url, {...init, headers: {...(init && init.headers), [k.header]: k.value}});
-    if (r.status !== 401 && r.status !== 403) return r;
+    if (![400, 401, 403].includes(r.status)) return r;
     use[k.name].refused++;
     return fetchFn(url, init);
   };
