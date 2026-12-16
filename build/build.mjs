@@ -35,6 +35,28 @@ export function loadReelData(html) {
   return new Function(`${m[1]}\n;return ReelData;`)();
 }
 
+// Free keys that raise the agencies' request limits, from the environment (repository secrets on GitHub). The page never has them.
+export const KEYS = [
+  {name: 'USGS', env: 'USGS_API_KEY', host: 'api.waterdata.usgs.gov', header: 'X-Api-Key'},
+  {name: 'DWR', env: 'DWR_API_KEY', host: 'dwr.state.co.us', header: 'ApiKey'}
+];
+
+// a fetch that sends each key to its own agency's host, over https, and nowhere else. When an agency refuses a keyed request (401 or
+// 403), the request is sent again without the key, so a key that's wrong or revoked never costs a data set. use[name] counts both
+export function keyedFetch(fetchFn, env, use = {}) {
+  const keys = KEYS.map(k => ({...k, value: String(env[k.env] || '').trim()})).filter(k => k.value);
+  for (const k of keys) use[k.name] = {sent: 0, refused: 0};
+  return async (url, init) => {
+    const u = new URL(url), k = u.protocol === 'https:' && keys.find(x => x.host === u.hostname);
+    if (!k) return fetchFn(url, init);
+    use[k.name].sent++;
+    const r = await fetchFn(url, {...init, headers: {...(init && init.headers), [k.header]: k.value}});
+    if (r.status !== 401 && r.status !== 403) return r;
+    use[k.name].refused++;
+    return fetchFn(url, init);
+  };
+}
+
 // the Colorado date a daily set belongs to: the calendar date from 5 am on, the day before until then
 export function dataDay(ms) {
   const parts = t => Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'})
@@ -94,7 +116,8 @@ const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes
   : name === 'names' ? d.places.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
 
 export async function run(opt) {
-  const {out, site = SITE, daily = false, fetchFn = fetch, log = console.log} = opt;
+  const {out, site = SITE, daily = false, log = console.log} = opt;
+  const keyUse = {}, fetchFn = keyedFetch(opt.fetchFn || fetch, opt.env || process.env, keyUse);
   const now = opt.now || Date.now(), built = new Date(now).toISOString();
   const html = opt.html || readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8');
   const RD = loadReelData(html);
@@ -208,6 +231,9 @@ export async function run(opt) {
 
   const rows = [...HOURLY, ...DAILY, ...WEEKLY, 'snow'].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
   for (const r of rows) log(`${r[0].padEnd(9)} ${r[1].padEnd(8)} ${String(r[2]).padStart(5)} items ${String(r[3]).padStart(5)} KB ${r[4] ? r[4].padStart(5) + ' s' : '       '}  ${r[5]} ${r[6]}`);
+  // what became of each key, never the key itself
+  const keyed = KEYS.map(k => [k, keyUse[k.name]]);
+  log(`API keys: ${keyed.map(([k, n]) => `${k.name} ${n ? `sent ${n.sent} times, refused ${n.refused}` : 'not set'}`).join('; ')}`);
   if (process.env.GITHUB_STEP_SUMMARY && !opt.quiet) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +
       rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n');
@@ -217,6 +243,7 @@ export async function run(opt) {
     const esc = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
     log(`::notice title=Data build::${esc(rows.map(r => `${r[0]} ${r[1]}${r[2] !== '' ? ` (${r[2]})` : ''}`).join(', '))}`);
     for (const r of rows) if (r[1] === 'missing' || r[1] === 'kept' || r[1] === 'partial') log(`::warning title=${r[0]} data ${r[1]}::${esc(r[6] || 'see the build log')}`);
+    for (const [k, n] of keyed) if (n && n.refused) log(`::warning title=${k.name} API key refused::${n.refused} of ${n.sent} requests; they were sent again without it. Check the ${k.env} secret`);
   }
   return status;
 }
