@@ -205,6 +205,10 @@ dialog.tp{width:min(94vw,560px)}
 #s-el{font-weight:700}
 .fatal{left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,420px);padding:16px 18px;font-weight:600}
 .toast{left:50%;top:70px;transform:translateX(-50%);width:min(90vw,380px);padding:10px 14px;font-size:14px;z-index:5}
+.toast b{display:block}
+.toast input{width:100%;height:40px;margin-top:8px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:16px}
+.maplibregl-ctrl-group button.copyview{display:flex;align-items:center;gap:6px;width:auto;height:32px;padding:0 10px 0 8px;color:#333;font-size:13px;font-weight:600}
+.copyview svg{flex:none;width:16px;height:16px}
 [hidden]{display:none!important}
 .scale{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px;margin:0 0 3px 27px;font-size:11.5px;line-height:1.15;color:var(--muted);text-align:center}
 .scale span::before{content:"";display:block;height:6px;border-radius:2px;margin-bottom:3px;background:var(--c)}
@@ -454,7 +458,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
   <div class="ih">
     <div class="ihm">
       <div id="i-elev" class="big">…</div>
-      <div class="ll"><span id="i-ll"></span><button id="i-copy" class="link" type="button">Copy</button></div>
+      <div class="ll"><span id="i-ll"></span><button id="i-copy" class="link" type="button">Copy</button> <button id="i-link" class="link" type="button">Copy link</button></div>
     </div>
     <button id="i-close" class="iconbtn" type="button" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
@@ -1653,10 +1657,39 @@ function start() {
       if (s.names === false) st.names = false;
     }
   } catch (e) { /* storage blocked */ }
+  // ---------- links to a view ----------
+  // "Copy link" writes #zoom/lat/lng (with /bearing/pitch when turned), as MapLibre does, then what it can't hold:
+  //   &on=hydro,hill,gauges  the layers showing   &wild=33,36  the picked CPW layers of the animals among them
+  //   &base=sat  &names=off  Satellite, and its names switched off
+  //   &pin=lat,lng  &card=gauges  the open spot card, and the map layer its feature came from
+  // All of it sits after the #, which browsers don't send to any server. Unknown names are ignored, so an old link keeps working
+  // when a layer is renamed or removed.
+  function readLink(hash) {
+    const [view, ...rest] = String(hash || '').replace(/^#/, '').split('&');
+    if (!rest.length) return null;
+    const q = new URLSearchParams(rest.join('&'));
+    if (!q.has('on')) return null;
+    const nums = (s, n, m) => { const a = String(s || '').split(m).map(x => x.trim() === '' ? NaN : Number(x)); return a.length >= n && a.every(Number.isFinite) ? a : null; };
+    const list = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+    const v = nums(view, 3, '/'), pin = nums(q.get('pin'), 2, ',');
+    return {view: v && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? {zoom: v[0], center: [v[2], v[1]], bearing: v[3] || 0, pitch: v[4] || 0} : null,
+      on: list(q.get('on')).filter(k => Object.hasOwn(st.l, k)), wild: list(q.get('wild')).map(Number),
+      base: q.get('base') === 'sat' ? 'sat' : 'topo', names: q.get('names') !== 'off', pin: pin && inCO(pin[1], pin[0]) ? {lat: pin[0], lng: pin[1]} : null, card: q.get('card') || ''};
+  }
+  const link = readLink(location.hash), linkHash = location.hash;
+  // a link's base map and names setting last for the visit; the visitor's own choice stays saved until they pick one themselves
+  let own = null;
+  if (link) {
+    own = {base: st.base, names: st.names};
+    st.base = link.base; st.names = link.names;
+    for (const k of ['hill', 'hydro']) st.l[k] = link.on.includes(k);
+  }
+  // another such link pasted into an open page changes only the part after the #, so the page has to start over to follow it
+  window.addEventListener('hashchange', () => { if (readLink(location.hash)) location.reload(); });
   // a visitor who last used Satellite with names on: start loading the place names with the page
   if (st.base === 'sat' && st.names) prebuilt('names');
   let saveT = 0;
-  const saved = () => JSON.stringify({base: st.base, open: st.open, view: st.view, names: st.names});
+  const saved = () => JSON.stringify({base: (own || st).base, open: st.open, view: st.view, names: (own || st).names});
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } }, 300); };
   window.addEventListener('pagehide', () => { if (saveT) try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } });
 
@@ -2109,7 +2142,9 @@ function start() {
   // a portrait phone is too tall for CO_VIEW: zoomed out far enough to fit the state's width, its screen spans about 15 degrees of
   // latitude, so on phones the map may pan further north and south (everything past the border stays faded)
   const maxView = phone ? [[CO_VIEW[0][0], 31], [CO_VIEW[1][0], 47]] : CO_VIEW;
-  const startView = (!hadHash && st.view) ? {center: st.view.c, zoom: st.view.z} : {bounds: CO_FIT, fitBoundsOptions: {padding: fitPad}};
+  // a link's view, except one zoomed out to about the whole state: screens differ too much in shape for that, so it fits the state here
+  const linkView = link && link.view && link.view.zoom > (phone ? 6.6 : 6) ? link.view : null;
+  const startView = linkView || (!hadHash && st.view) ? linkView || {center: st.view.c, zoom: st.view.z} : {bounds: CO_FIT, fitBoundsOptions: {padding: fitPad}};
   // label glyphs are served with the page (vendor/glyphs). A copy opened straight from disk can't fetch files, so it uses MapLibre's demo server;
   // if a range is missing anyway, MapLibre draws those letters itself with a local font
   const GLYPHS = location.protocol === 'file:' ? 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf' : `${new URL('vendor/glyphs/', location.href).href}{fontstack}/{range}.pbf`;
@@ -2122,6 +2157,15 @@ function start() {
     fatal(/worker|blob/i.test(String(e && (e.message || e))) ? OPEN_IT : 'This browser could not start the map. WebGL may be turned off.');
     return;
   }
+  const LINK_ICON = () => sv('svg', {viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'},
+    sv('path', {d: 'M10 14a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.5 1.5'}), sv('path', {d: 'M14 10a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.5-1.5'}));
+  map.addControl({
+    onAdd() {
+      const b = h('button', {type: 'button', class: 'copyview', title: 'Copy a link to this map, with its layers', onclick: copyLink}, LINK_ICON(), 'Copy link');
+      return (this.el = h('div', {class: 'maplibregl-ctrl maplibregl-ctrl-group'}, b));
+    },
+    onRemove() { this.el.remove(); }
+  }, 'bottom-right');
   map.addControl(new maplibregl.NavigationControl({visualizePitch: true}), 'bottom-right');
   try {
     const geo = new maplibregl.GeolocateControl({positionOptions: {enableHighAccuracy: true}, trackUserLocation: true});
@@ -2729,8 +2773,8 @@ function start() {
     }
     syncUI(); save();
   }
-  for (const b of $$('[data-base]')) b.addEventListener('click', () => setBase(b.dataset.base));
-  $('#names').addEventListener('change', e => { st.names = e.target.checked; setNamesVis(); syncUI(); save(); });
+  for (const b of $$('[data-base]')) b.addEventListener('click', () => { own = null; setBase(b.dataset.base); });
+  $('#names').addEventListener('change', e => { own = null; st.names = e.target.checked; setNamesVis(); syncUI(); save(); });
   map.on('moveend', () => refreshLabels());
   map.on('load', () => { refreshLabels(true); ensureRivers(); });
   for (const cb of $$('[data-g]')) cb.addEventListener('change', () => {
@@ -3449,7 +3493,8 @@ function start() {
   }
 
   // ---------- spot card: elevation and coordinates, whether the land is public or private, and the weather when asked for ----------
-  let tok = 0, lastLL = null, hlStream = [], hlTrail = [];
+  // the spot card's place, and the map layer of the feature it shows, if any
+  let tok = 0, lastLL = null, cardOf = '', hlStream = [], hlTrail = [];
   const setHL = () => map.getSource('hl').setData({type: 'FeatureCollection', features: [...hlStream, ...hlTrail]});
   const pending = (el, text) => el.replaceChildren(h('span', {class: 'muted'}, text));
   const featBox = (...kids) => $('#i-feat').replaceChildren(h('div', {class: 'feat'}, ...kids));
@@ -3463,6 +3508,7 @@ function start() {
   function inspect(ll, feat) {
     const t = ++tok;
     lastLL = ll;
+    cardOf = feat && feat.layer ? feat.layer.id : '';
     map.getSource('pin').setData(fc([{type: 'Feature', geometry: {type: 'Point', coordinates: [ll.lng, ll.lat]}, properties: {}}]));
     hlStream = []; hlTrail = []; setHL();
     $('#insp').hidden = false;
@@ -3918,7 +3964,7 @@ function start() {
       r.url ? h('a', {href: r.url, target: '_blank', rel: 'noopener'}, 'Site page') : null);
   }
   function closeInspector() {
-    tok++; lastLL = null;
+    tok++; lastLL = null; cardOf = '';
     $('#insp').hidden = true;
     document.body.classList.remove('insp-open');
     map.getSource('pin').setData(EMPTY);
@@ -3931,6 +3977,63 @@ function start() {
     try { await navigator.clipboard.writeText($('#i-ll').textContent); b.textContent = 'Copied'; } catch (e) { b.textContent = 'Copy failed'; }
     setTimeout(() => { b.textContent = 'Copy'; }, 1400);
   });
+  // ---------- Copy link: this view with its layers, base map and open spot card (the format is at readLink) ----------
+  function viewLink() {
+    const c = map.getCenter(), z = map.getZoom(), turn = map.getBearing(), tilt = map.getPitch(), r = (n, d) => String(+n.toFixed(d));
+    const on = Object.keys(LAY).filter(isOn), wild = WVAR.filter(v => isOn(v.sp) && wv[v.id]).map(v => v.id);
+    let s = `#${r(z, 2)}/${r(c.lat, 5)}/${r(c.lng, 5)}${turn || tilt ? `/${r(turn, 1)}/${r(tilt, 0)}` : ''}&on=${on.join(',') || 'none'}`;
+    if (wild.length) s += `&wild=${wild.join(',')}`;
+    if (st.base === 'sat') s += `&base=sat${st.names ? '' : '&names=off'}`;
+    if (lastLL && inCO(lastLL.lng, lastLL.lat)) s += `&pin=${r(lastLL.lat, 5)},${r(lastLL.lng, 5)}${cardOf && isOn(owner[cardOf]) ? `&card=${cardOf}` : ''}`;
+    return `https://topotrout.com/${s}`;
+  }
+  let toastT = 0, toastEl = null;
+  async function copyLink() {
+    const url = viewLink(), pin = /&pin=/.test(url);
+    let ok = true;
+    try { await navigator.clipboard.writeText(url); } catch (e) { ok = false; }
+    clearTimeout(toastT);
+    if (toastEl) toastEl.remove();
+    const box = ok ? null : h('input', {type: 'text', readonly: true, value: url, 'aria-label': 'Link to this map'});
+    toastEl = h('div', {class: 'card toast', role: 'status'}, h('b', {}, ok ? 'Link copied' : 'Copy this link'),
+      ok ? `It opens this map with the same layers${pin ? ' and this spot marked' : ''}.` : "Your browser didn't allow copying, so select the link below.", box);
+    document.body.append(toastEl);
+    if (box) { box.focus(); box.select(); }
+    toastT = setTimeout(() => { toastEl.remove(); toastEl = null; }, ok ? 4000 : 20000);
+  }
+  $('#i-link').addEventListener('click', copyLink);
+  // switch on what the link had on, the way its checkboxes would, then open its spot
+  function followLink() {
+    for (const v of WVAR) if (link.on.includes(v.sp)) { wvSet.add(v.sp); wv[v.id] = link.wild.includes(v.id); }
+    for (const k of link.on) { const cb = $(`[data-l="${k}"]`); if (!(cb && cb.disabled)) { st.l[k] = true; applyLayer(k); } }
+    syncUI(); updateNotes();
+    if (link.pin) {
+      const p = map.project([link.pin.lng, link.pin.lat]), w = innerWidth, ht = innerHeight;
+      // keep the spot clear of the cards: the sheet over the bottom half of a phone, the panels down both sides of a laptop
+      const clear = phone ? p.x > 16 && p.x < w - 16 && p.y > 72 && p.y < ht * 0.5 : p.x > 364 && p.x < w - 368 && p.y > 24 && p.y < ht - 24;
+      if (!clear) map.jumpTo({center: [link.pin.lng, link.pin.lat]}, {linked: true});
+      if (!clear && phone) map.panBy([0, ht * 0.2], {duration: 0});
+      inspect(link.pin, null);
+      if (CLICKABLE.includes(link.card)) openCard(link.card, link.pin);
+    }
+    // MapLibre shortens the address to #zoom/lat/lng as the map starts. Put the whole link back, so a reload or a bookmark still has
+    // the layers, until the visitor moves the map.
+    const c = map.getCenter(), z = map.getZoom();
+    setTimeout(() => { const d = map.getCenter(); if (d.lng === c.lng && d.lat === c.lat && map.getZoom() === z) history.replaceState(history.state, '', linkHash); }, 900);
+  }
+  // the link's gauge, closure or other feature: its card opens as soon as its layer has drawn, unless another spot is opened first
+  function openCard(id, ll) {
+    const t = tok, until = Date.now() + 30000;
+    const timer = setInterval(() => {
+      if (t !== tok || Date.now() > until) { clearInterval(timer); return; }
+      const p = map.project([ll.lng, ll.lat]);
+      const f = map.getLayer(id) && map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], {layers: [id]})[0];
+      if (!f) return;
+      clearInterval(timer);
+      cardOf = id;
+      renderFeature(f);
+    }, 400);
+  }
   const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'gold', 'gold-case', 'goldlake'];
   map.on('click', e => {
     const ids = CLICKABLE.filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
@@ -4086,7 +4189,14 @@ function start() {
   }
 
   // ---------- start ----------
-  map.on('load', () => {
+  // MapLibre says 'load' once every tile and picture in view has come in, and never does if one of Satellite's USGS pictures fails. The
+  // data and a link's layers don't need that, so they start after 5 seconds regardless.
+  let begun = false;
+  map.on('load', begin);
+  map.on('style.load', () => setTimeout(begin, 5000));
+  function begin() {
+    if (begun) return;
+    begun = true;
     try { map.setSky({'sky-color': '#86bdea', 'horizon-color': '#dbe9f4', 'fog-color': '#dbe9f4', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.7, 'fog-ground-blend': 0.25}); } catch (e) { /* older engines */ }
     try { addIcons(); } catch (e) { console.warn('Map symbols', e); }
     fillKeys();
@@ -4096,7 +4206,8 @@ function start() {
     syncUI(); updateNotes();
     loadGold(); loadSpots(); loadGauges(); refreshVec();
     for (const k in LOADERS) if (isOn(k)) ensure(k);
-  });
+    if (link) followLink();
+  }
   map.on('styleimagemissing', () => { try { addIcons(); } catch (e) { /* drawn on load */ } });
   map.on('zoomend', updateNotes);
   map.on('moveend', () => { const c = map.getCenter(); st.view = {c: [+c.lng.toFixed(5), +c.lat.toFixed(5)], z: +map.getZoom().toFixed(2)}; save(); refreshVec(); });
