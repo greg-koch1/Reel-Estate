@@ -1,4 +1,4 @@
-# Response headers for the Cloudflare copy of the site (copied to _site/_headers by the workflow; GitHub Pages doesn't read it).
+# Response headers for topotrout.com (copied to _site/_headers by the workflow).
 # Everything else keeps Cloudflare's default, which has browsers check back each time (cheap: an unchanged file answers 304), so an
 # hourly data rebuild shows up on the next visit.
 
@@ -14,6 +14,10 @@
 /vendor/public-sans/*
   Cache-Control: public, max-age=604800
 
+# public data, readable from any origin: a copy of the page opened from disk reads these files
+/data/*
+  Access-Control-Allow-Origin: *
+
 # the satellite snow map's tiles: each build writes them under a new id
 /data/snow/*
   Cache-Control: public, max-age=86400
@@ -21,3 +25,7 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+
+# the same site on workers.dev is for checks only; keep it out of search results
+https://:version.:subdomain.workers.dev/*
+  X-Robots-Tag: noindex

@@ -1,10 +1,11 @@
-# Builds Reel Estate's data files and publishes the site to GitHub Pages and to Cloudflare (topotrout.com, see wrangler.jsonc).
+# Builds Reel Estate's data files and publishes the site to Cloudflare (topotrout.com, see wrangler.jsonc).
 # Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time and the
 # satellite snow map on the first run after 5 am and after 7 pm (or when started by hand with "Rebuild the daily data files and the
 # snow map too"); otherwise they are copied from the published site.
 # Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions, and the
-# repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploy. The two deploys are separate jobs, so a
-# problem on one side never stops the other.
+# repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploy.
+# The old address, greg-koch1.github.io/Reel-Estate, only says the site has moved and sends visitors on (moved/). It has nothing hourly
+# in it, so it is published on pushes to main only.
 # GitHub pauses scheduled workflows in a public repository after 60 days without activity, so the keepalive job pushes an empty
 # commit to main once the repository has been quiet for 45 days (a push made with the workflow's own token doesn't start a run).
 name: Data and site
@@ -41,15 +42,23 @@ jobs:
         with:
           node-version: 24
       - name: Build the data files
-        run: node build/build.mjs --out _site/data --site https://greg-koch1.github.io/Reel-Estate/ ${{ inputs.daily && '--daily' || '' }}
+        run: node build/build.mjs --out _site/data --site https://topotrout.com/ ${{ inputs.daily && '--daily' || '' }}
       - name: Add the page and its libraries
         run: |
           cp index.html _site/
           cp -r vendor _site/
+          cp -r site/. _site/
           cp build/_headers _site/
+      # GitHub Pages serves 404.html for every other old link, so it is the same page
+      - name: Make the moved page for the old address
+        run: |
+          mkdir _moved
+          cp moved/index.html _moved/index.html
+          cp moved/index.html _moved/404.html
+          cp site/map-view.jpg _moved/
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: _site
+          path: _moved
       - uses: actions/upload-artifact@v5
         with:
           name: site
@@ -57,7 +66,7 @@ jobs:
           retention-days: 1
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
