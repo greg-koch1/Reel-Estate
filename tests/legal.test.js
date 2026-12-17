@@ -90,7 +90,7 @@ const section = (page, id) => page.evaluate(id => { const h = document.getElemen
   await test('Privacy: no accounts or cookies, what goes to the agencies, hosting and cookieless analytics, nothing sold, a contact', async () => {
     const t = await section(A.page, 'terms-privacy');
     for (const re of [/has no accounts and sets no cookies/, /saved only in your own browser/, /your browser sends that point straight to the agencies' services/,
-      /The locate button uses your location only to move the map\./, /hosted by Cloudflare and GitHub/, /Cloudflare Web Analytics counts visits without cookies/,
+      /The locate button uses your location only to move the map\./, /hosted by Cloudflare, which sees/, /Cloudflare Web Analytics counts visits without cookies/,
       /doesn't sell or share anything about you/, /contact@topotrout\.com/]) ok(re.test(t), re + ' in ' + t);
     ok(await A.page.evaluate(() => document.cookie) === '', 'a cookie was set');
     const all = await A.page.$eval('#terms', d => d.outerHTML);

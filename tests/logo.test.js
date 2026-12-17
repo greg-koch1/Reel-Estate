@@ -1,7 +1,8 @@
 // The fish logo and the site icons, with the real, self-hosted MapLibre. Serves the site folder at https://reel.test/ with the stand-in
 // base map tiles from make-fixtures.py, then checks: the header shows the logo beside the title, in the water color (lighter in dark mode),
-// hidden from screen readers and sized for laptop and phone; the page lists an SVG icon, a 32 px PNG and a 180 px home-screen icon, all
-// written into the page (no requests for icon files); each icon decodes and draws the fish; the panel still lays out as before.
+// hidden from screen readers and sized for laptop and phone; the page lists an SVG icon and a 32 px PNG written into the page, and a
+// 180 px home-screen icon that is a file in site/ (published at the root), so opening the page asks for no icon files; each icon decodes
+// and draws the fish; the panel still lays out as before.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path');
@@ -34,7 +35,11 @@ async function open(browser, opts = {}) {
     if (url.startsWith('data:')) return route.continue();
     const u = new URL(url), p = decodeURIComponent(u.pathname);
     reqs.push(u.host + p);
-    if (u.host === 'reel.test') return send(route, path.join(SITE, p === '/' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
+    if (u.host === 'reel.test') {
+      // the workflow copies site/ to the root of the published site
+      const f = path.join(SITE, p === '/' ? 'index.html' : p), g = path.join(SITE, 'site', p);
+      return send(route, !fs.existsSync(f) && fs.existsSync(g) ? g : f, /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
+    }
     if (/USGSTopo/.test(p)) return send(route, path.join(FIX, 'topo.png'));
     if (/USGSHydroCached/.test(p)) return send(route, path.join(FIX, 'hydro.png'));
     if (/elevation-tiles-prod\/terrarium/.test(p)) return send(route, path.join(FIX, 'dem.png'));
@@ -88,20 +93,22 @@ const inkOf = (page, src, size) => page.evaluate(([src, size]) => new Promise((r
     const ink = await inkOf(L.page, s, 152);
     ok(ink.share > 0.08 && ink.share < 0.5, 'ink share ' + ink.share);
   });
-  await test('icons: SVG, 32 px PNG and a 180 px home-screen PNG, all inside the page', async () => {
+  await test('icons: SVG and 32 px PNG inside the page, and a 180 px home-screen PNG from the site folder', async () => {
     const links = await L.page.$$eval('link[rel="icon"], link[rel="apple-touch-icon"]', l => l.map(x => ({rel: x.rel, type: x.type, sizes: x.getAttribute('sizes'), href: x.getAttribute('href')})));
     ok(links.length === 3, JSON.stringify(links.map(l => [l.rel, l.type, l.sizes])));
     const [png, svg, touch] = links;
     ok(png.rel === 'icon' && png.type === 'image/png' && png.sizes === '32x32' && /^data:image\/png;base64,/.test(png.href), 'png link');
     ok(svg.rel === 'icon' && svg.type === 'image/svg+xml' && /^data:image\/svg\+xml,/.test(svg.href), 'svg link');
-    ok(touch.rel === 'apple-touch-icon' && touch.sizes === '180x180' && /^data:image\/png;base64,/.test(touch.href), 'touch link');
+    ok(touch.rel === 'apple-touch-icon' && touch.sizes === '180x180' && touch.href === 'apple-touch-icon.png', 'touch link ' + touch.href.slice(0, 60));
+    // checked before this test loads the home-screen icon itself
+    const asked = L.reqs.filter(r => /favicon|apple-touch|\.ico$/.test(r));
+    ok(!asked.length, 'asked for an icon file: ' + asked);
     const svgText = decodeURIComponent(svg.href.slice('data:image/svg+xml,'.length));
     ok(/prefers-color-scheme:dark/.test(svgText) && /#62b0ee/.test(svgText) && /#1769aa/.test(svgText), 'svg icon has no dark-mode color');
     const p = await inkOf(L.page, png.href, 32), s16 = await inkOf(L.page, svg.href, 16), s64 = await inkOf(L.page, svg.href, 64), t = await inkOf(L.page, touch.href, 180);
     ok(p.w === 32 && p.h === 32 && p.share > 0.15, 'png ' + JSON.stringify(p));
     ok(s16.share > 0.15 && s64.share > 0.15 && s64.rgb[2] > s64.rgb[0] + 60, 'svg ' + JSON.stringify([s16, s64]));
     ok(t.w === 180 && t.h === 180 && t.share > 0.1 && t.share < 0.6, 'touch ' + JSON.stringify(t));
-    ok(!L.reqs.some(r => /favicon|apple-touch|\.ico$/.test(r)), 'asked for an icon file: ' + L.reqs.filter(r => /favicon|apple-touch|\.ico$/.test(r)));
   });
   await test('the panel still lays out: menu and fold buttons on the right, nothing overflowing', async () => {
     const r = await L.page.evaluate(() => {
