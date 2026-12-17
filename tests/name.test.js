@@ -121,7 +121,9 @@ async function openAbout(page) {
     await A.page.waitForTimeout(300);
     const st = await A.page.evaluate(() => ({keys: Object.keys(localStorage), saved: JSON.parse(localStorage.getItem('reel-estate-v1') || '{}')}));
     ok(st.saved.open && st.saved.open.fish === true && !st.keys.some(k => /topo/i.test(k)), JSON.stringify(st));
-    ok(NEW.includes("'https://greg-koch1.github.io/Reel-Estate/'") && NEW.includes("'https://greg-koch1.github.io/reel-estate-tiles/'"), 'site addresses changed');
+    // one public address since December 15, 2026; the github.io tiles site stays for copies of the page that aren't on topotrout.com
+    ok(NEW.includes("'https://topotrout.com/'") && NEW.includes("'https://tiles.topotrout.com/'") && NEW.includes("'https://greg-koch1.github.io/reel-estate-tiles/'"), 'site addresses changed');
+    ok(!/greg-koch1\.github\.io\/Reel-Estate(?!-tiles)/i.test(NEW), 'the page still points at the old github.io address');
     const data = /<script id="reel-data">([\s\S]*?)<\/script>/.exec(NEW)[1];
     ok(!/TopoTrout/.test(data), 'the data code shared with the build mentions TopoTrout');
     const comments = NEW.split('\n').filter(l => /^\s*\/\//.test(l));
