@@ -1,9 +1,13 @@
 # Builds Reel Estate's data files and publishes the site to Cloudflare (topotrout.com, see wrangler.jsonc).
 # Every run rebuilds the gauges and fishing closures; the daily sets are rebuilt on the first run after 5 am Colorado time and the
 # satellite snow map on the first run after 5 am and after 7 pm (or when started by hand with "Rebuild the daily data files and the
-# snow map too"); otherwise they are copied from the published site.
-# Pushes to any branch run the build as a check; only main is published. Needs Settings > Pages > Source: GitHub Actions, and the
-# repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploy.
+# snow map too"); otherwise they are copied from the published site, topotrout.com.
+# Pushes to any branch run the build as a check. main is published to topotrout.com, and dev to dev.topotrout.com, the development
+# copy (wrangler.jsonc's dev environment). Needs Settings > Pages > Source: GitHub Actions, and the repository secrets
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the Cloudflare deploys.
+# dev.topotrout.com gets new data on every push to dev and once a day: after topotrout.com is deployed, the dev-daily job starts a run
+# on dev if none has started since 5 am Colorado time (build/dev-daily.mjs). The hourly runs come only to main.
+# Each site also gets the page as hunt.html, served at /hunt (topotrout.com/hunt, dev.topotrout.com/hunt): the map with the Wildlife section.
 # The secrets USGS_API_KEY and DWR_API_KEY raise the agencies' request limits. The build works without them.
 # The old address, greg-koch1.github.io/Reel-Estate, only says the site has moved and sends visitors on (moved/). It has nothing hourly
 # in it, so it is published on pushes to main only.
@@ -47,9 +51,11 @@ jobs:
           USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
           DWR_API_KEY: ${{ secrets.DWR_API_KEY }}
         run: node build/build.mjs --out _site/data --site https://topotrout.com/ ${{ inputs.daily && '--daily' || '' }}
+      # hunt.html is the same page: at /hunt it shows the Wildlife section (Cloudflare serves hunt.html there and sends /hunt/ to /hunt)
       - name: Add the page and its libraries
         run: |
           cp index.html _site/
+          cp index.html _site/hunt.html
           cp -r vendor _site/
           cp -r site/. _site/
           cp build/_headers _site/
@@ -83,14 +89,15 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v5
 
+  # main goes to topotrout.com (the Worker reel-estate), dev to dev.topotrout.com (reel-estate-dev, wrangler.jsonc's dev environment)
   cloudflare:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
-      name: cloudflare
-      url: https://topotrout.com/
+      name: ${{ github.ref == 'refs/heads/dev' && 'cloudflare-dev' || 'cloudflare' }}
+      url: ${{ github.ref == 'refs/heads/dev' && 'https://dev.topotrout.com/' || 'https://topotrout.com/' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -108,7 +115,44 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --message "${{ github.event_name }} ${{ github.sha }}"
+        run: npx --yes wrangler@4 deploy ${{ github.ref == 'refs/heads/dev' && '--env dev' || '' }} --message "${{ github.event_name }} ${{ github.sha }}"
+      # the first deploy makes dev.topotrout.com and its certificate, which can take a few minutes; it must stay out of search results
+      - name: Check dev.topotrout.com
+        if: github.ref == 'refs/heads/dev'
+        run: |
+          ok=
+          for i in $(seq 1 30); do
+            if curl -sfI -m 15 -o head.txt https://dev.topotrout.com/; then ok=1; break; fi
+            sleep 10
+          done
+          [ -n "$ok" ] || { echo '::error title=dev.topotrout.com::no answer within about 10 minutes of the deploy'; exit 1; }
+          cat head.txt
+          grep -qi '^x-robots-tag: *noindex' head.txt || { echo '::error title=dev.topotrout.com::the X-Robots-Tag noindex header is missing'; exit 1; }
+          # the Wildlife page: hunt.html, served at /hunt
+          code=$(curl -s -m 15 -o /dev/null -w '%{http_code}' https://dev.topotrout.com/hunt)
+          [ "$code" = 200 ] || { echo "::error title=dev.topotrout.com/hunt::HTTP $code"; exit 1; }
+
+  # once a data day, after topotrout.com is deployed, start a run on dev so dev.topotrout.com gets that day's data (build/dev-daily.mjs).
+  # It never fails the run: when GitHub refuses, it leaves a warning and the next hourly run tries again
+  dev-daily:
+    if: github.ref == 'refs/heads/main'
+    needs: cloudflare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: build
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Start the dev build once a day
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node build/dev-daily.mjs
 
   keepalive:
     if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'

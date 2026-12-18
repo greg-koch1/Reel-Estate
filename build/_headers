@@ -29,3 +29,7 @@
 # the same site on workers.dev is for checks only; keep it out of search results
 https://:version.:subdomain.workers.dev/*
   X-Robots-Tag: noindex
+
+# so is the development copy, built from the dev branch (see wrangler.jsonc)
+https://dev.topotrout.com/*
+  X-Robots-Tag: noindex
