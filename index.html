@@ -1563,9 +1563,18 @@ const IN_PREVIEW = /(^|\.)claudeusercontent\.com$/.test(location.hostname) || bl
 // say so, links copied there open there, and About the data expects the daily update
 const DEV = location.hostname === 'dev.topotrout.com';
 if (DEV) { document.title = 'TopoTrout (dev) · Colorado trout water'; $('#devtag').hidden = false; }
+// topotrout.com/hunt (dev.topotrout.com/hunt, or a copy saved as hunt.html) is the same page with the Wildlife section, CPW's species
+// activity mapping, for hunters. Everywhere else the section, its animals, notes and credit are left out. The workflow publishes the page
+// as hunt.html too, which Cloudflare serves at /hunt
+const HUNT = /(^|\/)hunt(\.html)?$/.test(location.pathname);
+if (!HUNT) $('#panel [data-grp="wild"]').remove();
+// a link copied with wildlife layers on, from before they moved to /hunt, opens there
+const TO_HUNT = !HUNT && /^https?:$/.test(location.protocol) && /[#&]on=([^&]*,)?(moose|elk|bear|lion|turkey|rattle)(,|&|$)/.test(location.hash);
+if (TO_HUNT) location.replace(`/hunt${location.search}${location.hash}`);
 const openIt = () => fatal("This preview can't run the map", 'Open topotrout.com in your browser instead.', null, h('a', {class: 'go', href: 'https://topotrout.com/', target: '_blank', rel: 'noopener'}, 'Open topotrout.com'));
 
-if (IN_PREVIEW) openIt();
+if (TO_HUNT) { /* on its way to /hunt */ }
+else if (IN_PREVIEW) openIt();
 else if (!window.maplibregl) fatal("The map didn't load", 'Part of the page is missing, which usually means a weak or blocked internet connection.', ['Check your connection, then try again.', 'If you use an ad or script blocker, allow topotrout.com.']);
 else start();
 
@@ -1671,7 +1680,8 @@ function start() {
   const st = {base: 'topo', g: {top: true, elev: true, cond: true, fish: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
-      moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false},
+      // the Wildlife section's animals, on /hunt only (see HUNT)
+      ...(HUNT ? {moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false} : {})},
     open: {cond: false, fish: false, access: false, wild: false, elev: false}, view: null, names: true};
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
@@ -1749,13 +1759,14 @@ function start() {
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
     rec: {g: 'access', ids: ['rec']},
     spots: {g: 'access', ids: ['spots']},
-    // each animal is one switch; which of its CPW layers show is picked in the list under it (see WVAR)
-    moose: {g: 'wild', ids: []},
-    elk: {g: 'wild', ids: []},
-    bear: {g: 'wild', ids: []},
-    lion: {g: 'wild', ids: []},
-    turkey: {g: 'wild', ids: []},
-    rattle: {g: 'wild', ids: []}
+    // each animal is one switch; which of its CPW layers show is picked in the list under it (see WVAR). On /hunt only (see HUNT)
+    ...(HUNT ? {
+      moose: {g: 'wild', ids: []},
+      elk: {g: 'wild', ids: []},
+      bear: {g: 'wild', ids: []},
+      lion: {g: 'wild', ids: []},
+      turkey: {g: 'wild', ids: []},
+      rattle: {g: 'wild', ids: []}} : {})
   };
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
@@ -1802,7 +1813,8 @@ function start() {
   const ANSORDER = RD.util.ANSORDER;
 
   // ---------- wildlife: CPW species activity mapping. One switch per animal; its CPW layers are picked in the list under it ----------
-  const WSP = [['moose', 'Moose'], ['elk', 'Elk'], ['bear', 'Black bear'], ['lion', 'Mountain lion'], ['turkey', 'Wild turkey'], ['rattle', 'Rattlesnakes']];
+  // Only on /hunt (see HUNT): elsewhere WSP and WVAR are empty, so nothing below draws, lists or loads a wildlife layer
+  const WSP = !HUNT ? [] : [['moose', 'Moose'], ['elk', 'Elk'], ['bear', 'Black bear'], ['lion', 'Mountain lion'], ['turkey', 'Wild turkey'], ['rattle', 'Rattlesnakes']];
   const WSPNAME = Object.fromEntries(WSP);
   // each animal has its own color, and the hatching says what kind of area it is: dots for the overall range, ／ summer, ＼ winter,
   // ✕ severe winter and human conflict, ＋ calving and nesting, — year-round and habitat, | corridors; tighter lines mark concentration areas.
@@ -1846,7 +1858,7 @@ function start() {
   };
   // [CPW layer id, animal, kind, name in the list, name on the map and in the spot card, season as [month, day, month, day] where CPW gives fixed dates,
   //  hatching when it differs from its kind's]
-  const WVAR = [
+  const WVAR = !HUNT ? [] : [
     [85, 'moose', 'overall', 'Overall range', 'overall range'],
     [83, 'moose', 'summer', 'Summer range', 'summer range'],
     [84, 'moose', 'winter', 'Winter range', 'winter range'],
@@ -3112,7 +3124,7 @@ function start() {
       ...layers,
       h('h3', {}, 'Credits'),
       h('ul', {},
-        h('li', {}, 'Fishing, access and wildlife layers: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.'),
+        h('li', {}, `${HUNT ? 'Fishing, access and wildlife layers' : 'Fishing and access layers'}: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.`),
         h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
         h('li', {}, 'Land status: BLM Surface Management Agency data.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
@@ -4026,7 +4038,7 @@ function start() {
     if (wild.length) s += `&wild=${wild.join(',')}`;
     if (st.base === 'sat') s += `&base=sat${st.names ? '' : '&names=off'}`;
     if (lastLL && inCO(lastLL.lng, lastLL.lat)) s += `&pin=${r(lastLL.lat, 5)},${r(lastLL.lng, 5)}${cardOf && isOn(owner[cardOf]) ? `&card=${cardOf}` : ''}`;
-    return `${DEV ? 'https://dev.topotrout.com/' : 'https://topotrout.com/'}${s}`;
+    return `${DEV ? 'https://dev.topotrout.com/' : 'https://topotrout.com/'}${HUNT ? 'hunt' : ''}${s}`;
   }
   let toastT = 0, toastEl = null;
   async function copyLink() {

@@ -43,14 +43,14 @@ Optional environment variables:
 | `rev1` | the cut-down spot card (land and weather), the menu, the first visit fitting the whole state |
 | `search` | coordinate search in the search box, and CPW name search |
 | `weather` | the National Weather Service forecast on the spot card, including failures and retries |
-| `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species |
+| `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species; run at `/hunt`, where the Wildlife section is, plus the plain page without it |
 | `gauges` | the gauge edge cases from the December 2026 audit, and what the gauge cards say |
 | `prebuilt` | the page with and without the prebuilt data files gives the same map and cards; stale or bad files are ignored |
 | `snow` | the satellite snow map: shared decoding, the build's composite (checked against Pillow) and the page |
 | `colorado`, `basemaps`, `logo`, `render`, `render-rev1` | the real, self-hosted MapLibre in headless Chromium (software WebGL) with stand-in base map tiles |
 | `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, trails and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
 | `gauge-cards` | replays real gauge cards captured by the audit; needs the `gauge-audit` branch's `audit/results` (set `AUDIT`), and prints SKIP without it |
-| `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre) |
+| `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre); wildlife links stay on `/hunt`, and older ones are sent there |
 | `no-map` | the plain page shown when the map can't start (no WebGL, a missing library, the Claude preview) |
 | `dev` | the development copy, dev.topotrout.com: its Wrangler environment and noindex header, the once-a-day dev run (`build/dev-daily.mjs`, against a stand-in GitHub API), and the page there (Dev badge, tab title, links copied to dev, the daily gauge update in About the data); topotrout.com unchanged |
 
@@ -60,6 +60,6 @@ Screenshots the browser tests take are written next to them in `tests/` and igno
 
 ## Status (December 17, 2026)
 
-On the `dev` branch, every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
+On the `dev` branch, with the Wildlife section moved to `/hunt` (`layers` and `render` now run there), every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
 
 December 13, 2026: every suite passed against `main`, with `gauge-cards` run against the `gauge-audit` branch's results. `roads` can fail its zoom-13 shield check once under load and passes on a re-run.

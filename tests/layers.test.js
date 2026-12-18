@@ -1,6 +1,7 @@
 // Offline test of the Wildlife section, fishing closures and invasive species: mocked MapLibre that records
 // layer visibility and source data, fixtures for every CPW service involved, everything else answers 404.
 // Since Rev 1 the spot card has no Water or Wildlife row, so a click asks CPW nothing about closures, invasive species or wildlife.
+// The Wildlife section is on topotrout.com/hunt only (December 17, 2026), so the suite runs there; the last checks open the plain page.
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path');
 const PAGE = fs.readFileSync(path.join(process.env.SITE || path.join(__dirname, '..'), 'index.html'), 'utf8');
@@ -73,7 +74,7 @@ async function open(browser, opts = {}) {
   page.on('console', m => { if (m.type() === 'error' && !/404|500|Failed to load resource/.test(m.text())) log.errors.push(m.text()); });
   await page.route('**/*', async route => {
     const u = route.request().url(), d = decodeURIComponent(u);
-    if (u === 'https://reel.test/') return route.fulfill({contentType: 'text/html', body: PAGE});
+    if (u === 'https://reel.test/' || u === 'https://reel.test/hunt') return route.fulfill({contentType: 'text/html', body: PAGE});
     if (u.includes('maplibre-gl.js')) return route.fulfill({contentType: 'text/javascript', body: STUB});
     if (u.includes('unpkg.com') || u.includes('fonts.')) return route.fulfill({contentType: 'text/plain', body: ''});
     let m;
@@ -102,7 +103,8 @@ async function open(browser, opts = {}) {
     if (/wader_updated_(\(|%28)2(\)|%29)\/FeatureServer\/0\/query/.test(u)) { log.wash.push(d); return json(route, fcol(WASH)); }
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
-  await page.goto('https://reel.test/');
+  // the Wildlife section is on topotrout.com/hunt only, so the suite runs there unless it asks for the plain page
+  await page.goto(opts.url || 'https://reel.test/hunt');
   await page.waitForFunction(() => window.__map && window.__map.imgs.size > 10);
   return {ctx, page, log};
 }
@@ -405,6 +407,40 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
     ok(!ph.log.errors.length, ph.log.errors.join(' | '));
   });
   await ph.ctx.close();
+
+  // topotrout.com itself (any address but /hunt): no Wildlife section, nothing about it in About the data, nothing asked of CPW's species service
+  const ANIMALS = ['moose', 'elk', 'bear', 'lion', 'turkey', 'rattle'];
+  const aboutText = async pg => {
+    await pg.click('#menubtn'); await pg.click('#menu [data-act="about"]');
+    await pg.waitForFunction(() => document.querySelector('#about').open);
+    return pg.$eval('#about', d => d.innerText);
+  };
+  const WILDWORDS = /wildlife layers|species activity|\b(moose|elk|black bears?|mountain lions?|wild turkeys?|rattlesnakes?)\b/i;
+  const hunt = await open(browser), plain = await open(browser, {url: 'https://reel.test/'});
+  await test('without /hunt: no Wildlife section and no animals; every other layer is there', async () => {
+    const order = await plain.page.$$eval('[data-grp]', s => s.map(x => x.dataset.grp));
+    ok(order.join(',') === 'cond,fish,access,elev', order.join(','));
+    ok(!(await plain.page.$(`${ANIMALS.map(k => `[data-l="${k}"]`).join(', ')}, [data-wv], #wildkey, [data-g="wild"]`)), 'a wildlife control is still in the panel');
+    const all = await hunt.page.$$eval('[data-l]', c => c.map(x => x.dataset.l)), here = await plain.page.$$eval('[data-l]', c => c.map(x => x.dataset.l));
+    ok(here.join() === all.filter(k => !ANIMALS.includes(k)).join() && here.length === all.length - 6, `${here.join()} | ${all.join()}`);
+    ok(await plain.page.evaluate(() => document.querySelectorAll('#panel .ib').length) === here.length - 1, 'every layer but the rivers keeps its (i) button');
+  });
+  await test('without /hunt: About the data never mentions wildlife layers, and the CPW credit is for fishing and access; /hunt keeps both', async () => {
+    const t = await aboutText(plain.page), m = WILDWORDS.exec(t);
+    ok(!m, 'About mentions ' + (m && t.slice(Math.max(0, m.index - 60), m.index + 60)));
+    ok(/Fishing and access layers: Colorado Parks and Wildlife\. CPW says its maps are a product and property of CPW/.test(t), 'credit');
+    const u = await aboutText(hunt.page);
+    ok(/Fishing, access and wildlife layers: Colorado Parks and Wildlife\./.test(u) && /\bMoose\b/.test(u) && /\bRattlesnakes\b/.test(u), 'the /hunt page lost its wildlife entries');
+  });
+  await test('without /hunt: the page asks CPW nothing about wildlife, and has no errors', async () => {
+    await plain.page.click('#about-x');
+    await clickMap(plain.page, P);
+    await landDone(plain.page);
+    ok(!plain.log.all.some(u => /CPWSpeciesData/.test(u)) && !plain.log.wild.length && !plain.log.wildQ.length, plain.log.all.filter(u => /CPWSpeciesData/.test(u)).join(' '));
+    ok(!(await plain.page.evaluate(() => window.__map.src.wild.data)), 'the wildlife source was filled');
+    ok(!plain.log.errors.length && !hunt.log.errors.length, [...plain.log.errors, ...hunt.log.errors].join(' | '));
+  });
+  await hunt.ctx.close(); await plain.ctx.close();
   await browser.close();
   process.exitCode = failures ? 1 : 0;
 })();

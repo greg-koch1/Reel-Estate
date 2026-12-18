@@ -1,4 +1,5 @@
-// Rendering test with the real, self-hosted MapLibre. Serves the site folder (index.html plus vendor/) at https://reel.test/,
+// Rendering test with the real, self-hosted MapLibre. Serves the site folder (index.html plus vendor/) at https://reel.test/hunt (the
+// Wildlife section is on /hunt only),
 // with stand-in base map tiles and fixture CPW wildlife areas, then checks the hatching on the map, that labels and the page
 // font come from the site, and that nothing loads from unpkg, Google Fonts or MapLibre's demo server. It also checks the
 // fallbacks: the page served without its vendor folder, and the lone file opened from disk.
@@ -51,7 +52,7 @@ async function open(browser, opts = {}) {
     reqs.push({host: u.host, path: p});
     if (u.host === 'reel.test') {
       if (opts.noVendor && p.startsWith('/vendor/')) return route.fulfill({status: 404, contentType: 'text/plain', body: 'not found'});
-      const f = path.join(SITE, p === '/' ? 'index.html' : p);
+      const f = path.join(SITE, p === '/' || p === '/hunt' ? 'index.html' : p);
       return sendFile(route, f, /maplibre-gl\.js$/.test(f) ? EXPOSE : null);
     }
     // stand-ins for the CDNs the page falls back to, serving the same files
@@ -75,7 +76,8 @@ async function open(browser, opts = {}) {
     if (/CPWSpeciesData\/FeatureServer\/\d+$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({editingInfo: {dataLastEditDate: Date.UTC(2026, 4, 7)}})});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
-  await page.goto(opts.url || 'https://reel.test/');
+  // the wildlife layers are on topotrout.com/hunt only
+  await page.goto(opts.url || 'https://reel.test/hunt');
   await page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000});
   await settle(page);
   return {ctx, page, reqs, errors};
@@ -201,8 +203,9 @@ const shot = (page, name) => page.screenshot({path: path.join(__dirname, name)})
 
   // a copy of index.html on its own, double-clicked: everything from the CDNs, labels from the demo server
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lone-'));
-  fs.copyFileSync(path.join(SITE, 'index.html'), path.join(dir, 'index.html'));
-  const d = await open(browser, {url: 'file://' + path.join(dir, 'index.html')});
+  // saved as hunt.html, a copy opened from disk shows the Wildlife section, as topotrout.com/hunt does
+  fs.copyFileSync(path.join(SITE, 'index.html'), path.join(dir, 'hunt.html'));
+  const d = await open(browser, {url: 'file://' + path.join(dir, 'hunt.html')});
   await test('the lone file opened from disk still runs, with labels from MapLibre\'s demo server', async () => {
     ok(d.reqs.some(r => r.host === 'unpkg.com' && /maplibre-gl\.js$/.test(r.path)), 'MapLibre not loaded from unpkg');
     ok(await d.page.evaluate(() => window.__map.getGlyphs()) === 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf', 'glyph URL');

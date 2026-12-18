@@ -1,7 +1,8 @@
 // The development copy, dev.topotrout.com (December 2026): builds of the dev branch deploy a second Worker there (wrangler.jsonc's dev
 // environment), kept out of search results (build/_headers), and main's runs start a run on dev once a data day (build/dev-daily.mjs).
-// On that address the page shows a Dev badge and a (dev) tab title, copies links to dev.topotrout.com, and About the data describes
-// the once-a-day gauge update; on topotrout.com nothing changes. The workflow itself is checked in data.test.js.
+// On that address the page shows a Dev badge and a (dev) tab title, copies links to dev.topotrout.com (and dev.topotrout.com/hunt from
+// the Wildlife page there), and About the data describes the once-a-day gauge update; on topotrout.com nothing changes. The workflow
+// itself is checked in data.test.js; /hunt on topotrout.com in layers.test.js and link.test.js.
 // The browser part uses a mocked MapLibre and the stand-in services (fixtures/services.js), with data files the build makes from them,
 // in Colorado time. SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
@@ -75,7 +76,7 @@ async function buildData(at, tag) {
   await build({out, site: 'https://site.invalid/', now: at, html: HTML, fetchFn, log: () => {}});
   return out;
 }
-async function open(browser, host, {data, tweak, phone} = {}) {
+async function open(browser, host, {data, tweak, phone, at = '/'} = {}) {
   const ctx = await browser.newContext({viewport: phone ? {width: 390, height: 844} : {width: 1280, height: 860}, isMobile: !!phone, hasTouch: !!phone, timezoneId: 'America/Denver'});
   await ctx.addInitScript(() => {
     localStorage.setItem('reel-estate-v1', JSON.stringify({base: 'topo', open: {cond: true}, view: {c: [-105.8, 40.62], z: 8}}));
@@ -86,7 +87,8 @@ async function open(browser, host, {data, tweak, phone} = {}) {
   page.on('pageerror', e => errors.push(String(e)));
   await page.route('**/*', async route => {
     const u = route.request().url(), url = new URL(u);
-    if (url.host === host && url.pathname === '/') return route.fulfill({contentType: 'text/html', body: HTML});
+    // /hunt is the same page, published as hunt.html
+    if (url.host === host && (url.pathname === '/' || url.pathname === '/hunt')) return route.fulfill({contentType: 'text/html', body: HTML});
     if (u.includes('maplibre-gl.js')) return route.fulfill({contentType: 'text/javascript', body: STUB});
     // the page font and the other files the site serves, so the header is measured in its real font
     const own = url.host === host && /^\/vendor\//.test(url.pathname) && path.join(SITE, decodeURIComponent(url.pathname));
@@ -107,7 +109,7 @@ async function open(browser, host, {data, tweak, phone} = {}) {
     if (a && !a.bin) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
-  await page.goto(`https://${host}/`);
+  await page.goto(`https://${host}${at}`);
   await page.waitForFunction(() => window.__map && window.__map.imgs.size > 10);
   await page.waitForFunction(() => window.__map.src.gauges.data && window.__map.src.gauges.data.features.length > 3, null, {timeout: 20000});
   return {ctx, page, errors};
@@ -222,9 +224,10 @@ const setBuilt = (body, t) => { const j = JSON.parse(body); j.built = new Date(t
     ok(b.ok, 'laptop layout: ' + JSON.stringify(b));
     await D.page.screenshot({path: path.join(__dirname, 'dev-laptop.png'), clip: {x: 0, y: 0, width: 400, height: 140}});
   });
-  await test('on dev.topotrout.com: Copy link copies a link to dev.topotrout.com', async () => {
+  await test('on dev.topotrout.com: Copy link copies a link to dev.topotrout.com, and the page has no Wildlife section, like topotrout.com', async () => {
     const u = await copied(D.page);
     ok(/^https:\/\/dev\.topotrout\.com\/#8\/40\.62\/-105\.8&on=/.test(u), u);
+    ok(!(await D.page.$('[data-grp="wild"], [data-l="elk"]')), 'wildlife on the plain dev page');
   });
   await test('on dev.topotrout.com: About the data says the gauges are saved once a day, and when', async () => {
     const f = await aboutText(D.page), t = f.map(p => p.text).join(' | ');
@@ -263,6 +266,17 @@ const setBuilt = (body, t) => { const j = JSON.parse(body); j.built = new Date(t
     ok(!P.errors.length, P.errors.join('\n'));
   });
   await P.ctx.close();
+
+  const DH = await open(browser, 'dev.topotrout.com', {data: fresh, at: '/hunt'});
+  await test('on dev.topotrout.com/hunt: the badge, the Wildlife section, and links that stay on dev.topotrout.com/hunt', async () => {
+    const r = await header(DH.page);
+    ok(r.tag === 'Dev' && r.title === 'TopoTrout (dev) · Colorado trout water', JSON.stringify(r));
+    ok(await DH.page.$$eval('[data-grp]', s => s.map(x => x.dataset.grp).join()) === 'cond,fish,access,wild,elev', 'sections');
+    const u = await copied(DH.page);
+    ok(/^https:\/\/dev\.topotrout\.com\/hunt#8\/40\.62\/-105\.8&on=/.test(u), u);
+    ok(!DH.errors.length, DH.errors.join('\n'));
+  });
+  await DH.ctx.close();
 
   const M = await open(browser, 'dev.topotrout.com', {data: fresh, phone: true});
   await test('on a phone, the badge sits on the line with the name, clear of the menu button, and the subtitle keeps one line', async () => {
