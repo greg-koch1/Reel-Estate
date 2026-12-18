@@ -261,6 +261,31 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(!b.permissions && !wf.permissions['contents:write'], 'only the keepalive job can write');
   });
 
+  await test('workflow: main deploys topotrout.com, dev deploys dev.topotrout.com and checks it stays out of search, and main starts dev once a day', async () => {
+    const wf = JSON.parse(execFileSync('python3', ['-c', 'import json,sys,yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))', path.join(SITE, '.github', 'workflows', 'pages.yml')], {encoding: 'utf8'}));
+    const b = wf.jobs.build, c = wf.jobs.cloudflare, d = wf.jobs['dev-daily'], pg = wf.jobs.deploy;
+    // every branch carries the daily sets and the snow map forward from topotrout.com, so a run on dev rebuilds only the gauges and closures
+    const runs = b.steps.map(s => s.run || '').join('\n');
+    ok(/build\.mjs --out _site\/data --site https:\/\/topotrout\.com\/ /.test(runs) && !/dev\.topotrout/.test(runs), runs);
+    ok(c.needs === 'build' && c.if === "github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'", c.if);
+    ok(c.environment.name === "${{ github.ref == 'refs/heads/dev' && 'cloudflare-dev' || 'cloudflare' }}" &&
+      c.environment.url === "${{ github.ref == 'refs/heads/dev' && 'https://dev.topotrout.com/' || 'https://topotrout.com/' }}", JSON.stringify(c.environment));
+    const dep = c.steps.find(s => s.name === 'Deploy to Cloudflare');
+    ok(dep.run.startsWith("npx --yes wrangler@4 deploy ${{ github.ref == 'refs/heads/dev' && '--env dev' || '' }} --message") &&
+      dep.env.CLOUDFLARE_API_TOKEN === '${{ secrets.CLOUDFLARE_API_TOKEN }}' && dep.env.CLOUDFLARE_ACCOUNT_ID === '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}', dep.run);
+    const chk = c.steps.find(s => s.name === 'Check dev.topotrout.com');
+    ok(chk && chk.if === "github.ref == 'refs/heads/dev'" && /curl -sfI -m 15 -o head\.txt https:\/\/dev\.topotrout\.com\//.test(chk.run) &&
+      /grep -qi '\^x-robots-tag: \*noindex' head\.txt/.test(chk.run), JSON.stringify(chk));
+    // the moved page on github.io and the keepalive stay with main
+    ok(pg.if === "github.ref == 'refs/heads/main' && github.event_name == 'push'" && /refs\/heads\/main/.test(wf.jobs.keepalive.if), pg.if);
+    // after topotrout.com is deployed, main's runs start dev's daily run, with the workflow's own token and only the rights it needs
+    ok(d.if === "github.ref == 'refs/heads/main'" && d.needs === 'cloudflare' && JSON.stringify(d.permissions) === '{"actions":"write","contents":"read"}', JSON.stringify(d));
+    const st = d.steps.find(s => s.run);
+    ok(d.steps[0].uses === 'actions/checkout@v6' && d.steps[0].with['sparse-checkout'] === 'build' && st.run.trim() === 'node build/dev-daily.mjs' &&
+      st.env.GITHUB_TOKEN === '${{ github.token }}' && Object.keys(st.env).length === 1, JSON.stringify(d.steps));
+    ok(!JSON.stringify(d).includes('secrets.'), 'the dev-daily job needs no secret');
+  });
+
   fs.rmSync(tmp, {recursive: true, force: true});
   process.exitCode = failures ? 1 : 0;
 })();

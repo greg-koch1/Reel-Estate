@@ -3,6 +3,7 @@
 // topotrout.com and www.topotrout.com are Custom Domains (Cloudflare makes their DNS records and certificates); a Redirect Rule in the
 // dashboard sends www to the bare domain. The map tiles are not here: they're in the R2 bucket reel-estate-tiles, on tiles.topotrout.com,
 // because static assets are capped at 25 MiB a file and don't answer byte ranges.
+// The development copy is the "dev" environment below: builds of the dev branch deploy it with `wrangler deploy --env dev`.
 {
   "name": "reel-estate",
   "compatibility_date": "2026-12-01",
@@ -17,5 +18,21 @@
   ],
   // reel-estate.<account>.workers.dev stays on as a second address for checks
   "workers_dev": true,
-  "preview_urls": false
+  "preview_urls": false,
+  "env": {
+    // dev.topotrout.com: a second Worker, reel-estate-dev (Wrangler adds the environment's name), with the same files built from the dev
+    // branch. It must list its own routes: an environment without them would take topotrout.com's above. No workers.dev address;
+    // build/_headers keeps dev.topotrout.com out of search results.
+    "dev": {
+      "assets": {
+        "directory": "./_site",
+        "not_found_handling": "404-page"
+      },
+      "routes": [
+        {"pattern": "dev.topotrout.com", "custom_domain": true}
+      ],
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  }
 }
