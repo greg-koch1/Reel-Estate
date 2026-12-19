@@ -381,6 +381,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
       </div>
       <div class="gb" id="gb-fish">
         <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
+        <label class="it"><input type="checkbox" data-l="spots"><i class="mk spot"></i><span>CPW fishing spots</span><em data-note="spots"></em></label>
         <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
         <label class="it"><input type="checkbox" data-l="cutt"><i class="mk cutt"></i><span>Native cutthroat waters</span><em data-note="cutt"></em></label>
         <div data-key="cutt" hidden>
@@ -429,7 +430,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="other"><i class="mk other"></i><span>Other trails (BLM, state, local)</span><em data-note="other"></em></label>
         <label class="it"><input type="checkbox" data-l="rec"><i class="mk rec"></i><span>Trailheads, parking and campgrounds</span><em data-note="rec"></em></label>
         <div class="key" data-key="rec" id="reckey" hidden></div>
-        <label class="it"><input type="checkbox" data-l="spots"><i class="mk spot"></i><span>CPW fishing spots</span><em data-note="spots"></em></label>
       </div>
     </section>
     <section class="grp" data-grp="wild">
@@ -1758,7 +1758,7 @@ function start() {
     cpw: {g: 'access', ids: ['cpw']},
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
     rec: {g: 'access', ids: ['rec']},
-    spots: {g: 'access', ids: ['spots']},
+    spots: {g: 'fish', ids: ['spots']},
     // each animal is one switch; which of its CPW layers show is picked in the list under it (see WVAR). On /hunt only (see HUNT)
     ...(HUNT ? {
       moose: {g: 'wild', ids: []},

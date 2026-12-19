@@ -138,7 +138,7 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
   await test('panel: closures lead Access, burn scars close Conditions, Fishery runs from Gold Medal to steepness; the spot card has Land and Weather', async () => {
     ok(await page.$eval('#gb-access .itr label span', s => s.textContent) === 'Fishing closures and salvages', 'first access layer');
     const fish = await page.$$eval('#gb-fish [data-l]', l => l.map(x => x.dataset.l));
-    ok(fish.join(',') === 'gold,regs,cutt,ans,ntemp,slope', fish.join(','));
+    ok(fish.join(',') === 'gold,spots,regs,cutt,ans,ntemp,slope', fish.join(','));
     const cond = await page.$$eval('#gb-cond [data-l]', l => l.map(x => x.dataset.l));
     ok(cond.join(',') === 'gauges,wtemp,snotel,satsnow,burn', cond.join(','));
     const names = await page.$$eval('#panel .gname', g => g.map(x => x.textContent));
