@@ -4,7 +4,7 @@
 # Optional: SUITES="name search" to run only some, and the variables in README.md (SITE, PLAYWRIGHT, CHROME, TIPPECANOE, AUDIT).
 cd "$(dirname "$0")" || exit 1
 export TZ=America/Denver
-ALL="coords cron data name legal feedback about rev1 search lands weather layers gauges prebuilt snow colorado basemaps logo render render-rev1 roads overlays tiles gauge-cards link no-map dev"
+ALL="coords cron data name legal feedback about rev1 search lands weather layers gauges prebuilt snow colorado basemaps logo render render-rev1 roads overlays tiles regs gauge-cards link no-map dev"
 failed=""
 for s in ${SUITES:-$ALL}; do
   f="$s.test.js"; [ -f "$f" ] || f="$s.test.mjs"

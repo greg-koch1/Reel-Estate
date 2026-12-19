@@ -9,7 +9,7 @@ The tests aren't part of the published site. The workflow only copies `index.htm
 - Node 22 or later (the workflow builds with Node 24).
 - Playwright and its Chromium: `cd tests && npm install && npx playwright install chromium`.
 - Python 3 with Pillow and NumPy (`pip install pillow numpy pyyaml`). `make-fixtures.py` makes the stand-in map tiles the first time a browser test needs them, `snow.test.js` uses Pillow to check PNGs independently, and `data.test.js` reads the workflow with PyYAML.
-- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays` and `tiles`. Those three print SKIP without it. To build it: `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
+- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays`, `tiles` and the map checks in `regs`. The first three, and that part of `regs`, print SKIP without it. To build it: `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
 
 ## Running
 
@@ -50,6 +50,7 @@ Optional environment variables:
 | `snow` | the satellite snow map: shared decoding, the build's composite (checked against Pillow) and the page |
 | `colorado`, `basemaps`, `logo`, `render`, `render-rev1` | the real, self-hosted MapLibre in headless Chromium (software WebGL) with stand-in base map tiles |
 | `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, trails and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
+| `regs` | special fishing regulations: the parser for CPW's XML, the build's daily `regs` set (retries, the 5% and half-size limits, the kept copy), and the card a click opens, drawn from a small archive and without the tiles; see `docs/special-regulations.md` |
 | `gauge-cards` | replays real gauge cards captured by the audit; needs the `gauge-audit` branch's `audit/results` (set `AUDIT`), and prints SKIP without it |
 | `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre); wildlife links stay on `/hunt`, and older ones are sent there |
 | `no-map` | the plain page shown when the map can't start (no WebGL, a missing library, the Claude preview) |
@@ -61,7 +62,9 @@ Screenshots the browser tests take are written next to them in `tests/` and igno
 
 ## Status (December 19, 2026)
 
-With public land in the search box, every check in the new `lands` suite passes, and so does everything else that passed before it. Five suites had failures on that computer, the same ones with and without the change: `data` (its command-line check expects the services to be out of reach, and they weren't), `colorado` (the locate button outside Colorado), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (opening a link with everything on, and a reload). `logo` can time out on a screenshot under load and passes on a re-run.
+With the special regulations card, every check in the new `regs` suite passes, and so does everything else that passed before it. `data`, `basemaps`, `render` (the elk hatching) and `link` had failures on that computer, with and without the change. `link` passes in full with its 1.6 s waits raised to 12 s, so those two checks only show a slow computer. `logo` timed out on a screenshot in the full run and passed on a re-run.
+
+Earlier the same day, with public land in the search box, every check in the new `lands` suite passes, and so does everything else that passed before it. Five suites had failures on that computer, the same ones with and without the change: `data` (its command-line check expects the services to be out of reach, and they weren't), `colorado` (the locate button outside Colorado), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (opening a link with everything on, and a reload). `logo` can time out on a screenshot under load and passes on a re-run.
 
 December 17, 2026: on the `dev` branch, with the Wildlife section moved to `/hunt` (`layers` and `render` now run there), every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
 
