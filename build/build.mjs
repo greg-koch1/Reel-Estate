@@ -3,7 +3,7 @@
 //   node build/build.mjs --out <folder> [--site <published site URL>] [--daily] [--now <ISO time>]
 //
 // Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. USGS place names for Satellite
-// (names.json) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
+// (names.json) and the public lands the search box finds (lands.json) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
 // waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species) are rebuilt on the first run after 5 am in
 // Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json and the tiles it lists in
 // snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too. When a set fails, the
@@ -21,8 +21,8 @@ process.env.TZ = 'America/Denver';
 export const HOURLY = ['gauges', 'closures'];
 export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'];
 export const DAILY_HOUR = 5;
-// rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite
-export const WEEKLY = ['names'];
+// rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite, and the public lands search finds
+export const WEEKLY = ['names', 'lands'];
 // the satellite passes over Colorado land on NASA GIBS through the afternoon; 7 pm catches the day's passes, 5 am any late ones
 export const SNOW_HOURS = [5, 19];
 const SITE = 'https://topotrout.com/';
@@ -113,7 +113,14 @@ async function pool(items, n, fn) {
 }
 
 const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes.features.length : name === 'cutt' ? d.pts.length : name === 'ans' ? d.places.length
-  : name === 'names' ? d.places.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+  : name === 'names' ? d.places.r.length : name === 'lands' ? d.lands.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+
+// how many public lands of each kind a lands.json holds, most first: "Leased state trust land 410, State wildlife area 320, ..."
+export function landCounts(d) {
+  const k = d.lands.k.indexOf('k'), n = new Map();
+  for (const r of d.lands.r) n.set(r[k], (n.get(r[k]) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(x => x.join(' ')).join(', ');
+}
 
 export async function run(opt) {
   const {out, site = SITE, daily = false, log = console.log} = opt;
@@ -151,7 +158,9 @@ export async function run(opt) {
     burns: () => RD.burns(io, {now}),
     cutt: () => RD.cutt(io),
     ans: () => RD.ans(io),
-    names: () => RD.names(io)
+    names: () => RD.names(io),
+    // PAD-US can be busy for a minute (RD.whenBusy), and the build can wait that out
+    lands: () => RD.lands(io, {waits: opt.retryMs != null ? [opt.retryMs, opt.retryMs] : [20000, 30000, 40000]})
   };
 
   const status = {};
@@ -231,12 +240,17 @@ export async function run(opt) {
 
   const rows = [...HOURLY, ...DAILY, ...WEEKLY, 'snow'].map(n => { const s = status[n]; return [n, s.state, s.n ?? '', s.kb ?? '', s.ms != null ? (s.ms / 1000).toFixed(1) : '', s.built || '', s.note || '']; });
   for (const r of rows) log(`${r[0].padEnd(9)} ${r[1].padEnd(8)} ${String(r[2]).padStart(5)} items ${String(r[3]).padStart(5)} KB ${r[4] ? r[4].padStart(5) + ' s' : '       '}  ${r[5]} ${r[6]}`);
+  let kinds = '';
+  if (status.lands.state !== 'missing') {
+    kinds = landCounts(JSON.parse(readFileSync(path.join(out, 'lands.json'), 'utf8')));
+    log(`Public lands by kind: ${kinds}`);
+  }
   // what became of each key, never the key itself
   const keyed = KEYS.map(k => [k, keyUse[k.name]]);
   log(`API keys: ${keyed.map(([k, n]) => `${k.name} ${n ? `sent ${n.sent} times, refused ${n.refused}` : 'not set'}`).join('; ')}`);
   if (process.env.GITHUB_STEP_SUMMARY && !opt.quiet) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +
-      rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n');
+      rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n' + (kinds ? `\nPublic lands by kind: ${kinds}\n` : ''));
   }
   // annotations show on the run's page, signed in or not: one line for the run, a warning for each set that wasn't refreshed
   if (process.env.GITHUB_ACTIONS === 'true' && !opt.quiet) {

@@ -50,8 +50,8 @@ const SPOTS = ['bigSouth', 'platte'];
 async function buildData(at, tag) {
   const {run} = await import(path.join(SITE, 'build', 'build.mjs'));
   const respond = make(at), out = fs.mkdtempSync(path.join(os.tmpdir(), `reel-data-${tag}-`));
-  const fetchFn = async url => {
-    const a = respond(url), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
+  const fetchFn = async (url, init) => {
+    const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
     return {ok: r.status === 200, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
   };
   await run({out, site: 'https://site.invalid/', now: at, html: NEW, fetchFn, log: () => {}});
@@ -87,7 +87,7 @@ async function open(browser, {html, data, tweak} = {}) {
     }
     const s = service(u);
     if (s) { log.svc[s] = (log.svc[s] || 0) + 1; log.urls.push(u); }
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });

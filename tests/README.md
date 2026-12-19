@@ -42,6 +42,7 @@ Optional environment variables:
 | `legal`, `feedback`, `about` | the menu's three dialogs, the panel footer, freshness wording, focus and keyboard handling, phone fit |
 | `rev1` | the cut-down spot card (land and weather), the menu, the first visit fitting the whole state |
 | `search` | coordinate search in the search box, and CPW name search |
+| `lands` | public land in the search box: names found the ways people type them, the order and the 12-result limit, outlines, the public land each water result is in, and the fallbacks when the weekly file, USGS or CPW doesn't answer |
 | `weather` | the National Weather Service forecast on the spot card, including failures and retries |
 | `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species; run at `/hunt`, where the Wildlife section is, plus the plain page without it |
 | `gauges` | the gauge edge cases from the December 2026 audit, and what the gauge cards say |
@@ -58,8 +59,10 @@ Optional environment variables:
 
 Screenshots the browser tests take are written next to them in `tests/` and ignored by git.
 
-## Status (December 17, 2026)
+## Status (December 19, 2026)
 
-On the `dev` branch, with the Wildlife section moved to `/hunt` (`layers` and `render` now run there), every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
+With public land in the search box, every check in the new `lands` suite passes, and so does everything else that passed before it. Five suites had failures on that computer, the same ones with and without the change: `data` (its command-line check expects the services to be out of reach, and they weren't), `colorado` (the locate button outside Colorado), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (opening a link with everything on, and a reload). `logo` can time out on a screenshot under load and passes on a re-run.
+
+December 17, 2026: on the `dev` branch, with the Wildlife section moved to `/hunt` (`layers` and `render` now run there), every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
 
 December 13, 2026: every suite passed against `main`, with `gauge-cards` run against the `gauge-audit` branch's results. `roads` can fail its zoom-13 shield check once under load and passes on a re-run.

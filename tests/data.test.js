@@ -13,13 +13,13 @@ const H = 36e5, DAY = 864e5;
 // a fetch that answers from the fixtures and from a folder standing in for the published site, and logs every request
 function fakeFetch(respond, published, log) {
   return async (url, init) => {
-    log.push({url, ua: init && init.headers && init.headers['User-Agent']});
+    log.push({url, ua: init && init.headers && init.headers['User-Agent'], body: init && init.body});
     let status = 404, buf = Buffer.from('{}');
     if (url.startsWith('https://site.test/')) {
       const f = published && path.join(published, url.slice('https://site.test/'.length));
       if (f && fs.existsSync(f)) { status = 200; buf = fs.readFileSync(f); } else buf = Buffer.from('not found');
     } else {
-      const a = respond(url);
+      const a = respond(url, init && init.body);
       if (a) { status = a.status; buf = a.bin ? Buffer.from(a.bin) : Buffer.from(JSON.stringify(a.body)); }
     }
     return {ok: status >= 200 && status < 300, status, json: async () => JSON.parse(buf.toString('utf8')),
@@ -30,7 +30,7 @@ const count = (log, name) => log.filter(x => service(x.url) === name).length;
 const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.json`), 'utf8'));
 
 (async () => {
-  const {run, loadReelData, dataDay, HOURLY, DAILY, WEEKLY} = await import(path.join(SITE, 'build', 'build.mjs'));
+  const {run, loadReelData, landCounts, dataDay, HOURLY, DAILY, WEEKLY} = await import(path.join(SITE, 'build', 'build.mjs'));
   const RD = loadReelData(HTML);
   // noon in Fort Collins, December 4
   const NOW = Date.parse('2026-12-04T12:00:00-07:00');
@@ -165,6 +165,72 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(err, 'a USGS outage should fail the set so the published copy is kept');
   });
 
+  // ---------- the public lands search finds (RD.lands): records in fixtures/lands.js, which runs the page's own where clause over them ----------
+  const landsOf = async opts => RD.lands(RD.io(fakeFetch(make(NOW, opts), null, [])), {waits: [0, 0]});
+  await test('public lands: the filter keeps the listed kinds and leaves out easements, field offices, undesignated rivers, ACECs, roadless areas and CPW\'s other types', async () => {
+    const R = RD.read.lands(await landsOf()), fed = R.filter(r => r.f).map(r => r.n), cpw = R.filter(r => !r.f).map(r => r.n);
+    ok(JSON.stringify(fed) === JSON.stringify(['Alamosa National Wildlife Refuge', 'Arapaho National Forest', 'Arapaho National Recreation Area', "Bent's Old Fort National Historic Site", 'Browns Canyon National Monument',
+      'Cache La Poudre Wild and Scenic River', 'Canyons of the Ancients National Monument', 'Comanche National Grassland', 'Comanche Peak Wilderness', 'Curecanti National Recreation Area', 'Dominguez-Escalante National Conservation Area',
+      'Great Sand Dunes National Preserve', 'Hack Lake Wilderness Study Area', 'Indian Peaks Wilderness', 'McInnis Canyons National Conservation Area', 'Mount Evans Wilderness', 'Mount Massive Wilderness', 'Mount Zirkel Wilderness',
+      'Powderhorn Wilderness', 'Rawah Wilderness', 'Rio Grande National Forest', 'Rocky Mountain National Park', 'Rocky Mountain National Park Wilderness', 'Roosevelt National Forest', 'San Luis Valley Conservation Area',
+      'Sangre de Cristo Wilderness', 'Squaw Papoose Canyon Wilderness Study Area', 'The Palisade Wilderness Study Area', 'Two Ponds National Wildlife Refuge', 'Uncompahgre Wilderness', 'Yucca House National Monument']), JSON.stringify(fed));
+    ok(JSON.stringify(cpw) === JSON.stringify(['Arkansas Headwaters RA - Big Bend', 'Barr Lake State Park', 'Cline Ranch SWA', "Dick's Peak STL", 'Forest Lakes SWA', 'Lone Dome SWA', 'Lone Dome SWA', 'North Sterling State Park', 'Rio Grande SWA']), JSON.stringify(cpw));
+    ok(!/easement|field office|proposed|deep creek|blue river|critical|roadless|parcel|santa fe|SFU|SAA|WWA|walk-in/i.test([...fed, ...cpw].join('|')), 'something that should stay out');
+  });
+  await test('public lands: names are tidied, and a kind is the designation at the end of the name', async () => {
+    for (const [raw, want, kind] of [['Powderhorn  Wilderness Area', 'Powderhorn Wilderness', 'Wilderness'], ['Black Ridge Canyons  Wilderness Study Area', 'Black Ridge Canyons Wilderness Study Area', 'Wilderness study area'],
+      ['Leadville National Fish Hatchery_Wilderness Area', 'Mount Massive Wilderness', 'Wilderness'], ['Cache La Poudre, Colorado Wild and Scenic River', 'Cache La Poudre Wild and Scenic River', 'Wild and scenic river'],
+      ['Mcinnis Canyons National Conservation Area', 'McInnis Canyons National Conservation Area', 'National conservation area'], ['McKenna Peak Wilderness Study Area', 'McKenna Peak Wilderness Study Area', 'Wilderness study area'],
+      ['Canyons Of The Ancients National Monument', 'Canyons of the Ancients National Monument', 'National monument'], ['Sangre De Cristo Wilderness', 'Sangre de Cristo Wilderness', 'Wilderness'], ['The Palisade Wilderness Study Area', 'The Palisade Wilderness Study Area', 'Wilderness study area'],
+      ['Black Canyon Of The Gunnison National Park', 'Black Canyon of the Gunnison National Park', 'National park'], ['Dominguez/Escalante National Conservation Area', 'Dominguez-Escalante National Conservation Area', 'National conservation area'],
+      ['Great Sand Dunes National Preserve', 'Great Sand Dunes National Preserve', 'National preserve'], ['San Luis Valley Conservation Area', 'San Luis Valley Conservation Area', 'Conservation area'], ["Bent's Old Fort National Historic Site", "Bent's Old Fort National Historic Site", 'National historic site'],
+      ['Comanche National Grassland', 'Comanche National Grassland', 'National grassland'], ['Two Ponds National Wildlife Refuge', 'Two Ponds National Wildlife Refuge', 'National wildlife refuge']])
+      ok(RD.landName(raw) === want && RD.landKind(RD.landName(raw)) === kind, `${raw} -> ${RD.landName(raw)}, ${RD.landKind(RD.landName(raw))}`);
+    ok(RD.landNorm('Río Grande Del Norte') === 'rio grande del norte' && RD.landNorm("Bent’s Old-Fort") === 'bents old fort', 'accents, apostrophes and punctuation');
+  });
+  await test('public lands: one row per unit, with the managers by acreage, the box around all its records and the names that find them again', async () => {
+    const R = RD.read.lands(await landsOf()), get = (n, k) => R.filter(r => r.n === n && (!k || r.k === k));
+    const is = (n, m, b, u) => { const r = get(n); ok(r.length === 1 && r[0].m === m && r[0].b.join() === b.join() && JSON.stringify(r[0].u.slice().sort()) === JSON.stringify(u.slice().sort()), JSON.stringify(r)); };
+    is('Indian Peaks Wilderness', 'Forest Service, Park Service', [-105.8371, 39.9284, -105.5423, 40.1908], ['Indian Peaks Wilderness', 'Indian Peaks Wilderness Area']);
+    is('Uncompahgre Wilderness', 'Forest Service, BLM', [-107.6817, 37.9772, -107.2906, 38.202], ['Uncompahgre Wilderness', 'Uncompahgre Wilderness Area']);
+    is('Powderhorn Wilderness', 'BLM, Forest Service', [-107.2665, 38.0282, -107.0342, 38.2404], ['Powderhorn  Wilderness Area', 'Powderhorn Wilderness']);
+    is('Sangre de Cristo Wilderness', 'Forest Service, Park Service', [-106.0353, 37.5568, -105.37, 38.4558], ['Sangre De Cristo Wilderness', 'Sangre de Cristo Wilderness Area']);
+    is('Mount Massive Wilderness', 'Forest Service, Fish and Wildlife Service', [-106.5649, 39.1099, -106.3971, 39.2569], ['Leadville National Fish Hatchery_Wilderness Area', 'Mount Massive Wilderness']);
+    is('Browns Canyon National Monument', 'BLM, Forest Service', [-106.0717, 38.6359, -105.9635, 38.7657], ['Browns Canyon National Monument']);
+    is('Arapaho National Forest', 'Forest Service', [-106.69, 39.53, -105.35, 40.4], ['Arapaho National Forest']);
+    // the spelling of the record with the most acres
+    is('Squaw Papoose Canyon Wilderness Study Area', 'BLM', [-109.0421, 37.5335, -108.9961, 37.6401], ['Squaw/Papoose Canyon Wilderness Study Area', 'Squaw Papoose Canyon Wilderness Study Area']);
+    is('North Sterling State Park', 'CPW', [-103.3102, 40.7528, -103.2647, 40.7964], ['North Sterling State Park']);
+    // the same name with two kinds stays two, and the park isn't merged into its wilderness
+    ok(get('Lone Dome SWA').map(r => r.k).join() === 'Fishing access,State wildlife area' && get('Rocky Mountain National Park')[0].k === 'National park', JSON.stringify(get('Lone Dome SWA')));
+  });
+  await test('public lands: slivers along the state line are dropped, and small units that are really in Colorado are kept', async () => {
+    const n = new Set(RD.read.lands(await landsOf()).map(r => r.n));
+    for (const x of ['Carson National Forest', 'Medicine Bow National Forest', 'Cimarron National Grassland', 'John Wesley Powell National Conservation Area', 'Río Grande del Norte National Monument', 'Rio Grande National Wild and Scenic River', 'Molas Pass Recreation Area National Recreation Area']) ok(!n.has(x), x + ' kept');
+    for (const x of ['Hack Lake Wilderness Study Area', 'Yucca House National Monument', 'Two Ponds National Wildlife Refuge', 'San Luis Valley Conservation Area']) ok(n.has(x), x + ' dropped');
+  });
+  await test('public lands: the file layout, the requests, and what finds an outline again', async () => {
+    const log = [], d = await RD.lands(RD.io(fakeFetch(make(NOW), null, log)));
+    ok(d.padus === 'PADUS4_1ManagerName' && d.year === 2025 && RD.padusVersion(d.padus) === '4.1' && RD.padusVersion('PADUS5_0ManagerName') === '5.0', JSON.stringify([d.padus, d.year]));
+    ok(JSON.stringify(d.lands.k) === '["n","k","m","b","f","d","u"]' && d.lands.r.length === 40, `${d.lands.k} ${d.lands.r.length}`);
+    const R = RD.read.lands(JSON.parse(JSON.stringify(d))), cl = R.find(r => r.n === 'Cline Ranch SWA'), be = R.find(r => /^Bent/.test(r.n)), hb = R.find(r => /^Hack/.test(r.n));
+    ok(cl.f === null && cl.d === null && cl.k === 'State wildlife area' && cl.m === 'CPW' && cl.u[0] === 'Cline Ranch SWA ', JSON.stringify(cl));
+    ok(hb.f === 'Designation' && hb.d === 'WSA' && hb.b.join() === '-107.1526,39.8306,-107.1339,39.8313', JSON.stringify(hb));
+    ok(RD.landOutline(be).where === "State_Nm='CO' AND FeatClass='Fee' AND Des_Tp='HCA' AND Unit_Nm IN ('Bent''s Old Fort National Historic Site')", RD.landOutline(be).where);
+    ok(RD.landOutline(R.find(r => r.n === 'North Sterling State Park')).where === "PropName IN ('North Sterling State Park') AND PropType IN ('SP','State Park')", 'CPW outline');
+    const q = log.filter(x => /\/query$/.test(x.url)).map(x => new URLSearchParams(x.body));
+    ok(q.length === 2 && q.every(p => p.get('maxAllowableOffset') === '0.005' && p.get('geometryPrecision') === '4' && p.get('f') === 'geojson'), log.map(x => x.url).join('\n'));
+    ok(landCounts(d).startsWith('Wilderness 10, ') && /National forest 3/.test(landCounts(d)) && /State park 2/.test(landCounts(d)), landCounts(d));
+  });
+  await test('public lands: a busy PAD-US (429) is asked again, and any other failure is not', async () => {
+    const tries = async opts => { const log = []; let err = ''; try { await RD.lands(RD.io(fakeFetch(make(NOW, opts), null, log)), {waits: [0, 0]}); } catch (e) { err = String(e.message || e); } return [log.filter(x => /PADUS.*query$/.test(x.url)).length, err]; };
+    ok((await tries({busy: {left: 2}})).join() === '3,', 'busy twice, then an answer');
+    const [n, err] = await tries({busy: {left: 9}});
+    ok(n === 3 && /Too many/.test(err), `${n} ${err}`);
+    const [m, err2] = await tries({down: {padus: true}});
+    ok(m === 1 && err2, `${m} ${err2}`);
+  });
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-build-'));
   const out1 = path.join(tmp, '1'), out2 = path.join(tmp, '2'), out3 = path.join(tmp, '3'), out4 = path.join(tmp, '4'), out5 = path.join(tmp, '5');
   const quiet = () => {};
@@ -173,8 +239,8 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
   const siteOf = dir => { const s = path.join(tmp, `site-${++sites}`); fs.mkdirSync(s, {recursive: true}); fs.cpSync(dir, path.join(s, 'data'), {recursive: true}); return s; };
   let pub1;
   await test('build, first run: every set built, with status and the percentile cache', async () => {
-    const log = [];
-    const st = await run({out: out1, site: 'https://site.test/', now: NOW, html: HTML, fetchFn: fakeFetch(make(NOW), null, log), log: quiet});
+    const log = [], lines = [];
+    const st = await run({out: out1, site: 'https://site.test/', now: NOW, html: HTML, fetchFn: fakeFetch(make(NOW), null, log), log: s => lines.push(s)});
     ok([...HOURLY, ...DAILY].every(n => st[n].state === 'built'), JSON.stringify(st));
     for (const n of [...HOURLY, ...DAILY, 'status', 'flowstats']) ok(fs.existsSync(path.join(out1, `${n}.json`)), n + ' missing');
     const g = read(out1, 'gauges');
@@ -182,7 +248,9 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(read(out1, 'status').sets.gauges.n === 9 && read(out1, 'flowstats').d === '12-04', 'status, flowstats');
     ok(log.filter(x => !x.url.startsWith('https://site.test/')).every(x => /^ReelEstate-data-build/.test(x.ua)), 'User-Agent on agency requests');
     ok(count(log, 'snotel') === 2 && count(log, 'spots') === 1, 'daily sets fetched');
-    ok(JSON.stringify(WEEKLY) === '["names"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
+    ok(JSON.stringify(WEEKLY) === '["names","lands"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
+    ok(st.lands.state === 'built' && st.lands.n === 40 && JSON.stringify(read(out1, 'status').sets.lands) === JSON.stringify(st.lands) && read(out1, 'lands').lands.r.length === 40, JSON.stringify(st.lands));
+    ok(lines.some(s => /^lands +built +40 items/.test(s)) && lines.some(s => /^Public lands by kind: Wilderness 10, /.test(s)), lines.join('\n'));
     pub1 = siteOf(out1);
   });
   await test('build, an hour later: gauges and closures rebuilt, daily sets copied, no names or percentiles asked for', async () => {
@@ -190,8 +258,8 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     const st = await run({out: out2, site: 'https://site.test/', now: NOW + H, html: HTML, fetchFn: fakeFetch(make(NOW + H), pub1, log), log: quiet});
     ok(st.gauges.state === 'built' && st.closures.state === 'built' && DAILY.every(n => st[n].state === 'current'), JSON.stringify(st));
     for (const n of DAILY) ok(fs.readFileSync(path.join(out2, `${n}.json`), 'utf8') === fs.readFileSync(path.join(out1, `${n}.json`), 'utf8'), n + ' changed');
-    ok(['snotel', 'spots', 'rec', 'fire', 'cutt', 'gold', 'ans', 'gnis'].every(s => !count(log, s)), 'daily or weekly services asked');
-    ok(st.names.state === 'current' && fs.readFileSync(path.join(out2, 'names.json'), 'utf8') === fs.readFileSync(path.join(out1, 'names.json'), 'utf8'), JSON.stringify(st.names));
+    ok(['snotel', 'spots', 'rec', 'fire', 'cutt', 'gold', 'ans', 'gnis', 'padus', 'cpwland'].every(s => !count(log, s)), 'daily or weekly services asked');
+    for (const n of WEEKLY) ok(st[n].state === 'current' && fs.readFileSync(path.join(out2, `${n}.json`), 'utf8') === fs.readFileSync(path.join(out1, `${n}.json`), 'utf8'), n + JSON.stringify(st[n]));
     ok(!log.some(x => /monitoring-locations|observationNormals/.test(x.url)), 'names or percentiles asked for again');
     ok(read(out2, 'gauges').built === new Date(NOW + H).toISOString(), 'gauges time');
   });
@@ -201,6 +269,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(DAILY.every(n => st[n].state === 'built') && count(log, 'snotel') === 2, JSON.stringify(st));
     ok(log.some(x => /observationNormals/.test(x.url)), 'a new date asks for new percentiles');
     ok(st.names.state === 'current' && !count(log, 'gnis'), 'place names rebuilt after a day');
+    ok(st.lands.state === 'current' && !count(log, 'padus') && !count(log, 'cpwland'), 'public lands rebuilt after a day');
   });
   await test('build, a week later: the place names are rebuilt; with USGS down the published copy is kept', async () => {
     const t = NOW + 7 * DAY + H, log = [];
@@ -208,6 +277,20 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(st.names.state === 'built' && count(log, 'gnis') === 5 && read(path.join(tmp, 'w1'), 'names').built === new Date(t).toISOString(), JSON.stringify(st.names));
     const st2 = await run({out: path.join(tmp, 'w2'), site: 'https://site.test/', now: t, html: HTML, fetchFn: fakeFetch(make(t, {down: {gnis: true}}), pub1, []), log: quiet});
     ok(st2.names.state === 'kept' && read(path.join(tmp, 'w2'), 'names').built === new Date(NOW).toISOString(), JSON.stringify(st2.names));
+  });
+  await test('build, a week later: the public lands are rebuilt; with either source down, or PAD-US still busy, the published copy is kept', async () => {
+    const t = NOW + 7 * DAY + H, go = (o, opts, site = pub1) => run({out: path.join(tmp, o), site: 'https://site.test/', now: t, html: HTML, fetchFn: fakeFetch(make(t, opts), site, []), log: quiet, retryMs: 0});
+    const st = await go('l1', {});
+    ok(st.lands.state === 'built' && read(path.join(tmp, 'l1'), 'lands').built === new Date(t).toISOString(), JSON.stringify(st.lands));
+    for (const [o, opts] of [['l2', {down: {padus: true}}], ['l3', {down: {cpwland: true}}], ['l4', {busy: {left: 99}}]]) {
+      const s = await go(o, opts), f = read(path.join(tmp, o), 'lands');
+      ok(s.lands.state === 'kept' && s.lands.note && f.built === new Date(NOW).toISOString() && f.lands.r.length === 40 && s.names.state === 'built', o + JSON.stringify(s.lands));
+    }
+  });
+  await test('build for dev while topotrout.com has no public lands file: it builds the set itself, and copies the rest', async () => {
+    const s = siteOf(out1); fs.rmSync(path.join(s, 'data', 'lands.json'));
+    const st = await run({out: path.join(tmp, 'd1'), site: 'https://site.test/', now: NOW + H, html: HTML, fetchFn: fakeFetch(make(NOW + H), s, []), log: quiet});
+    ok(st.lands.state === 'built' && st.lands.n === 40 && st.names.state === 'current' && DAILY.every(n => st[n].state === 'current'), JSON.stringify(st));
   });
   await test('build, services down: published copies kept with their own time, a set never built is left out', async () => {
     const t = NOW + 2 * H, log = [];

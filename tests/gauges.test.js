@@ -94,8 +94,8 @@ function edge(now) {
   };
 }
 function fakeFetch(respond) {
-  return async url => {
-    const a = respond(url), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
+  return async (url, init) => {
+    const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
     return {ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
   };
 }
@@ -225,7 +225,7 @@ function fakeFetch(respond) {
       if (/abbrev=BTABCMCO&parameter=DISCHRG2/.test(d)) { const list = []; for (let t = Math.floor(Date.now() / H) * H - 6 * DAY; t <= Date.now(); t += H) list.push({abbrev: 'BTABCMCO', measDate: denLocal(t), measValue: 30 + (t % (5 * H) === 0 ? 2 : 0)}); return route.fulfill({contentType: 'application/json', body: JSON.stringify({ResultList: list})}); }
       return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
     }
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
