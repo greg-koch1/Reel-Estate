@@ -42,7 +42,7 @@ Optional environment variables:
 | `legal`, `feedback`, `about` | the menu's three dialogs, the panel footer, freshness wording, focus and keyboard handling, phone fit |
 | `rev1` | the cut-down spot card (land and weather), the menu, the first visit fitting the whole state |
 | `search` | coordinate search in the search box, and CPW name search |
-| `lands` | public land in the search box: names found the ways people type them, the order and the 12-result limit, outlines, the public land each water result is in, and the fallbacks when the weekly file, USGS or CPW doesn't answer |
+| `lands` | names in the search box: public land found the ways people type it, nearest first with the distance on each row, the 30-result limit, the creeks near the map when CPW has more matches than it sends, the waters CPW writes another way ("Thompson River, Big", "Poudre River", "St." or "Saint"), narrowing a water to a county or a public land ("blue lake boulder", "blue lake rmnp"), outlines, the public land each water result is in, and the fallbacks when the weekly file, USGS or CPW doesn't answer |
 | `weather` | the National Weather Service forecast on the spot card, including failures and retries |
 | `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species; run at `/hunt`, where the Wildlife section is, plus the plain page without it |
 | `gauges` | the gauge edge cases from the December 2026 audit, and what the gauge cards say |
@@ -62,7 +62,9 @@ Screenshots the browser tests take are written next to them in `tests/` and igno
 
 ## Status (December 19, 2026)
 
-With the special regulations card, every check in the new `regs` suite passes, and so does everything else that passed before it. `data`, `basemaps`, `render` (the elk hatching) and `link` had failures on that computer, with and without the change. `link` passes in full with its 1.6 s waits raised to 12 s, so those two checks only show a slow computer. `logo` timed out on a screenshot in the full run and passed on a re-run.
+With search results nearest first and narrowed by county or public land, every check in `search` and `lands` passes, and so does everything else that passed before it. `data`, `basemaps` (two checks of Satellite's names) and `render` (the elk hatching on both base maps) had failures on that computer, the same ones with and without the change. `link`, `colorado` (the locate button) and `render` (without `vendor/`) each failed a check in one full run and passed in another or on a re-run.
+
+Earlier the same day, with the special regulations card, every check in the new `regs` suite passes, and so does everything else that passed before it. `data`, `basemaps`, `render` (the elk hatching) and `link` had failures on that computer, with and without the change. `link` passes in full with its 1.6 s waits raised to 12 s, so those two checks only show a slow computer. `logo` timed out on a screenshot in the full run and passed on a re-run.
 
 Earlier the same day, with public land in the search box, every check in the new `lands` suite passes, and so does everything else that passed before it. Five suites had failures on that computer, the same ones with and without the change: `data` (its command-line check expects the services to be out of reach, and they weren't), `colorado` (the locate button outside Colorado), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (opening a link with everything on, and a reload). `logo` can time out on a screenshot under load and passes on a re-run.
 

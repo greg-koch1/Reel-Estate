@@ -21,7 +21,7 @@ const STUB = `window.maplibregl = (() => {
   const C = class {};
   return {Map, NavigationControl: C, GeolocateControl: C, ScaleControl: C, addProtocol() {}};
 })();`;
-const CPW = {objectIdFieldName: 'OBJECTID', features: [{attributes: {OBJECTID: 7, Search_Nam: 'Cache la Poudre River', COUNTYNAME: 'Larimer'}}]};
+const CPW = {features: [{attributes: {OBJECTID_1: 7, Search_Nam: 'Poudre River', COUNTYNAME: 'Larimer'}, geometry: {paths: [[[-105.6, 40.6], [-105, 40.5]]]}}]};
 const ok = (c, m) => { if (!c) throw new Error(m); };
 let failures = 0;
 
