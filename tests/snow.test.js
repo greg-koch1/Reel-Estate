@@ -28,7 +28,7 @@ function fakeFetch(respond, siteDir, log) {
       const f = siteDir && path.join(siteDir, url.slice('https://site.test/'.length));
       if (f && fs.existsSync(f)) { status = 200; buf = fs.readFileSync(f); }
     } else {
-      const a = respond(url);
+      const a = respond(url, init && init.body);
       if (a) { status = a.status; buf = a.bin ? Buffer.from(a.bin) : Buffer.from(JSON.stringify(a.body)); }
     }
     return {ok: status >= 200 && status < 300, status, json: async () => JSON.parse(buf.toString('utf8')),
@@ -229,7 +229,7 @@ const STUB = `window.maplibregl = (() => {
         return route.fulfill({contentType: m[1].endsWith('.png') ? 'image/png' : 'application/json', body});
       }
       if (service(u) === 'gibs') log.gibs.push(u);
-      const a = respond(u);
+      const a = respond(u, route.request().postData());
       if (a) return route.fulfill({status: a.status, contentType: a.bin ? 'image/png' : 'application/json', body: a.bin ? Buffer.from(a.bin) : JSON.stringify(a.body)});
       return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
     });

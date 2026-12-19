@@ -54,7 +54,7 @@ async function test(name, fn) {
   const {ctx, page, log} = await open(browser, {viewport: {width: 1280, height: 800}});
   const q = page.locator('#q');
 
-  await test('placeholder mentions coordinates', async () => ok(await q.getAttribute('placeholder') === 'River, lake or coordinates', 'placeholder'));
+  await test('placeholder names waters, public land and coordinates', async () => ok(await q.getAttribute('placeholder') === 'Water, public land or coordinates', 'placeholder'));
 
   await test('decimal degrees show one result and skip the CPW search', async () => {
     await q.fill('40.62808, -105.80445');

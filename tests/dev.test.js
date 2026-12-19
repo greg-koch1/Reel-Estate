@@ -69,8 +69,8 @@ const STUB = `window.maplibregl = (() => {
 async function buildData(at, tag) {
   const {run: build} = await import(path.join(SITE, 'build', 'build.mjs'));
   const respond = make(at), out = fs.mkdtempSync(path.join(os.tmpdir(), `reel-dev-${tag}-`));
-  const fetchFn = async url => {
-    const a = respond(url), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
+  const fetchFn = async (url, init) => {
+    const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
     return {ok: r.status === 200, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
   };
   await build({out, site: 'https://site.invalid/', now: at, html: HTML, fetchFn, log: () => {}});
@@ -105,7 +105,7 @@ async function open(browser, host, {data, tweak, phone, at = '/'} = {}) {
       const f = data && path.join(data, m[1]);
       return f && fs.existsSync(f) ? route.fulfill({contentType: 'image/png', body: fs.readFileSync(f)}) : route.fulfill({status: 404, body: ''});
     }
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a && !a.bin) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });

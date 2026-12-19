@@ -34,7 +34,7 @@ async function open(browser, hash = '', o = {}) {
     if (/USGSHydroCached/.test(p)) return file(path.join(FIX, 'hydro.png'));
     if (/\/export$/.test(p)) return o.noPictures ? route.fulfill({status: 500, body: ''}) : file(path.join(FIX, 'hydro.png'));
     if (/elevation-tiles-prod\/terrarium/.test(p)) return file(path.join(FIX, 'dem.png'));
-    const a = respond(url);
+    const a = respond(url, route.request().postData());
     if (a && !a.bin) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     if (/\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: []})});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});

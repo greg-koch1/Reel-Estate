@@ -42,7 +42,7 @@ async function open(browser, {width = 1280, height = 860, dark = false} = {}) {
     if (u === 'https://reel.test/') return route.fulfill({contentType: 'text/html', body: NEW});
     if (u.includes('maplibre-gl.js')) return route.fulfill({contentType: 'text/javascript', body: STUB});
     if (u.includes('unpkg.com') || u.includes('fonts.')) return route.fulfill({contentType: 'text/plain', body: ''});
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });

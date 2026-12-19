@@ -32,8 +32,8 @@ const STUB = `window.maplibregl = (() => {
 async function buildData(at, tag) {
   const {run} = await import(path.join(SITE, 'build', 'build.mjs'));
   const respond = make(at), out = fs.mkdtempSync(path.join(os.tmpdir(), `reel-data-${tag}-`));
-  const fetchFn = async url => {
-    const a = respond(url), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
+  const fetchFn = async (url, init) => {
+    const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
     return {ok: r.status === 200, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
   };
   await run({out, site: 'https://site.invalid/', now: at, html: NEW, fetchFn, log: () => {}});
@@ -69,7 +69,7 @@ async function open(browser, {html, data, tweak} = {}) {
     }
     const s = service(u);
     if (s) { log.svc[s] = (log.svc[s] || 0) + 1; log.urls.push(u); }
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
@@ -139,6 +139,21 @@ function ageFirst(body, hours) {
     ok(!/simplif/.test(t), 'says the land boundaries are simplified');
     const links = await A.page.$$eval('#about a', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length);
     ok(!links, `${links} links without target _blank and rel noopener`);
+  });
+  await test('About says what search finds, where its public land comes from, how often it is refreshed and what a name does not mean; the PAD-US version comes from the file', async () => {
+    const t = await about(A.page), s = await A.page.evaluate(() => { let e = [...document.querySelectorAll('#about h3')].find(h => h.textContent === 'Search'), out = ''; while ((e = e.nextElementSibling) && e.tagName !== 'H3') out += e.innerText + ' '; return out.replace(/\s+/g, ' '); });
+    for (const re of [/finds rivers, creeks and lakes on CPW’s list of waters, GPS coordinates, and public land by name/, /national parks, monuments, preserves, historic sites, recreation areas, forests, grasslands, conservation areas and wildlife refuges; wilderness and wilderness study areas; wild and scenic rivers/,
+      /Water results show the public land they’re in\./, /Federal names and boundaries come from the U\.S\. Geological Survey’s PAD-US 4\.1, and CPW’s come from CPW\./, /TopoTrout refreshes its copy weekly\./,
+      /doesn’t mean all the land inside it is public or open, so check land status and the managing agency’s rules/]) ok(re.test(s), `${re} not in: ${s}`);
+    const cite = 'U.S. Geological Survey (USGS) Gap Analysis Project (GAP), 2025, Protected Areas Database of the United States (PAD-US) 4.1: U.S. Geological Survey data release, https://doi.org/10.5066/P96WBCHS';
+    ok(t.includes(cite), t.slice(t.indexOf('Federal land in search'), t.indexOf('Federal land in search') + 300));
+    // a later release, once the weekly copy has it
+    const C = await open(browser, {html: NEW, data: fresh, tweak: (k, b) => k === 'lands' ? JSON.stringify({...JSON.parse(b), padus: 'PADUS5_0ManagerName', year: 2028}) : b});
+    await openAbout(C.page);
+    await C.page.waitForFunction(() => /PAD-US\) 5\.0: /.test(document.querySelector('#about').innerText), null, {timeout: 5000});
+    const u = await about(C.page);
+    ok(u.includes(cite.replace('2025', '2028').replace('4.1', '5.0')) && !/PAD-US\) 4\.1/.test(u), 'the version is not the file\'s');
+    await C.ctx.close();
   });
   await test('Esc, the Close button and a click on the backdrop each close it, and focus goes back to the menu button', async () => {
     await A.page.keyboard.press('Escape');

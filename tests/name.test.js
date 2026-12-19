@@ -29,8 +29,8 @@ const STUB = `window.maplibregl = (() => {
 async function buildData(at, tag) {
   const {run} = await import(path.join(SITE, 'build', 'build.mjs'));
   const respond = make(at), out = fs.mkdtempSync(path.join(os.tmpdir(), `reel-data-${tag}-`));
-  const fetchFn = async url => {
-    const a = respond(url), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
+  const fetchFn = async (url, init) => {
+    const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
     return {ok: r.status === 200, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
   };
   await run({out, site: 'https://site.invalid/', now: at, html: NEW, fetchFn, log: () => {}});
@@ -66,7 +66,7 @@ async function open(browser, {html, data, tweak} = {}) {
     }
     const s = service(u);
     if (s) { log.svc[s] = (log.svc[s] || 0) + 1; log.urls.push(u); }
-    const a = respond(u);
+    const a = respond(u, route.request().postData());
     if (a) return route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
@@ -114,6 +114,17 @@ async function openAbout(page) {
     const hit = /Reel[\s-]?Estate/i.exec(seen.all);
     ok(!hit, 'still says ' + (hit && seen.all.slice(Math.max(0, hit.index - 80), hit.index + 40)));
     ok(/TopoTrout updated its copy/.test(seen.all) && /TopoTrout collects the latest readings about once an hour/.test(seen.all), 'notes lack the new name');
+  });
+  await test('the search box, its results and its messages never say Reel Estate', async () => {
+    const say = [];
+    for (const v of ['rawah', 'rio grande', 'zzzz', '44.4280, -110.5885', '40.62', '40.62808, -105.80445']) {
+      await A.page.fill('#q', v);
+      await A.page.waitForFunction(() => { const e = document.querySelector('#results'); return !e.hidden && e.children.length && !/Searching/.test(e.innerText); });
+      say.push(await A.page.$eval('#results', e => e.innerText));
+    }
+    await A.page.fill('#q', '');
+    ok(/Rawah Wilderness/.test(say[0]) && /Rio Grande National Forest/.test(say[1]) && /No waters or public land match/.test(say[2]) && /TopoTrout maps Colorado only/.test(say[3]), JSON.stringify(say));
+    ok(!/Reel[\s-]?Estate/i.test(say.join('\n')) && !/Reel[\s-]?Estate/i.test(await A.page.$eval('#search', e => e.innerText + e.querySelector('input').placeholder)), JSON.stringify(say));
   });
   await test('behind the scenes it is still Reel Estate: the saved view, the data and tiles sites and the data code', async () => {
     // opening a section saves the view under the old key

@@ -38,6 +38,8 @@ const ARCH = {
   cpw: {z: [6, 14], layers: {
     cpw_land: [box(-0.03, 0.012, 0.008, {PropName: 'Big South SWA', PropType: 'SWA', CPW_URL: 'https://cpw.state.co.us/swa/big-south'}),
       box(0.03, -0.012, 0.006, {PropName: 'Poudre Access', PropType: 'Fishing Access'}),
+      // one piece of North Sterling State Park has this type, where every other state park is SP; CPW's own map leaves it out
+      box(-0.03, -0.012, 0.006, {PropName: 'North Sterling State Park', PropType: 'State Park'}),
       // a type CPW's map doesn't draw
       box(0.0, 0.03, 0.006, {PropName: 'Bellvue SFU', PropType: 'SFU'})],
     regs_streams: [line([[-0.02, 0.0], [0.02, 0.002]], {LOC_ID: 12})],
@@ -179,13 +181,13 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     await settle(a.page);
   });
 
-  await test('CPW properties: SWA and fishing access in CPW\'s colors from the archive, a type CPW\'s map leaves out left out, and no CPW picture asked for', async () => {
+  await test('CPW properties: SWA, fishing access and state parks (both spellings of the type) in CPW\'s colors from the archive, a type CPW\'s map leaves out left out, and no CPW picture asked for', async () => {
     await toggle(a.page, 'cpw');
     await settle(a.page);
     ok(JSON.stringify(await visOf(a.page, ['cpw', 'cpw-fill', 'cpw-line'])) === '["absent","visible","visible"]', JSON.stringify(await visOf(a.page, ['cpw', 'cpw-fill', 'cpw-line'])));
-    ok(JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')) === '["Fishing Access","SWA"]', JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')));
-    const col = await a.page.evaluate(() => { const m = window.__map, f = t => ({properties: {PropType: t}}); return ['SWA', 'Fishing Access', 'SP'].map(t => m.getLayer('cpw-fill').paint.get('fill-color').evaluate(f(t), {}, {}, {zoom: 12}).toString()); });
-    ok(/^rgba\(169,\s*0,\s*230/.test(col[0]) && /^rgba\(180,\s*215,\s*158/.test(col[1]) && /^rgba\(115,\s*223,\s*255/.test(col[2]), JSON.stringify(col));
+    ok(JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')) === '["Fishing Access","SWA","State Park"]', JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')));
+    const col = await a.page.evaluate(() => { const m = window.__map, f = t => ({properties: {PropType: t}}); return ['SWA', 'Fishing Access', 'SP', 'State Park'].map(t => m.getLayer('cpw-fill').paint.get('fill-color').evaluate(f(t), {}, {}, {zoom: 12}).toString()); });
+    ok(/^rgba\(169,\s*0,\s*230/.test(col[0]) && /^rgba\(180,\s*215,\s*158/.test(col[1]) && /^rgba\(115,\s*223,\s*255/.test(col[2]) && col[3] === col[2], JSON.stringify(col));
     ok(!a.reqs.some(CPWPIC), 'CPW picture asked for');
     ok(await note(a.page, 'cpw') === '', 'note ' + await note(a.page, 'cpw'));
   });
