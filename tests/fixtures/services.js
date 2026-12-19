@@ -2,8 +2,8 @@
 // snow.test.js). make(now) returns respond(url, body), which gives {status, body} for a known service and null for anything else; body is a
 // POST's form. Times are
 // relative to now and DWR's are Colorado clock times, as DWR sends them, so run browsers with timezoneId America/Denver.
-// PAD-US, CPW's properties and its lists of waters are in lands.js. make(now, {gibs: true}) also answers NASA GIBS snow tiles, as {status, bin} with the file's bytes (see gibs.js).
-const gibs = require('./gibs.js'), lands = require('./lands.js');
+// PAD-US, CPW's properties and its lists of waters are in lands.js, and CPW's special regulations in regs.js (opts.regs). make(now, {gibs: true}) also answers NASA GIBS snow tiles, as {status, bin} with the file's bytes (see gibs.js).
+const gibs = require('./gibs.js'), lands = require('./lands.js'), regs = require('./regs.js');
 const M = 6e4, H = 36e5, DAY = 864e5;
 const denParts = ms => Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'})
   .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
@@ -128,7 +128,7 @@ function make(now = Date.now(), opts = {}) {
   ];
   const GOLD = {34: [{g: {type: 'LineString', coordinates: [[-105.5, 40.68], [-105.4, 40.69]]}, p: {WATERNAME: 'Cache la Poudre River', Gold_Medal_Stretch: 'Pingree Park Road bridge downstream to Hewlett Gulch'}}],
     35: [{g: sq(-105.88, 40.54, 0.01), p: {NAME: 'Joe Wright Reservoir', DOW_NAME: 'JOE WRIGHT RESERVOIR'}}]};
-  const CLOS = closures(now);
+  const CLOS = closures(now), regsAsked = {};
 
   const json = body => ({status: 200, body});
   const fail = () => ({status: 500, body: {error: 'down'}});
@@ -138,6 +138,7 @@ function make(now = Date.now(), opts = {}) {
     let m;
     if (opts.override) { const o = opts.override(u, {U, D, SNOTEL, json, fail}); if (o) return o; }
     if ((m = lands.answer(url, body, {down, busy: opts.busy}))) return m;
+    if ((m = regs.answer(url, opts.regs || {}, regsAsked))) return m;
     if (opts.gibs && /gibs\.earthdata\.nasa\.gov/.test(u)) return gibs.answer(u, now, down);
     // USGS water data
     if (/api\.waterdata\.usgs\.gov\/ogcapi\/v[01]\/collections\/latest-continuous\/items/.test(u)) {
@@ -231,7 +232,7 @@ function service(url) {
   const u = decodeURIComponent(url);
   for (const [name, re] of [['usgs', /api\.waterdata\.usgs\.gov/], ['dwr', /dwr\.state\.co\.us/], ['nwps-list', /nwps\/v1\/gauges\?/], ['nwps', /api\.water\.noaa\.gov/], ['snotel', /awdbRestApi/],
     ['rec', /EDW_RecreationOpportunities|BaseData2025\/MapServer\/5/], ['fire', /FirePerimeter|WFIGS/], ['cutt', /CPWHPHAquaticData.*returnCentroid/], ['spots', /NonDisplay2025\/MapServer\/0\//],
-    ['gold', /FishingInfo2025\/MapServer\/3[45]\//], ['closures', /Drought_Related_Fishing_Regulations/], ['ans', /ANS_MasterList|wader_updated/], ['gibs', /gibs\.earthdata\.nasa\.gov/], ['gnis', /geonames\/MapServer/], ['padus', /Manager_Name_PADUS/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]]) if (re.test(u)) return name;
+    ['gold', /FishingInfo2025\/MapServer\/3[45]\//], ['regs', /IdentifyFishingRegsDB|returnDistinctValues/], ['closures', /Drought_Related_Fishing_Regulations/], ['ans', /ANS_MasterList|wader_updated/], ['gibs', /gibs\.earthdata\.nasa\.gov/], ['gnis', /geonames\/MapServer/], ['padus', /Manager_Name_PADUS/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]]) if (re.test(u)) return name;
   return null;
 }
 

@@ -168,6 +168,9 @@ dialog.tp{width:min(94vw,560px)}
 .wv small{display:block;font-size:12px;color:var(--muted)}
 .b.vol{background:#fff1d6;border-color:#f2b45d;color:#6b4300}
 .b.ans{background:#f3e6d6;border-color:#d4a373;color:#5c3a0b}
+.b.regs{background:#f8e2e2;border-color:#d79e9e;color:#7d2626}
+.rules{display:grid;gap:4px;margin:4px 0 3px;padding-left:18px;font-size:14px}
+.reg+.reg{width:100%;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
 .key{display:flex;flex-wrap:wrap;gap:3px 12px;margin:0 0 6px 27px;font-size:13px;color:var(--muted)}
 .chip{display:inline-flex;align-items:center;gap:5px}
 .chip img{width:14px;height:14px}
@@ -495,7 +498,8 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 <script>window.mlcontour || document.write('<script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"><\/script>');</script>
 <script id="reel-data">
 // ReelData: how Reel Estate fetches and shapes its statewide data (gauges, fishing closures, CPW spots, Gold Medal waters, SNOTEL,
-// trailheads and campgrounds, burn scars, cutthroat habitat dots, invasive species, place names and the public lands search finds).
+// trailheads and campgrounds, burn scars, cutthroat habitat dots, invasive species, special fishing regulations, place names and the public
+// lands search finds).
 // The site's build (build/build.mjs) runs this script in Node every hour and publishes the results in data/; the page reads those files first and calls these same functions
 // itself when a file is missing or too old. Nothing here touches the page or the map.
 var ReelData = (function () {
@@ -1078,6 +1082,70 @@ var ReelData = (function () {
     return {edit: Number.isFinite(edit) ? edit : null, partial: w.status !== 'fulfilled', places, washes: table(washes.map(flat), ['name', 'boat', 'addr', 'url', 'who', 'lng', 'lat'])};
   }
 
+  // ---------- special fishing regulations: the rules behind each stretch, lake and property on the map ----------
+  // CPW's map layers carry only a number, LOC_ID. The Fishing Atlas looks each number's rules up in a page of its own, which answers in XML
+  // (one LOCATION_NO_OVERLAP per rule) and lets no other site's page read it, so the build asks for every number and the page reads the result
+  const XMLENT = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'"};
+  const unxml = s => String(s || '').replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (m, hex, dec, name) => name ? XMLENT[name.toLowerCase()] : String.fromCodePoint(hex ? parseInt(hex, 16) : Number(dec)));
+  const xmlField = (x, tag) => { const m = new RegExp(`<${tag}(?:\\s[^>]*)?(?:/>|>([^<]*)</${tag}>)`).exec(x); return cleanTxt(unxml(m && m[1])); };
+  // {water, area, rules} from one answer, area left out when it's blank; null when the atlas has no rules for the number. Rules go by
+  // REG_ORDER; the ones without a letter come first, as in the atlas
+  function cpwRules(xml) {
+    if (!/<NewDataSet\s*\/>|<\/NewDataSet>/.test(xml)) throw new Error('Not a regulations answer');
+    const recs = [...xml.matchAll(/<LOCATION_NO_OVERLAP>([\s\S]*?)<\/LOCATION_NO_OVERLAP>/g)]
+      .map(([, x]) => ({water: xmlField(x, 'Water'), area: xmlField(x, 'Specific_Area'), order: xmlField(x, 'REG_ORDER'), rule: xmlField(x, 'REG_DESC')}))
+      .filter(r => r.rule).sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0);
+    if (!recs.length) return null;
+    const area = recs.map(r => r.area).find(Boolean);
+    return Object.assign({water: recs[0].water}, area ? {area} : null, {rules: [...new Set(recs.map(r => r.rule))]});
+  }
+  // What belongs to one state's agency sits under that state's key, so another state is another entry here
+  const STATES = {
+    co: {name: 'Colorado', agency: 'Colorado Parks and Wildlife', short: 'CPW', atlas: {name: 'Fishing Atlas', url: 'https://ndismaps.nrel.colostate.edu/fishingatlas/'},
+      // src starts the state's keys in regs.json ("cpw:300"); field is the number on each map feature; layers are the map's own layers,
+      // each with the service layer it comes from; lookup and parse get a number's rules
+      regs: {src: 'cpw', field: 'LOC_ID', page: ['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'],
+        layers: {'regs-line': `${SVC.nd}/5`, 'regs-lake': `${SVC.nd}/12`, 'regs-prop': `${SVC.nd}/13`, 'regs-end': `${SVC.fish}/19`},
+        lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules}}
+  };
+  // a feature's key in regs.json; '' when it has no usable number (some end markers have none, or -10)
+  const regKey = (st, id) => /^[1-9]\d*$/.test(String(id)) ? `${STATES[st].regs.src}:${id}` : '';
+  // Every number's rules, 4 lookups at a time and each failed request sent once more. last is how many entries the previous copy had. The set
+  // is partial, with a note saying why, when a list of numbers or more than 5% of the lookups failed, or when it shrank by more than half.
+  // Lookups not started within limitMs count as failed, so an agency that hangs can't hold up the rest of the build
+  async function regs(io, opt) {
+    const {last = 0, retryMs = 1000, limitMs = 5 * 6e4} = opt || {}, until = Date.now() + limitMs;
+    const twice = async ask => { try { return await ask(); } catch (e) { await new Promise(r => setTimeout(r, retryMs)); return ask(); } };
+    const states = Object.keys(STATES).filter(st => STATES[st].regs), jobs = [], found = new Map();
+    let lists = 0, failed = 0, next = 0;
+    for (const st of states) {
+      const R = STATES[st].regs, ids = new Set();
+      for (const r of await Promise.allSettled(Object.values(R.layers).map(url => twice(() =>
+        io.arcAll(`${url}/query?where=1%3D1&outFields=${R.field}&returnGeometry=false&returnDistinctValues=true&f=json`))))) {
+        if (r.status !== 'fulfilled') { lists++; continue; }
+        for (const f of r.value) { const id = (f.attributes || {})[R.field]; if (regKey(st, id)) ids.add(id); }
+      }
+      for (const id of [...ids].sort((a, b) => a - b)) jobs.push({st, id, key: regKey(st, id)});
+    }
+    await Promise.all(Array.from({length: 4}, async () => {
+      while (next < jobs.length) {
+        const {st, id, key} = jobs[next++], R = STATES[st].regs;
+        if (Date.now() > until) { failed++; continue; }
+        try {
+          const r = await twice(async () => R.parse(new TextDecoder().decode(await io.bin(R.lookup(id)) || new Uint8Array(0))));
+          if (r) found.set(key, Object.assign({st}, r));
+        } catch (e) { failed++; }
+      }
+    }));
+    if (!found.size) throw new Error('Special regulations did not load');
+    const out = {};
+    for (const {key} of jobs) if (found.has(key)) out[key] = found.get(key);
+    const short = found.size < last / 2;
+    const note = [lists ? `${lists} of the lists of regulation waters did not load` : '', failed ? `${failed} of ${jobs.length} lookups failed` : '',
+      short ? `${found.size} entries, down from ${last}` : ''].filter(Boolean).join('; ');
+    return {states, partial: !!lists || failed > jobs.length * 0.05 || short, regs: out, note};
+  }
+
   // ---------- place names for Satellite: USGS Geographic Names (GNIS) towns, census places, settlements and landforms ----------
   // GNIS stores many places as several points (a town's parts, points along a gulch or ridge) and USGS's own drawing labels each one,
   // so names showed two or more times. Each place gets one label at its stored point nearest the middle of all of them, which keeps
@@ -1559,7 +1627,7 @@ var ReelData = (function () {
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, burns, cutt, closures, ans, placeList, gnisQ, names,
+    gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, regKey, cpwRules, regs, placeList, gnisQ, names,
     PADUS_WHERE, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     SNOWSATS, SNOWDAYS, SNOWZ, snowDays, gibsUrl, png8, snowClasses, snowTile, snowLook, snowTileList, snow};
 })();
@@ -1733,7 +1801,7 @@ function start() {
   // The page reads a copy first and asks the services itself, with the same ReelData code, when a copy is missing, unreadable or too old.
   // A copy of the page opened from disk reads them from the site.
   const DATA = new URL('data/', location.protocol === 'file:' ? 'https://topotrout.com/' : location.href).href;
-  const FRESH_H = {gauges: 3, closures: 3, snow: 26, names: 24 * 15, lands: 24 * 15}, dataAt = {}, dataSeen = {}, preReq = {};
+  const FRESH_H = {gauges: 3, closures: 3, snow: 26, names: 24 * 15, lands: 24 * 15, regs: 24 * 8}, dataAt = {}, dataSeen = {}, preReq = {};
   // when the gauge readings on the map were collected: the saved copy's build time, or when the page asked USGS and DWR itself
   let gaugesAt = 0;
   function prebuilt(name) {
@@ -1912,6 +1980,10 @@ function start() {
   };
   const owner = {};
   for (const [k, v] of Object.entries(LAY)) v.ids.forEach(id => { owner[id] = k; });
+  // the regulations' own layers, each with the state it belongs to (RD.STATES). They join the map with the tiles; without the tiles a
+  // click asks the service behind them and its card still goes by these names
+  const REGLAY = Object.fromEntries(Object.entries(RD.STATES).flatMap(([s, S]) => S.regs ? Object.keys(S.regs.layers).map(id => [id, s]) : []));
+  for (const id in REGLAY) owner[id] = 'regs';
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
   const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
@@ -2992,7 +3064,7 @@ function start() {
     applyWild(); updateNotes();
   });
   // ---------- (i) buttons: what each layer shows, where it comes from, how fresh it is ----------
-  const ATLAS = ['CPW Fishing Atlas', 'https://ndismaps.nrel.colostate.edu/fishingatlas/'];
+  const atlasLink = S => [`${S.short} ${S.atlas.name}`, S.atlas.url], ATLAS = atlasLink(RD.STATES.co);
   const TERRAIN = ['Terrain Tiles on AWS Open Data', 'https://registry.opendata.aws/terrain-tiles/'];
   const USGSWD = ['USGS Water Data for the Nation', 'https://waterdata.usgs.gov/'], DWRST = ['Colorado DWR stations', 'https://dwr.state.co.us/Tools/Stations'];
   const DWRAPI = ['DWR telemetry API', 'https://dwr.state.co.us/Rest/GET/api/v2/telemetrystations/'];
@@ -3037,9 +3109,10 @@ function start() {
       src: [ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]], upd: 'Changes when the CPW Commission designates new Gold Medal water. TopoTrout refreshes its copy daily.',
       note: 'CPW often adds special rules on Gold Medal water to manage fishing pressure, so check the regulations.',
       live: () => goldFC.features.length ? `${goldFC.features.length} stream stretches and ${goldLakeFC.features.length} lakes.${copyTxt('gold')}` : ''},
-    regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only. The map shows where they apply; check the CPW regulations for the rules.',
-      src: [['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'], ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]],
-      upd: 'Updated by CPW as regulations change.', note: 'The official regulations, not this map, are what wardens enforce.'},
+    regs: {what: 'Streams, lakes and properties where CPW has special fishing regulations, such as flies and lures only. Click a stretch, lake or property for its rules.',
+      src: [RD.STATES.co.regs.page, ATLAS], feeds: [['CPW Fishing Atlas map service', SVC.fish]],
+      upd: 'Updated by CPW as regulations change. TopoTrout refreshes its copy of the rules daily.', note: 'The official regulations, not this map, are what wardens enforce.',
+      live: () => regsCount ? `Rules for ${fmt(regsCount)} stretches, lakes and properties.${copyTxt('regs')}` : regsCount === 0 ? "TopoTrout's copy of the rules did not load." : ''},
     cutt: {what: "Colorado Parks and Wildlife's high-priority habitat for native fish: Cutthroat Trout Designated Crucial Habitat (dark) and Native Species Conservation Waters (light), each mapped as the stream plus 500 ft on each side.",
       src: [['Colorado Parks and Wildlife', 'https://cpw.state.co.us/']], feeds: [['CPW high-priority habitat service', SVC.hph]],
       upd: 'The current version is dated December 2025.', note: 'Check local regulations before you fish.',
@@ -3227,7 +3300,7 @@ function start() {
       out.push(h('p', {class: late ? 'warn' : null}, h('b', {}, 'Hourly update: '), `TopoTrout last saved the gauges and fishing closures ${agoOn(dataSeen.gauges)}.`,
         late ? ' That is later than usual, so this page asked the agencies directly instead.' : ''));
     }
-    const daily = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'].map(k => dataSeen[k]).filter(Number.isFinite);
+    const daily = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans', 'regs'].map(k => dataSeen[k]).filter(Number.isFinite);
     if (daily.length) out.push(h('p', {}, h('b', {}, 'Daily update: '), `the daily layers (fishing spots, Gold Medal waters, snowpack, burn scars and others) were last saved ${agoOn(Math.max(...daily))}.`));
     return out;
   }
@@ -3441,7 +3514,7 @@ function start() {
 
   // ---------- statewide layers loaded once: snowpack, trailheads and campgrounds, burn scars, cutthroat habitat dots ----------
   let snow = [], recs = [], burns = [], cuttCount = 0;
-  const LOADERS = {snotel: loadSnotel, rec: loadRec, burn: loadBurns, cutt: loadCuttDots, closures: loadClosures, ans: loadAns};
+  const LOADERS = {snotel: loadSnotel, rec: loadRec, burn: loadBurns, cutt: loadCuttDots, closures: loadClosures, ans: loadAns, regs: loadRegs};
   const loaded = {}, failedAt = {};
   function ensure(k) {
     if (!loaded[k] && Date.now() - (failedAt[k] || 0) < 60000) return Promise.resolve();
@@ -3592,6 +3665,56 @@ function start() {
     return `${plural(n('nzms'), 'place')} with New Zealand mudsnails, ${fmt(n('zm'))} with zebra mussels, ${fmt(n('rc'))} with rusty crayfish and ${fmt(n('ewm'))} with Eurasian watermilfoil. ` +
       `${plural(washes.length, 'cleaning station')} listed as active.` + (ansEdit > 0 ? ` CPW last updated the list on ${longDate(ansEdit)}.` : '') + copyTxt('ans');
   }
+
+  // ---------- special fishing regulations: the rules come only from the build's copy (RD.regs), read when the layer is first switched on ----------
+  // how many places the copy has rules for; null until it's asked for, 0 when there's no copy to use
+  let regsCount = null;
+  const regRules = async () => { const d = await prebuilt('regs'); return (d && d.regs) || {}; };
+  async function loadRegs() { regsCount = Object.keys(await regRules()).length; }
+  // the regulations among a click's features, one for each number, in the order of the click list
+  function regsOf(hits) {
+    const out = new Map();
+    for (const f of hits) {
+      const id = f.layer.id, s = REGLAY[id];
+      if (!s) continue;
+      const key = RD.regKey(s, (f.properties || {})[RD.STATES[s].regs.field]);
+      if (!out.has(key)) out.set(key, {key, s, id});
+    }
+    return [...out.values()];
+  }
+  const isGold = f => /^gold/.test(f.layer.id);
+  const goldName = f => { const p = f.properties || {}; return f.layer.id === 'goldlake' ? p.NAME || p.DOW_NAME || 'Gold Medal lake' : p.WATERNAME || 'Gold Medal stream'; };
+  // up to three waters' rules, and a line for Gold Medal water under the same click. A place whose rules aren't in the copy still gets a card
+  async function regsCard(hits) {
+    const t = tok, list = regsOf(hits), gold = hits.find(isGold), S = RD.STATES[list[0].s];
+    const show = (...kids) => featBox(h('span', {class: 'b regs'}, 'Special regulations'), ...kids,
+      gold ? h('div', {class: 's'}, h('span', {class: 'b gold'}, 'Gold Medal water'), ` ${goldName(gold)}`) : null,
+      h('div', {class: 's'}, `From ${S.short}'s ${S.atlas.name}. The official regulations govern.`), h('div', {class: 'flinks'}, infoLink(S.regs.page), infoLink(atlasLink(S))));
+    show(h('div', {class: 's'}, 'Loading the rules…'));
+    const rules = await regRules();
+    if (t !== tok) return;
+    const found = list.filter(x => rules[x.key]);
+    if (!found.length) { show(h('div', {class: 't'}, 'Special fishing regulations apply here.')); return; }
+    // an end marker can carry a number CPW lists no rules for; any other place without rules here has some the copy doesn't
+    const more = found.length > 3 || list.some(x => x.id !== 'regs-end' && !found.includes(x));
+    show(...found.slice(0, 3).map(x => { const r = rules[x.key]; return h('div', {class: 'reg'}, h('h2', {}, r.water), r.area ? h('div', {class: 's'}, r.area) : null, h('ul', {class: 'rules'}, r.rules.map(q => h('li', {}, q)))); }),
+      more ? h('div', {class: 's'}, 'More special fishing regulations apply here.') : null);
+  }
+  // Without the tiles the layer is a picture drawn by the agency's server, so a click asks the service which regulations are there: a
+  // stretch within the click's reach, or the lake or property under it
+  const regsPicture = () => !!map.getLayer('regs') && map.getLayoutProperty('regs', 'visibility') !== 'none' && map.getZoom() >= sources.regs.minzoom;
+  async function regsAsk(ll, hits) {
+    if (!inCO(ll.lng, ll.lat)) return;
+    const t = tok, reach = CLICK_PX * 40075016.7 * Math.cos(toRad(ll.lat)) / (512 * 2 ** map.getZoom());
+    const asks = Object.keys(REGLAY).filter(id => id !== 'regs-end').map(id => {
+      const R = RD.STATES[REGLAY[id]].regs;
+      return arc(qUrl(R.layers[id], ll, id === 'regs-line' ? Math.max(1, reach) : 0, R.field, false)).then(j => (j.features || []).map(f => ({layer: {id}, properties: f.properties})));
+    });
+    const got = (await Promise.allSettled(asks)).flatMap(r => r.status === 'fulfilled' ? r.value : []);
+    if (t !== tok || !got.length) return;
+    cardOf = got[0].layer.id;
+    regsCard([...got, ...hits]);
+  }
   // ---------- map symbols drawn on a canvas ----------
   const ICONURL = {};
   function rrect(x, a, b, w, hh, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + hh, r); x.arcTo(a + w, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
@@ -3718,7 +3841,7 @@ function start() {
     LG: ['Local government', 'warn'], LOC: ['Local government', 'warn']};
   const PRIVATE = new Set(['PVT', 'UND']);
 
-  function inspect(ll, feat) {
+  function inspect(ll, feat, hits) {
     const t = ++tok;
     lastLL = ll;
     cardOf = feat && feat.layer ? feat.layer.id : '';
@@ -3733,7 +3856,7 @@ function start() {
     $('#i-feat').replaceChildren();
     gaugeView = null;
     const out = !inCO(ll.lng, ll.lat);
-    if (feat && !out) renderFeature(feat);
+    if (feat && !out) renderFeature(feat, hits);
     if (out) featBox(h('h2', {}, 'Outside Colorado'), h('div', {class: 's'}, `${OUTSIDE} It has no land status or forecast here.`));
     pending($('#r-land'), out ? 'Outside Colorado' : 'Checking land status…');
     // the forecast waits for a tap, so a click on the map asks the Weather Service nothing
@@ -3913,14 +4036,15 @@ function start() {
     out.push(h('div', {class: 's'}, meta ? `${meta} · ` : '', h('a', {href: `https://forecast.weather.gov/MapClick.php?lat=${ll.lat.toFixed(4)}&lon=${ll.lng.toFixed(4)}`, target: '_blank', rel: 'noopener'}, 'NWS forecast')));
     el.replaceChildren(...out);
   }
-  function renderFeature(f) {
+  // f is the feature the card is for; hits, every feature under the click
+  function renderFeature(f, hits) {
     const id = f.layer && f.layer.id, p = f.properties || {};
     if (id === 'gauges') gaugeCard(gauges[p.i]);
     else if (id === 'snotel') snowCard(snow[p.i]);
     else if (id === 'rec') recCard(recs[p.i]);
     else if (id === 'spots') spotCard(p);
-    else if (id === 'gold' || id === 'gold-case') featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, p.WATERNAME || 'Gold Medal stream'), p.Gold_Medal_Stretch ? h('div', {class: 's'}, p.Gold_Medal_Stretch) : null);
-    else if (id === 'goldlake') featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, p.NAME || p.DOW_NAME || 'Gold Medal lake'));
+    else if (REGLAY[id]) regsCard(hits);
+    else if (isGold(f)) featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, goldName(f)), p.Gold_Medal_Stretch ? h('div', {class: 's'}, p.Gold_Medal_Stretch) : null);
     else if (id === 'clos-pt' || id === 'clos-line' || id === 'clos-vol') closureCard(closures[p.i]);
     else if (id === 'ans') ansCard(ansPts[p.i]);
     else if (id === 'ans-wash') washCard(washes[p.i]);
@@ -4239,30 +4363,36 @@ function start() {
     const t = tok, until = Date.now() + 30000;
     const timer = setInterval(() => {
       if (t !== tok || Date.now() > until) { clearInterval(timer); return; }
-      const p = map.project([ll.lng, ll.lat]);
-      const f = map.getLayer(id) && map.queryRenderedFeatures([[p.x - 6, p.y - 6], [p.x + 6, p.y + 6]], {layers: [id]})[0];
-      if (!f) return;
+      const hits = hitsAt(map.project([ll.lng, ll.lat])), f = hits.find(x => x.layer.id === id);
+      if (!f && !(REGLAY[id] && regsPicture())) return;
       clearInterval(timer);
+      if (!f) { regsAsk(ll, hits); return; }
       cardOf = id;
-      renderFeature(f);
+      renderFeature(f, hits);
     }, 400);
   }
-  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'gold', 'gold-case', 'goldlake'];
-  map.on('click', e => {
+  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', ...Object.keys(REGLAY), 'gold', 'gold-case', 'goldlake'];
+  // the features within a click's reach, the ones whose card comes first at the front
+  const CLICK_PX = 6;
+  function hitsAt(p) {
     const ids = CLICKABLE.filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
-    let f = null;
-    if (ids.length) {
-      const hits = map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], {layers: ids});
-      hits.sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
-      f = hits[0] || null;
-    }
+    if (!ids.length) return [];
+    return map.queryRenderedFeatures([[p.x - CLICK_PX, p.y - CLICK_PX], [p.x + CLICK_PX, p.y + CLICK_PX]], {layers: ids})
+      .sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
+  }
+  map.on('click', e => {
+    const hits = hitsAt(e.point);
+    let f = hits[0] || null;
     if (f && f.geometry && f.geometry.type === 'Point' && !inCO(...f.geometry.coordinates)) f = null;
     const pt = f && f.geometry && f.geometry.type === 'Point' ? {lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]} : {lng: e.lngLat.lng, lat: e.lngLat.lat};
-    inspect(pt, f);
+    inspect(pt, f, hits);
+    if (regsPicture() && (!f || isGold(f))) regsAsk(pt, hits);
   });
+  // layers overlap (a stream through a lake), so the pointer stays until the cursor has left them all
+  const under = new Set();
   for (const id of CLICKABLE) {
-    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+    map.on('mouseenter', id, () => { under.add(id); map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', id, () => { under.delete(id); if (!under.size) map.getCanvas().style.cursor = ''; });
   }
 
   // ---------- GPS coordinates in the search box ----------

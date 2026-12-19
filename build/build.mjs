@@ -4,12 +4,13 @@
 //
 // Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. USGS place names for Satellite
 // (names.json) and the public lands the search box finds (lands.json) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
-// waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species) are rebuilt on the first run after 5 am in
-// Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json and the tiles it lists in
-// snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too. When a set fails, the
-// copy already published is kept with its original time, so the page can still tell how old it is; a set that never built is left out
-// and the page asks the services itself. It also writes status.json, which says what happened to each set, and flowstats.json, today's
-// USGS flow percentiles, so the next run doesn't ask for them again.
+// waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species, special fishing regulations) are rebuilt on
+// the first run after 5 am in Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json
+// and the tiles it lists in snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too.
+// When a set fails, the copy already published is kept with its original time, so the page can still tell how old it is; a set that
+// never built is left out and the page asks the services itself (except the regulations, which only the build can read). It also writes
+// status.json, which says what happened to each set, and flowstats.json, today's USGS flow percentiles, so the next run doesn't ask for
+// them again.
 import {readFileSync, writeFileSync, mkdirSync, appendFileSync, realpathSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,7 +20,7 @@ import {deflateSync, crc32} from 'node:zlib';
 process.env.TZ = 'America/Denver';
 
 export const HOURLY = ['gauges', 'closures'];
-export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans'];
+export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans', 'regs'];
 export const DAILY_HOUR = 5;
 // rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite, and the public lands search finds
 export const WEEKLY = ['names', 'lands'];
@@ -113,7 +114,7 @@ async function pool(items, n, fn) {
 }
 
 const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes.features.length : name === 'cutt' ? d.pts.length : name === 'ans' ? d.places.length
-  : name === 'names' ? d.places.r.length : name === 'lands' ? d.lands.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+  : name === 'regs' ? Object.keys(d.regs).length : name === 'names' ? d.places.r.length : name === 'lands' ? d.lands.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
 
 // how many public lands of each kind a lands.json holds, most first: "Leased state trust land 410, State wildlife area 320, ..."
 export function landCounts(d) {
@@ -158,6 +159,7 @@ export async function run(opt) {
     burns: () => RD.burns(io, {now}),
     cutt: () => RD.cutt(io),
     ans: () => RD.ans(io),
+    regs: () => RD.regs(io, {last: prev.regs ? count('regs', prev.regs) : 0, retryMs: opt.retryMs}),
     names: () => RD.names(io),
     // PAD-US can be busy for a minute (RD.whenBusy), and the build can wait that out
     lands: () => RD.lands(io, {waits: opt.retryMs != null ? [opt.retryMs, opt.retryMs] : [20000, 30000, 40000]})
@@ -231,9 +233,11 @@ export async function run(opt) {
     let d;
     try { d = await builders[name](); } catch (e) { keep(name, String((e && e.message) || e)); return; }
     const ms = Date.now() - t0;
+    // a set can say what went wrong: that goes in the summary, not in the file
+    const {note, ...set} = d;
     // a set missing one of its sources: keep a complete copy that's still recent instead
-    if (d.partial && p && !p.partial && age(p) < (isDaily ? 50 : 2) * H) { keep(name, 'one source did not answer'); return; }
-    status[name] = {state: d.partial ? 'partial' : 'built', built, ms, kb: write(name, Object.assign({v: RD.V, built}, d)), n: count(name, d)};
+    if (d.partial && p && !p.partial && age(p) < (isDaily ? 50 : 2) * H) { keep(name, note || 'one source did not answer'); return; }
+    status[name] = {state: d.partial ? 'partial' : 'built', built, ms, kb: write(name, Object.assign({v: RD.V, built}, set)), n: count(name, d), note: note || undefined};
   }), buildSnow().then(st => { status.snow = st; }, e => { status.snow = {state: 'missing', note: String((e && e.message) || e)}; })]);
   if (stats.d && stats.s) write('flowstats', {v: RD.V, built, d: stats.d, s: stats.s});
   write('status', {v: RD.V, built, sets: status});
