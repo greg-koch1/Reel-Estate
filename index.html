@@ -3343,7 +3343,7 @@ function start() {
         h('li', {}, "Elevations aren't surveyed, and forecasts are the National Weather Service's, for the point you click."),
         h('li', {}, "Don't rely on the map for navigation or safety.")),
       h('h3', {}, 'Search'),
-      h('p', {}, 'The search box finds rivers, creeks and lakes on CPW’s list of waters, GPS coordinates, and public land by name: national parks, monuments, preserves, historic sites, recreation areas, forests, grasslands, conservation areas and wildlife refuges; wilderness and wilderness study areas; wild and scenic rivers; and CPW’s state parks, wildlife areas and other properties. Water results show the public land they’re in. Among names that match equally well, the ones nearest the middle of the map come first. To narrow a common name, add its county or public land, like “blue lake boulder” or “blue lake indian peaks”.'),
+      h('p', {}, 'The search box finds rivers, creeks and lakes on CPW’s list of waters, GPS coordinates, and public land by name: national parks, monuments, preserves, historic sites, recreation areas, forests, grasslands, conservation areas and wildlife refuges; wilderness and wilderness study areas; wild and scenic rivers; and CPW’s state parks, wildlife areas and other properties. Water results show the public land they’re in. Among names that match equally well, the ones nearest the middle of the map come first. To narrow a common name, add its county or public land, or just the start of it, like “blue lake boulder” or “blue lake ind” for Indian Peaks.'),
       h('p', {}, 'Federal names and boundaries come from the U.S. Geological Survey’s ', h('span', {'data-padus': 'name'}, padusName()), ', and CPW’s come from CPW. TopoTrout refreshes its copy weekly. A name in search doesn’t mean all the land inside it is public or open, so check land status and the managing agency’s rules before you go.'),
       h('h3', {}, 'Base maps and terrain'),
       h('ul', {},
@@ -4552,7 +4552,7 @@ function start() {
     v = v.replace(/\bfork of(?: the)?(?=\s|$)/i, 'fork');
     // waters is null until CPW answers; down when it didn't. Distances are from the middle of the map as it was when the search began
     const mid = map.getCenter(), b = map.getBounds();
-    cur = {qs: queryForms(v), at: [mid.lng, mid.lat], view: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], waters: null, down: false, more: false, area: false, unsure: ''};
+    cur = {qs: queryForms(v), at: [mid.lng, mid.lat], view: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], waters: null, down: false, more: false, atLeast: false, area: false, unsure: ''};
     loadLands();
     resEl.hidden = false;
     showResults();
@@ -4572,7 +4572,7 @@ function start() {
         if (g.items.length || g.failed) { got = g; cur.area = true; break; }
       }
     }
-    Object.assign(cur, {waters: got.items, down: got.failed === 2 || (got.failed > 0 && !got.items.length), more: got.more, unsure: got.unsure || ''});
+    Object.assign(cur, {waters: got.items, down: got.failed === 2 || (got.failed > 0 && !got.items.length), more: got.more, atLeast: !!got.atLeast, unsure: got.unsure || ''});
     showResults();
   }
 
@@ -4581,41 +4581,57 @@ function start() {
     'dolores', 'douglas', 'eagle', 'el paso', 'elbert', 'fremont', 'garfield', 'gilpin', 'grand', 'gunnison', 'hinsdale', 'huerfano', 'jackson', 'jefferson', 'kiowa', 'kit carson', 'la plata', 'lake', 'larimer',
     'las animas', 'lincoln', 'logan', 'mesa', 'mineral', 'moffat', 'montezuma', 'montrose', 'morgan', 'otero', 'ouray', 'park', 'phillips', 'pitkin', 'prowers', 'pueblo', 'rio blanco', 'rio grande', 'routt',
     'saguache', 'san juan', 'san miguel', 'sedgwick', 'summit', 'teller', 'washington', 'weld', 'yuma']);
-  // every way to split the query so, the longest area name first: {name, county} or {name, lands}. A county comes before land of the same
-  // name, and land whose whole name or alias was typed before land that shares the short one
+  // Every way to split the query so: {name, counties, lands}. Areas typed in full come first, the longest first, a county before land of the same
+  // name, and land whose whole name or alias was typed before land that shares the short one. Then areas typed in part, with the longest water
+  // name first: every county and land with words that start so, as "blue lake ind" can go on to be any of them
+  const begins = (name, typed) => { const ns = name.split(' '); let i = 0; return typed.split(' ').every(w => { while (i < ns.length && !ns[i].startsWith(w)) i++; return i++ < ns.length; }); };
   function readings(v) {
-    const w = v.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), out = [];
+    const w = v.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)), full = [], part = [];
     for (let i = 1; i < w.length; i++) {
       const name = w.slice(0, i).join(' ').replace(/[,;:(]+$/, ''), ends = queryForms(w.slice(i).join(' '));
       if (name.length < 3) continue;
       const county = ends.map(e => e.replace(/ county$/, '')).find(e => COUNTIES.has(e));
-      if (county) out.push({name, county});
+      if (county) full.push({name, counties: [county], lands: []});
       const named = k => landRows.filter(o => ends.some(e => o[k].includes(e))), whole = named('keys'), lands = whole.length ? whole : named('short');
-      if (lands.length) out.push({name, lands});
+      if (lands.length) full.push({name, counties: [], lands});
+      const is = k => ends.some(e => begins(k, e)), counties = [...COUNTIES].filter(c => is(c) || ends.some(e => `${c} county`.startsWith(e))), some = landRows.filter(o => o.keys.some(is));
+      if (counties.length || some.length) part.unshift({name, counties, lands: some});
     }
-    return out;
+    return [...full, ...part];
   }
-  async function watersIn({name, county, lands}, t) {
-    if (county) return findWaters(name, {county}, t);
+  // the waters of that name in any of those counties or lands, in findWaters's form. atLeast: there can be more than these
+  async function watersIn({name, counties, lands}, t) {
+    const none = {items: [], failed: 0, more: false}, [a, b] = await Promise.all([counties.length ? findWaters(name, {counties}, t) : none, lands.length ? watersOn(name, lands, t) : none]);
+    const items = new Map([...a.items, ...b.items].map(it => [it.key, it]));
+    return {...b, items: [...items.values()], failed: Math.max(a.failed, b.failed), more: a.more};
+  }
+  // No more waters than this are looked up at once for the land they're in, the best matches first: 600 take about 2 seconds, and all the
+  // creeks of one national forest fit
+  const LOOKMOST = 600;
+  async function watersOn(name, lands, t) {
     const bs = lands.map(o => o.b), got = await findWaters(name, {box: [0, 1, 2, 3].map(i => Math[i < 2 ? 'min' : 'max'](...bs.map(b => b[i])))}, t);
-    if (!got.items.length || t !== sTok) return got;
-    // The box takes in more than the land. A water is in the land when any of it is: its row may name a more specific one, as the lakes of
-    // Rocky Mountain National Park are in its wilderness too
-    if (!await fillLand(got.items)) return {...got, unsure: lands.map(o => o.n).join(' or ')};
+    if (t !== sTok) return got;
+    // that box takes in more than the lands, and one of their own boxes less; 0.01 degrees is how rough a water's outline is
+    const near = got.items.filter(({b}) => !b || bs.some(([w, s, e, n]) => b[0] <= e + 0.01 && b[2] >= w - 0.01 && b[1] <= n + 0.01 && b[3] >= s - 0.01)).sort(byMatch), look = near.slice(0, LOOKMOST);
+    const out = {...got, items: look, more: false, atLeast: got.more || near.length > look.length};
+    if (!look.length) return out;
+    // A water is in the land when any of it is: its row may name a more specific one, as the lakes of Rocky Mountain National Park are in
+    // its wilderness too
+    if (!await fillLand(look)) return {...out, unsure: lands.length < 3 ? lands.map(o => o.n).join(' or ') : 'the land you typed'};
     const ids = lands.map(landId);
-    return {...got, items: got.items.filter(it => inLand.has(it.key) && ids.some(id => inLand.get(it.key).ids.has(id)))};
+    return {...out, items: look.filter(it => inLand.has(it.key) && ids.some(id => inLand.get(it.key).ids.has(id)))};
   }
 
   // ---------- CPW's two lists of waters, by name ----------
   const WATERS = [{layer: 10, fld: 'Search_Nam', oidF: 'OBJECTID_1', kind: 'Stream'}, {layer: 11, fld: 'Search_Name', oidF: 'OBJECTID', kind: 'Lake'}];
   // CPW sends at most 2,000 of a list's matches, and the ones it leaves out can be the nearest
   const CPWMOST = 2000;
-  // both lists, in one county or one box [west, south, east, north] if asked: {items, failed how many of the two didn't answer, more when
+  // both lists, in some counties or one box [west, south, east, north] if asked: {items, failed how many of the two didn't answer, more when
   // CPW has more matches than it sent}
   async function findWaters(name, where, t) {
     const qs = queryForms(name), typed = asTyped(name), got = await Promise.allSettled(WATERS.map(async list => {
       const all = await askWaters(list, name, where);
-      if (all.more && !where.box && !where.county) all.features.push(...await watersNear(list, name, t));
+      if (all.more) all.features.push(...await watersNear(list, name, where, t));
       return {list, ...all};
     }));
     const items = new Map();
@@ -4630,7 +4646,7 @@ function start() {
         if (r > 2) r = waterRank([cpw], qs);
         // CPW matched the name as typed, so it's listed even when the spelling rules here wouldn't; one it matched only word by word isn't
         if (r > 2 && !cpw.toUpperCase().includes(typed)) continue;
-        items.set(key, {water: true, key, n: ns[0], county: at.COUNTYNAME, kind, layer, oid: at[oidF], oidF, r: Math.min(2, r), d: waterDist(cur.at, geometry)});
+        items.set(key, {water: true, key, n: ns[0], county: at.COUNTYNAME, kind, layer, oid: at[oidF], oidF, r: Math.min(2, r), d: waterDist(cur.at, geometry), b: shapeBox(geometry)});
       }
     }
     return {items: [...items.values()], failed: got.filter(g => g.status === 'rejected').length, more: got.some(g => g.status === 'fulfilled' && g.value.more)};
@@ -4640,18 +4656,18 @@ function start() {
   // Names that hold what was typed; names with a comma that hold its words in any order, as "big thompson" is in "Thompson River, Big" only so;
   // and CPW's own name for a river typed by its usual one. findWaters keeps those that say it. The outlines are rough, to about 1 km, and only
   // for distances
-  async function askWaters({layer, fld, oidF}, name, {county, box}) {
+  async function askWaters({layer, fld, oidF}, name, {counties, box}) {
     const any = l => l.length > 1 ? `(${l.join(' OR ')})` : l[0], has = s => any(spellings(s).map(x => `UPPER(${fld}) LIKE '%${x.replace(/'/g, "''")}%'`));
     const words = asTyped(name).split(/[^\p{L}\p{N}']+/u).filter(w => /[\p{L}\p{N}]/u.test(w)), qs = queryForms(name);
     const named = any([has(asTyped(name)), ...(words.length > 1 ? [`(${fld} LIKE '%,%' AND ${words.map(has).join(' AND ')})`] : []), ...[...USUAL].filter(([, ns]) => waterRank(ns, qs) < 3).map(([cpw]) => `${fld} = '${cpw}'`)]);
-    const q = {where: `${named}${county ? ` AND UPPER(COUNTYNAME) = '${county.toUpperCase()}'` : ''}`, outFields: `${oidF},${fld},COUNTYNAME`, returnGeometry: 'true', outSR: '4326', maxAllowableOffset: '0.01', geometryPrecision: '3', f: 'json'};
+    const q = {where: `${named}${counties ? ` AND UPPER(COUNTYNAME) IN (${counties.map(c => `'${c.toUpperCase()}'`).join()})` : ''}`, outFields: `${oidF},${fld},COUNTYNAME`, returnGeometry: 'true', outSR: '4326', maxAllowableOffset: '0.01', geometryPrecision: '3', f: 'json'};
     if (box) Object.assign(q, {geometry: box.map(x => +x.toFixed(4)).join(), geometryType: 'esriGeometryEnvelope', inSR: '4326', spatialRel: 'esriSpatialRelIntersects'});
     const j = await arc(`${SVC.nd}/${layer}/query?${new URLSearchParams(q)}`, 20000);
     return {features: j.features || [], more: !!j.exceededTransferLimit};
   }
   // The matches around the middle of the map, for a name with too many to get: those in the view widened by half. A view of much of the state
   // has too many as well, so then it's half that box, and half again, until CPW sends every match in it
-  async function watersNear(list, name, t) {
+  async function watersNear(list, name, where, t) {
     if (t !== sTok) return [];
     const {at, view} = cur, co = RD.url.CO_BBOX.split(',').map(Number), out = [];
     for (let k = 1.5, i = 0; i < 6 && t === sTok; k /= 2, i++) {
@@ -4659,7 +4675,7 @@ function start() {
       // all of Colorado is what was asked already
       if (box.every((x, j) => j < 2 ? x <= co[j] : x >= co[j])) continue;
       let got;
-      try { got = await askWaters(list, name, {box}); } catch (e) { console.warn('Waters nearby', e); break; }
+      try { got = await askWaters(list, name, {...where, box}); } catch (e) { console.warn('Waters nearby', e); break; }
       out.push(...got.features);
       if (!got.more) break;
     }
@@ -4674,6 +4690,12 @@ function start() {
     const near = (g.rings || g.paths || []).map(l => lineNear(p, l)).reduce((a, b) => b.d < a.d ? b : a, {d: Infinity, at: null});
     return near.at ? hav(p, near.at) : Infinity;
   }
+  // [west, south, east, north] around a water's or a land's outline, null without one
+  function shapeBox(g) {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const l of (g && (g.rings || g.paths)) || []) for (const [x, y] of l) { if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+    return b[0] <= b[2] ? b : null;
+  }
   // and to a land's bounding box, 0 inside it
   const landDist = (p, [w, s, e, n]) => hav(p, [clamp(p[0], w, e), clamp(p[1], s, n)]);
   const nearTxt = m => !Number.isFinite(m) ? '' : m < 1609.344 ? 'under 1 mi' : `${fmt(m / 1609.344)} mi`;
@@ -4682,16 +4704,17 @@ function start() {
   // what's under each water on the list, to write again when its land is known
   const rowTxt = new Map();
   // one list: names that start with the query, then names with a word that does, then the rest; nearest first, then A to Z
+  const byMatch = (x, y) => x.r - y.r || x.d - y.d || x.n.localeCompare(y.n) || String(x.county || '').localeCompare(String(y.county || ''));
   function showResults() {
-    const {qs, at, waters, down, more, area, unsure} = cur, list = [...(waters || [])];
+    const {qs, at, waters, down, more, atLeast, area, unsure} = cur, list = [...(waters || [])];
     for (const o of qs.length && landRows || []) { const r = nameRank(o.keys, qs); if (r < 3) list.push({key: `${o.n}|${o.k}`, n: o.n, land: o, r, d: landDist(at, o.b)}); }
-    list.sort((x, y) => x.r - y.r || x.d - y.d || x.n.localeCompare(y.n) || String(x.county || '').localeCompare(String(y.county || '')));
+    list.sort(byMatch);
     const top = list.slice(0, MOST);
     const had = resEl.contains(document.activeElement) ? document.activeElement.dataset.row : null;
     const note = !waters ? 'Searching CPW waters…' : down ? "The CPW waters search didn't answer." : !landRows ? 'Searching public land…'
       : unsure ? `The public land lookup didn't answer, so some of these may be outside ${unsure}.` : list.length ? '' : landRows.length ? 'No waters or public land match that name.' : 'No CPW waters match that name.';
     // counted once everything has answered. Only waters can be narrowed to an area, and only once
-    const rest = !waters || !landRows || list.length <= MOST ? '' : `Showing ${MOST} of ${more ? `more than ${fmt(CPWMOST)}` : fmt(list.length)}. ${!area && waters.length ? 'Add a county or area, like "blue lake boulder" or "blue lake indian peaks".' : 'Type more of the name.'}`;
+    const rest = !waters || !landRows || list.length <= MOST ? '' : `Showing ${MOST} of ${more ? `more than ${fmt(CPWMOST)}` : `${atLeast ? 'at least ' : ''}${fmt(list.length)}`}. ${!area && waters.length ? 'Add a county or area, like "blue lake boulder" or "blue lake indian peaks".' : 'Type more of the name.'}`;
     rowTxt.clear();
     resEl.replaceChildren(...top.map(it => {
       const rm = h('span', {class: 'rm'}, it.water ? waterTxt(it) : `${it.land.k} · ${it.land.m} · ${nearTxt(it.d)}`);
@@ -4726,7 +4749,9 @@ function start() {
     if (!pts.length) return true;
     const [fed, cpw] = await Promise.all([holding(`${SVC.padus}/0`, 'FeatClass,Des_Tp,Unit_Nm', RD.PADUS_WHERE, pts), holding(`${SVC.land}/0`, 'PropName', RD.CPWLAND_WHERE, pts)]);
     const units = [...fed.map(fedUnit), ...cpw.map(cpwUnit)].filter(Boolean);
-    const at = p => new Map(units.filter(u => inRings(p, u.rings)).map(u => [u.id, u]));
+    // each unit's box first: a list from all over the state has thousands of points, and the outlines are long
+    const boxed = units.map(u => ({u, b: shapeBox(u)})).filter(x => x.b);
+    const at = p => new Map(boxed.filter(({u, b}) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && inRings(p, u.rings)).map(({u}) => [u.id, u]));
     for (const {it, pts: own, all} of waters) {
       const sets = all.map(at);
       inLand.set(it.key, {n: nameLand(sets.slice(0, own.length)), ids: new Set(sets.flatMap(s => [...s.keys()]))});
