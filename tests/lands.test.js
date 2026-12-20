@@ -409,7 +409,7 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
       ok(r.length === 2 && r.every(x => county(x) === 'Boulder' && MI.test(x[1])) && r.map(x => x[0]).sort().join() === 'Blue Lake,Blue Lake Upper', `${v}: ${JSON.stringify(r)}`);
     }
     const w = asked(N).at(-1).q.get('where');
-    ok(/LIKE '%BLUE LAKE%' .* AND UPPER\(COUNTYNAME\) = 'BOULDER'$/.test(w), 'asked CPW for the county only: ' + w);
+    ok(/LIKE '%BLUE LAKE%' .* AND UPPER\(COUNTYNAME\) IN \('BOULDER'\)$/.test(w), 'asked CPW for the county only: ' + w);
     ok((await search(np, 'blue lake clear creek')).map(county).join() === 'Clear Creek', JSON.stringify(await rows(np)));
   });
   await test('"blue lake" is a name, not "blue" in Lake County; "blue lake lake" is Blue Lake in Lake County', async () => {
@@ -439,9 +439,30 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
   });
   await test('land that holds a water counts when its row names a more specific one; private land inside it does not', async () => {
     ok(brief(await search(np, 'forest lake roosevelt')) === '[["Forest Lake","Lake · Forest Lakes SWA · Larimer County"]]', JSON.stringify(await rows(np)));
-    ok(brief(await search(np, 'half creek roosevelt nat')) === '["No waters or public land match that name."]', JSON.stringify(await rows(np)));
-    ok(brief(await search(np, 'half creek roosevelt national forest')) === '[["Half Creek","Stream · Partly Roosevelt National Forest · Larimer County"]]', JSON.stringify(await rows(np)));
+    for (const v of ['half creek roosevelt nat', 'half creek roosevelt national forest']) ok(brief(await search(np, v)) === '[["Half Creek","Stream · Partly Roosevelt National Forest · Larimer County"]]', `${v}: ${JSON.stringify(await rows(np))}`);
     ok(brief(await search(np, 'inholding lake roosevelt')) === '["No waters or public land match that name."]', JSON.stringify(await rows(np)));
+  });
+  await test('the area can be typed in part: the start of its name, or of some of its words', async () => {
+    await move(np, [-105.65, 40.08]);
+    for (const v of ['blue lake in', 'blue lake ind', 'blue lake indian peak', 'blue lake indian peaks wild', 'blue lake ind pea', 'blue la ind']) {
+      const r = await search(np, v);
+      ok(brief(r) === `[${LOWER},${UPPER}]` || brief(r) === `[${UPPER},${LOWER}]`, `${v}: ${JSON.stringify(r)}`);
+    }
+    for (const v of ['blue lake rmn', 'blue lake rocky', 'blue lake rocky park']) ok(brief(await search(np, v)) === '[["Blue Lake","Lake · Rocky Mountain National Park Wilderness · Larimer County"]]', `${v}: ${JSON.stringify(await rows(np))}`);
+    for (const [v, c] of [['blue lake bould', 'Boulder,Boulder'], ['blue lake boulder co', 'Boulder,Boulder'], ['blue lake clear c', 'Clear Creek']]) ok((await search(np, v)).map(county).join() === c, `${v}: ${JSON.stringify(await rows(np))}`);
+    // not from the middle of a word, and not an area that isn't there
+    for (const v of ['blue lake eaks', 'blue lake xyz', 'blue lake peaks ind']) ok(brief(await search(np, v)) === '["No waters or public land match that name."]', `${v}: ${JSON.stringify(await rows(np))}`);
+  });
+  await test('a part that fits several areas finds the waters in all of them, nearest first; an area typed in full is only that one', async () => {
+    ok((await search(np, 'blue lake la')).map(county).join() === 'Larimer,Larimer,Lake,La Plata', JSON.stringify(await rows(np)));
+    ok((await search(np, 'blue lake grand')).map(county).join() === 'Grand', JSON.stringify(await rows(np)));
+  });
+  await test('too many waters to look up the land of them all: the best 600 are, and the line says there can be more', async () => {
+    const B = await open(browser, {net: {extra: CREEKS}});
+    await move(B.page, [-106.5, 37.6]);
+    const r = await search(B.page, 'southern rio');
+    ok(r.length === 31 && r[30] === 'Showing 30 of at least 600. Type more of the name.' && r.slice(0, 30).every(x => / Rio Grande National Forest /.test(x[1])) && !B.errors.length, JSON.stringify([r[0], r.at(-1), B.errors]));
+    await B.ctx.close();
   });
   await test('a long river with a short stretch in the park is in it, wherever its test points fall', async () => {
     const B = await open(browser, {net: {extra: LONG}});
@@ -476,6 +497,8 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     const B = await open(browser, {net: {extra: BLUE, down: {padus: true}}});
     const r = await search(B.page, 'blue lake indian peaks');
     ok(r.length === 3 && r[2] === "The public land lookup didn't answer, so some of these may be outside Indian Peaks Wilderness.", JSON.stringify(r));
+    const w = await search(B.page, 'blue lake wild');
+    ok(w.length > 3 && w.at(-1) === "The public land lookup didn't answer, so some of these may be outside the land you typed.", JSON.stringify(w));
     await B.ctx.close();
   });
   await test('one of CPW\'s lists down: a name is not read as an area on half an answer', async () => {
