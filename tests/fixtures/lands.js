@@ -91,7 +91,8 @@ const CPW = [
 // ---------- CPW's streams (layer 10) and lakes (11) ----------
 const pond = (x, y, r = 0.002) => one(x - r, y - r, x + r, y + r);
 const STREAMS = [
-  ['Cache la Poudre River', 'Larimer', line([-105.1, 40.55], [-105.0, 40.5])],
+  // what CPW calls the Cache la Poudre River
+  ['Poudre River', 'Larimer', line([-105.1, 40.55], [-105.0, 40.5])],
   // five test points, at 10, 30, 50, 70 and 90% of the way: the forest ends at -105.3
   ['Half Creek', 'Larimer', line([-105.4, 40.8], [-105.2, 40.8])],
   ['Forest Creek', 'Larimer', line([-105.85, 40.9], [-105.75, 40.9])],
@@ -113,6 +114,38 @@ const LAKES = [
   ['Comanche Lake', 'Pueblo', pond(-104.6, 38.2)],
   ...[1, 2, 3, 4, 5, 6].map(i => [`Rio Grande Pond ${i}`, 'Rio Grande', pond(-103.5 + i / 100, 39.3)])
 ].map(([Search_Name, COUNTYNAME, g], i) => ({p: {OBJECTID: 3000 + i, Search_Name, COUNTYNAME, Shape_Length: 1, Shape_Area: 1}, g}));
+
+// ---------- more waters for the order, the distances and the narrowing: not in the lists above unless a test asks, with answer's extra ----------
+// the 33 lakes CPW sends for "blue lake", where they are (December 2026)
+const BLUE = {11: [
+  ['Blue Lakes', 'Alamosa', -105.503, 37.572], ['Blue Lake', 'Boulder', -105.62, 40.089], ['Blue Lake Upper', 'Boulder', -105.627, 40.094], ['Blue Lake', 'Chaffee', -106.344, 38.615],
+  ['Blue Lake', 'Clear Creek', -105.757, 39.793], ['Blue Lake', 'Conejos', -106.63, 37.241], ['Blue Lake', 'Eagle', -106.764, 39.752], ['Blue Lake', 'Eagle', -106.422, 39.84],
+  ['Blue Lake', 'Garfield', -107.364, 39.675], ['Blue Lake', 'Garfield', -107.241, 40.015], ['Blue Lake', 'Grand', -105.922, 40.351], ['Blue Lake', 'Gunnison', -107.493, 38.602],
+  ['Blue Lake', 'Gunnison', -107.112, 38.916], ['Blue Lake', 'Gunnison', -107.079, 38.901], ['Blue Lake', 'Hinsdale', -107.393, 37.608], ['Blue Lakes', 'Huerfano', -105.139, 37.317],
+  ['Blue Lakes', 'Huerfano', -105.042, 37.902], ['Blue Lakes', 'Huerfano', -105.041, 37.897], ['Blue Lakes', 'Huerfano', -105.04, 37.899], ['Blue Lake', 'Jackson', -106.618, 40.825],
+  ['Blue Lake', 'La Plata', -108.074, 37.212], ['Blue Lake', 'Lake', -106.555, 39.135], ['Blue Lake', 'Larimer', -105.905, 40.619], ['Blue Lake', 'Larimer', -105.632, 40.268],
+  ['Blue Lake', 'Mesa', -108.161, 38.944], ['Blue Lakes', 'Ouray', -107.815, 38.001], ['Blue Lakes', 'Ouray', -107.808, 37.998], ['Blue Lakes', 'Ouray', -107.808, 38.001],
+  ['Blue Lakes', 'Ouray', -107.804, 37.998], ['Blue Lake', 'Rio Blanco', -107.044, 40.097], ['Blue Lake', 'San Miguel', -107.764, 37.888], ['Blue Lakes', 'Summit', -106.104, 39.385], ['Blue Lakes', 'Summit', -106.093, 39.387]
+].map(([Search_Name, COUNTYNAME, x, y], i) => ({p: {OBJECTID: 5000 + i, Search_Name, COUNTYNAME, Shape_Length: 1, Shape_Area: 1}, g: pond(x, y)}))};
+// 100 km of river that starts in Rocky Mountain National Park and leaves it well before the first of its five test points;
+// and one of the same length that only the third of its five finds there, not the ones every 3 km
+const LONG = {10: [['Plains River', line([-105.52, 40.3], [-104.34, 40.3])], ['Loop River', {type: 'MultiLineString', coordinates: [[[-105.2, 40.2], [-104.613, 40.2]], [[-105.508, 40.25], [-105.488, 40.25]], [[-104.6, 40.2], [-104.01, 40.2]]]}]]
+  .map(([Search_Nam, g], i) => ({p: {OBJECTID_1: 6000 + i, Search_Nam, COUNTYNAME: 'Larimer', Shape_Length: 1}, g}))};
+// names the way CPW writes them (the real ones, December 2026, but for East Vrain Pond): main name first, the Poudre without its Cache la, and
+// Saint, Mount and Fort spelled out or not
+const TURNED = {10: [['Thompson River, Big', 'Larimer', -105.6, 40.36], ['Thompson River, Big, North Fork', 'Larimer', -105.58, 40.48], ['Thompson River, Little', 'Larimer', -105.4, 40.3],
+  ['Boulder Creek', 'Boulder', -105.2, 40.02], ['Boulder Creek, South', 'Boulder', -105.4, 39.94], ['Boulder Creek, Middle, South Fork', 'Boulder', -105.6, 39.94],
+  ['Poudre River, North Fork', 'Larimer', -105.3, 40.8], ['Poudre River, South', 'Larimer', -105.5, 40.6],
+  ['Saint Vrain Creek', 'Boulder', -105.2, 40.19], ['Saint Vrain Creek, North', 'Boulder', -105.45, 40.21]
+].map(([Search_Nam, COUNTYNAME, x, y], i) => ({p: {OBJECTID_1: 8000 + i, Search_Nam, COUNTYNAME, Shape_Length: 1}, g: line([x, y], [x - 0.02, y + 0.005])})),
+11: [['Crater Lake #1, Upper', 'Boulder', -105.66, 39.95], ['Mitchell Lake, Little #1', 'Boulder', -105.6, 40.1], ['Snare Lakes: #3, #4, #5, & #6', 'Saguache', -107, 38],
+  ['St. Vrain State Park Coot Pond', 'Weld', -104.98, 40.16], ['Mt Massive Lake Upper', 'Lake', -106.4, 39.2], ['Mount Elbert Forebay', 'Lake', -106.36, 39.22], ['Ft Collins Golf Course Pd', 'Larimer', -105.1, 40.6], ['East Vrain Pond', 'Weld', -104.9, 40.2]
+].map(([Search_Name, COUNTYNAME, x, y], i) => ({p: {OBJECTID: 8100 + i, Search_Name, COUNTYNAME, Shape_Length: 1, Shape_Area: 1}, g: pond(x, y)}))};
+// more creeks than CPW sends at once: 2,500 in the south of the state, 300 in the north and 5 by Fort Collins. CPW's cut keeps southern ones
+const CREEKS = {10: [...Array.from({length: 2500}, (_, i) => [`Southern Creek ${i + 1}`, 'Saguache', -107.5 + (i % 50) / 25, 37.1 + Math.floor(i / 50) / 50]),
+  ...Array.from({length: 300}, (_, i) => [`Northern Creek ${i + 1}`, 'Moffat', -108.5 + (i % 30) / 20, 40.1 + Math.floor(i / 30) / 20]),
+  ...[1, 2, 3, 4, 5].map(i => [`Nearby Creek ${i}`, 'Larimer', -105.08 - i / 50, 40.58])
+].map(([Search_Nam, COUNTYNAME, x, y], i) => ({p: {OBJECTID_1: 7000 + i, Search_Nam, COUNTYNAME, Shape_Length: 1}, g: line([x, y], [x - 0.005, y + 0.005])}))};
 
 // ---------- just enough SQL for the page's where clauses: AND, OR, =, IN, [NOT] LIKE, UPPER(field), quoted strings; a null matches nothing ----------
 function matcher(where) {
@@ -149,8 +182,16 @@ const holds = (g, p) => (g.type === 'Polygon' ? g.coordinates : g.coordinates.fl
 const CITE = 'U.S. Geological Survey (USGS) Gap Analysis Project (GAP), 2025, Protected Areas Database of the United States (PAD-US) 4.1: U.S. Geological Survey data release, https://doi.org/10.5066/P96WBCHS';
 const BUSY = {error: {code: 429, message: 'Unable to perform operation. Too many large geometry non-cacheable requests.', details: ['API calls for large geometry quota exceeded (61)! maximum allowed (60) per Minute']}};
 
-// down: {padus, cpwland, waters, shapes} fail; busy: {left: n}, the next n PAD-US queries answer 429, as the service does past 60 a minute
-function answer(url, body, {down = {}, busy} = {}) {
+// CPW sends at most this many records, the southern ones here, and says there were more
+const CPWMOST = 2000;
+const spots = g => g.coordinates.flat(g.type === 'MultiPolygon' ? 2 : g.type === 'LineString' ? 0 : 1);
+const esri = g => g.type === 'LineString' ? {paths: [g.coordinates]} : g.type === 'MultiLineString' ? {paths: g.coordinates} : {rings: g.type === 'Polygon' ? g.coordinates : g.coordinates.flat(1)};
+const span = (g, i) => { const v = spots(g).map(p => p[i]); return [Math.min(...v), Math.max(...v)]; };
+const meets = (g, [w, s, e, n]) => { const x = span(g, 0), y = span(g, 1); return x[0] <= e && x[1] >= w && y[0] <= n && y[1] >= s; };
+
+// down: {padus, cpwland, waters, shapes} fail, or only the lists of waters a function of their query picks; busy: {left: n}, the next n PAD-US
+// queries answer 429, as the service does past 60 a minute; extra: more waters by layer, as BLUE and CREEKS are
+function answer(url, body, {down = {}, busy, extra = {}} = {}) {
   const u = new URL(url), q = new URLSearchParams(u.search);
   for (const [k, v] of new URLSearchParams(body || '')) q.set(k, v);
   const json = b => ({status: 200, body: b}), fail = () => ({status: 500, body: {error: 'down'}});
@@ -164,18 +205,27 @@ function answer(url, body, {down = {}, busy} = {}) {
     if (down.cpwland) return fail();
     list = CPW;
   } else if ((m = /\/NonDisplay2025\/MapServer\/(10|11)\/query$/.exec(u.pathname))) {
-    if (q.has('objectIds') ? down.shapes : down.waters) return fail();
-    list = m[1] === '10' ? STREAMS : LAKES;
+    if (q.has('objectIds') ? down.shapes : typeof down.waters === 'function' ? down.waters(m[1], q) : down.waters) return fail();
+    list = [...(m[1] === '10' ? STREAMS : LAKES), ...(extra[m[1]] || [])];
   } else return null;
   if (q.has('where')) list = list.filter(x => matcher(q.get('where'))(x.p));
   if (q.has('objectIds')) { const ids = q.get('objectIds').split(',').map(Number); list = list.filter(x => ids.includes(x.p.OBJECTID || x.p.OBJECTID_1)); }
-  if (q.has('geometry')) {
+  if (q.get('geometryType') === 'esriGeometryEnvelope') {
+    if (q.get('inSR') !== '4326' || q.get('spatialRel') !== 'esriSpatialRelIntersects') throw new Error('an envelope in degrees, and what it meets');
+    const box = q.get('geometry').split(',').map(Number);
+    if (box.length !== 4 || !box.every(Number.isFinite)) throw new Error(`not an envelope: ${q.get('geometry')}`);
+    list = list.filter(x => meets(x.g, box));
+  } else if (q.has('geometry')) {
     if (q.get('geometryType') !== 'esriGeometryMultipoint') throw new Error('the page asks with one multipoint, not a call for each point');
     const {points} = JSON.parse(q.get('geometry'));
     list = list.filter(x => points.some(p => holds(x.g, p)));
   }
   const out = q.get('outFields'), pick = p => out === '*' ? {...p} : Object.fromEntries(out.split(',').map(f => { if (!(f in p)) throw new Error(`no field ${f}`); return [f, p[f]]; }));
-  if (q.get('f') === 'json') return json({features: list.map(x => ({attributes: pick(x.p)}))});
+  if (q.get('f') === 'json') {
+    const more = list.length > CPWMOST;
+    if (more) list = list.map(x => [span(x.g, 1)[0], x]).sort((a, b) => a[0] - b[0]).slice(0, CPWMOST).map(x => x[1]);
+    return json({...(more ? {exceededTransferLimit: true} : {}), features: list.map(x => ({attributes: pick(x.p), ...(q.get('returnGeometry') === 'true' ? {geometry: esri(x.g)} : {})}))});
+  }
   return json({type: 'FeatureCollection', features: list.map((x, i) => ({type: 'Feature', id: i + 1, geometry: q.get('returnGeometry') === 'false' ? null : x.g, properties: pick(x.p)}))});
 }
-module.exports = {answer, PADUS, CPW, STREAMS, LAKES};
+module.exports = {answer, PADUS, CPW, STREAMS, LAKES, BLUE, CREEKS, LONG, TURNED};
