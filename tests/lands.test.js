@@ -1,10 +1,11 @@
-// Offline test of public land in the search box: land found by name next to CPW's waters, and the public land each water result is in.
+// Offline test of names in the search box: public land next to CPW's waters, nearest first, the public land each water result is in, and
+// narrowing a water's name to a county or a public land.
 // Mocked MapLibre that records where the map goes and what it highlights; PAD-US, CPW's properties and CPW's waters are the stand-ins in
 // fixtures/lands.js, which run the page's own filters. The weekly file is built here with the page's RD.lands, as the site's build does.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path'), {pathToFileURL} = require('url');
-const {answer} = require('./fixtures/lands.js');
+const {answer, BLUE, CREEKS, LONG, TURNED} = require('./fixtures/lands.js');
 const SITE = process.env.SITE || path.join(__dirname, '..'), PAGE = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), DAY = 864e5;
 const STUB = `window.maplibregl = (() => {
   class Map {
@@ -15,7 +16,7 @@ const STUB = `window.maplibregl = (() => {
     fire(ev, e) { (this.h[ev] || []).forEach(f => f(e || {})); }
     addControl() {} getSource(k) { return this.src[k]; } getLayer(id) { return this.lay.get(id); }
     setLayoutProperty() {} setPaintProperty() {} setFilter() {} setLayerZoomRange() {} getLayoutProperty() { return 'visible'; } getZoom() { return this.z; }
-    getBounds() { return {getWest: () => -105.9, getEast: () => -105.7, getNorth: () => 40.7, getSouth: () => 40.55}; }
+    getBounds() { const [x, y] = this.c, [w, h] = this.half || [0.1, 0.075]; return {getWest: () => x - w, getEast: () => x + w, getNorth: () => y + h, getSouth: () => y - h}; }
     getCenter() { return {lng: this.c[0], lat: this.c[1]}; }
     easeTo(o) { this.eases.push(o); if (o.center) this.c = o.center; if (o.zoom != null) this.z = o.zoom; }
     fitBounds(b, o) { this.fits.push({b, o}); } setTerrain() {} setSky() {}
@@ -30,7 +31,7 @@ let failures = 0, FILE = null;
 async function test(name, fn) { try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name + ':', e.message); } }
 
 // which of the search's requests this is
-const KINDS = [['file', /\/data\/lands\.json$/], ['shapes', /NonDisplay2025\/MapServer\/1[01]\/query\?objectIds/], ['waters', /NonDisplay2025\/MapServer\/1[01]\/query/], ['padus', /Manager_Name_PADUS.*\/query$/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]];
+const KINDS = [['file', /\/data\/lands\.json$/], ['shapes', /NonDisplay2025\/MapServer\/1[01]\/query$/], ['waters', /NonDisplay2025\/MapServer\/1[01]\/query\?/], ['padus', /Manager_Name_PADUS.*\/query$/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]];
 const kindOf = u => (KINDS.find(([, re]) => re.test(u)) || [null])[0];
 
 // o.file: the age in days of the published lands.json, or null for none; o.net: {down, busy} for the stand-ins, changed as a test goes.
@@ -69,7 +70,13 @@ async function until(page, what, fn, ms = 8000) {
 }
 const settled = r => r.length > 0 && !r.some(x => /^Searching/.test(x));
 const search = async (page, v) => { await page.fill('#q', ''); await page.fill('#q', v); return until(page, v, settled); };
-const of = (r, n) => (r.find(x => x[0] === n) || [])[1];
+// what's under a name, without the distance at its end; far has the distance alone
+const MI = / · (under 1 mi|[\d,]+ mi)$/;
+const of = (r, n) => { const x = r.find(x => x[0] === n); return x && x[1].replace(MI, ''); };
+const far = x => (MI.exec(x[1]) || [])[1], miles = x => far(x) === 'under 1 mi' ? 0 : parseInt(far(x), 10);
+// puts the middle of the map at c, with half the view's width and height in degrees
+const move = (page, c, half) => page.evaluate(([c, half]) => { window.__map.c = c; window.__map.half = half; }, [c, half]);
+const HOME = [-105.6, 40.4];
 const hl = page => page.evaluate(() => (window.__map.src.hl.data || {features: []}).features.map(f => ({k: f.properties.k, g: f.geometry})));
 const drawn = async (page, k) => { await page.waitForFunction(k => ((window.__map.src.hl.data || {}).features || []).some(f => f.properties.k === k), k); return hl(page); };
 const fit = page => page.evaluate(() => window.__map.fits.at(-1));
@@ -93,18 +100,18 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     await search(page, 'rawah');
     ok(A.count('file') === 1, 'asked ' + A.count('file') + ' times');
   });
-  await test('"comanche" shows the wilderness and the grassland before CPW answers, then its waters join, ranked first', async () => {
+  await test('"comanche" shows the wilderness and the grassland before CPW answers, then its waters join, nearest first', async () => {
     const go = net.hold('waters');
     await page.fill('#q', 'comanche');
     const r = await until(page, 'land rows', r => r.length > 1);
-    ok(JSON.stringify(r) === JSON.stringify([['Comanche National Grassland', 'National grassland · Forest Service'], ['Comanche Peak Wilderness', 'Wilderness · Forest Service'], 'Searching CPW waters…']), JSON.stringify(r));
+    ok(JSON.stringify(r) === JSON.stringify([['Comanche Peak Wilderness', 'Wilderness · Forest Service · 11 mi'], ['Comanche National Grassland', 'National grassland · Forest Service · 191 mi'], 'Searching CPW waters…']), JSON.stringify(r));
     go();
     const s = await until(page, 'waters', settled);
-    ok(JSON.stringify(s.map(x => x[0])) === '["Comanche Lake","Comanche National Grassland","Comanche Peak Wilderness"]', JSON.stringify(s));
+    ok(JSON.stringify(s.map(x => x[0])) === '["Comanche Peak Wilderness","Comanche Lake","Comanche National Grassland"]', JSON.stringify(s));
   });
   await test('names are found the ways people type them', async () => {
     for (const [v, want] of [['rmnp', ['Rocky Mountain National Park']], ['mt zirkel', ['Mount Zirkel Wilderness']], ['Mount Zirkel', ['Mount Zirkel Wilderness']], ['bents old fort', ["Bent's Old Fort National Historic Site"]],
-      ['Bent’s Old Ft', ["Bent's Old Fort National Historic Site"]], ['state wildlife area', ['Cline Ranch SWA', 'Forest Lakes SWA', 'Lone Dome SWA', 'Lone Dome SWA', 'Rio Grande SWA']], ['cline ranch swa', ['Cline Ranch SWA']],
+      ['Bent’s Old Ft', ["Bent's Old Fort National Historic Site"]], ['state wildlife area', ['Forest Lakes SWA', 'Cline Ranch SWA', 'Rio Grande SWA', 'Lone Dome SWA', 'Lone Dome SWA']], ['cline ranch swa', ['Cline Ranch SWA']],
       ['state trust land', ["Dick's Peak STL"]], ['blue sky', ['Mount Evans Wilderness']], ['mount evans', ['Mount Evans Wilderness']], ['dominguez escalante', ['Dominguez-Escalante National Conservation Area']], ['mcinnis', ['McInnis Canyons National Conservation Area']],
       ['barr lake st', ['Barr Lake State Park']], ['arkansas headwaters recreation area', ['Arkansas Headwaters RA - Big Bend']]]) {
       const got = (await search(page, v), await names(page));
@@ -120,18 +127,34 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     const r = (await search(page, 'ranch'), await names(page));
     ok(JSON.stringify(r) === '["Cline Ranch SWA"]', JSON.stringify(r));
     const s = (await search(page, 'peak'), await names(page));
-    ok(JSON.stringify(s) === JSON.stringify(['Comanche Peak Wilderness', "Dick's Peak STL", 'Indian Peaks Wilderness']), JSON.stringify(s));
-    // "lake" starts no land's name here, only waters' and land's later words; "roos" starts one; "orse" is only ever inside a name
-    const t = (await search(page, 'lake'), await names(page));
-    ok(t.length === 10 && t.slice(0, 7).every(n => / Lake\b/.test(n)) && JSON.stringify(t.slice(7)) === '["Barr Lake State Park","Forest Lakes SWA","Hack Lake Wilderness Study Area"]', JSON.stringify(t));
+    ok(JSON.stringify(s) === JSON.stringify(['Comanche Peak Wilderness', 'Indian Peaks Wilderness', "Dick's Peak STL"]), JSON.stringify(s));
+    // "lake" starts no name here, only later words of waters and land; "orse" is only ever inside a name
+    const l = await search(page, 'lake'), t = l.map(x => x[0]);
+    ok(l.length === 10 && l.every((x, i) => !i || miles(x) >= miles(l[i - 1])) && ['Comanche Lake', 'Barr Lake State Park', 'Forest Lakes SWA', 'Hack Lake Wilderness Study Area'].every(n => t.includes(n)), JSON.stringify(l));
+    // a nearer name that only has the word comes after a farther one that starts with it
+    const f = await search(page, 'forest');
+    ok(JSON.stringify(f.map(x => x[0]).slice(0, 3)) === '["Forest Creek","Forest Lakes SWA","Forest Lake"]' && miles(f[3]) < miles(f[2]), JSON.stringify(f));
     const u = (await search(page, 'poudre'), await names(page));
     ok(JSON.stringify(u) === '["Cache la Poudre River","Cache La Poudre Wild and Scenic River"]', JSON.stringify(u));
     const w = (await search(page, 'orse'), await names(page));
-    ok(JSON.stringify(w) === '["Horseshoe Lake","Horsetooth Reservoir"]', JSON.stringify(w));
+    ok(JSON.stringify(w) === '["Horsetooth Reservoir","Horseshoe Lake"]', JSON.stringify(w));
   });
-  await test('"rio grande" has 13 waters: 12 results show, and the forest and the state wildlife area are among them', async () => {
+  await test('"rio grande" has 13 waters, a forest and a state wildlife area: all 15 show, nearest first', async () => {
     const r = await search(page, 'rio grande');
-    ok(r.length === 12 && r.every(Array.isArray) && JSON.stringify(r.slice(-2).map(x => x[0])) === '["Rio Grande National Forest","Rio Grande SWA"]' && r.slice(0, 10).every(x => /^(Lake|Stream) · /.test(x[1])), JSON.stringify(r));
+    ok(r.length === 15 && r.every(Array.isArray) && r.every((x, i) => !i || miles(x) >= miles(r[i - 1])) && r.at(-1)[0] === 'Rio Grande SWA' && r.some(x => x[0] === 'Rio Grande National Forest'), JSON.stringify(r));
+  });
+  await test('every row ends with its distance from the middle of the map, in whole miles', async () => {
+    const r = await search(page, 'rawah');
+    ok(r.length === 3 && far(r.find(x => x[0] === 'Rawah Wilderness')) === '21 mi' && r.every(x => MI.test(x[1])), JSON.stringify(r));
+    // inside a land's box, though its name starts with something else
+    ok((await search(page, 'rmnp'))[0][1] === 'National park · Park Service · under 1 mi', JSON.stringify(await rows(page)));
+    // on the lake, off it, and along a stream rather than at one of its ends
+    for (const [c, v, want] of [[[-105.165, 40.55], 'horsetooth', 'Lake · Larimer County · under 1 mi'], [[-105.165, 40.6], 'horsetooth', 'Lake · Larimer County · 3 mi'], [[-105.8, 40.95], 'forest creek', 'Stream · Larimer County · 3 mi']]) {
+      await move(page, c);
+      const w = await search(page, v);
+      ok(w[0][1].replace(/ · (Partly )?Roosevelt National Forest/, '') === want, `${v}: ${JSON.stringify(w)}`);
+    }
+    await move(page, HOME);
   });
   await test('no match says so', async () => {
     const r = await search(page, 'zzzz');
@@ -201,12 +224,12 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     await page.evaluate(() => [...document.querySelectorAll('#results button')][1].focus());
     go();
     await until(page, 'waters', settled);
-    ok(await page.evaluate(() => document.activeElement.querySelector('.rn') && document.activeElement.querySelector('.rn').textContent) === 'Comanche Peak Wilderness', 'focus lost');
+    ok(await page.evaluate(() => document.activeElement.querySelector('.rn') && document.activeElement.querySelector('.rn').textContent) === 'Comanche National Grassland' && (await names(page)).indexOf('Comanche National Grassland') === 2, 'focus lost');
   });
   await test('CPW down: the land matches stay, with a line that says so; waters down with no land match says only that', async () => {
     net.down = {waters: true};
     const r = await search(page, 'comanche');
-    ok(JSON.stringify(r.map(x => Array.isArray(x) ? x[0] : x)) === JSON.stringify(['Comanche National Grassland', 'Comanche Peak Wilderness', "The CPW waters search didn't answer."]), JSON.stringify(r));
+    ok(JSON.stringify(r.map(x => Array.isArray(x) ? x[0] : x)) === JSON.stringify(['Comanche Peak Wilderness', 'Comanche National Grassland', "The CPW waters search didn't answer."]), JSON.stringify(r));
     ok(await page.$eval('#results li:last-child', e => e.classList.contains('muted')), 'muted');
     ok(JSON.stringify(await search(page, 'zzzz')) === `["The CPW waters search didn't answer."]`, JSON.stringify(await rows(page)));
     net.down = {};
@@ -267,6 +290,231 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     await page.waitForTimeout(150);
     ok(!A.errors.length, A.errors.join(' | '));
   });
+
+  // ---------- nearest first, however many there are ----------
+  const N = await open(browser, {net: {extra: BLUE}}), np = N.page;
+  // the CPW name searches since the last look, as {layer, q}
+  const asked = X => { const l = X.log.filter(x => x.kind === 'waters').map(x => ({layer: /\/(1[01])\/query/.exec(x.u)[1], q: new URL(x.u).searchParams})); return l.slice(X.seen || 0, (X.seen = l.length)); };
+  const county = x => (/([A-Za-z ]+) County/.exec(x[1]) || [])[1].trim();
+  await test('"blue lake": the ones nearest the middle of the map come first, at Indian Peaks and at Durango', async () => {
+    await move(np, [-105.65, 40.08]);
+    const r = await search(np, 'blue lake');
+    ok(JSON.stringify(r.slice(0, 2).map(x => [x[0], county(x), far(x)])) === '[["Blue Lake Upper","Boulder","1 mi"],["Blue Lake","Boulder","2 mi"]]', JSON.stringify(r.slice(0, 3)));
+    ok(r.slice(0, 30).every((x, i) => !i || miles(x) >= miles(r[i - 1])), JSON.stringify(r));
+    await move(np, [-107.88, 37.275]);
+    const d = await search(np, 'blue lake');
+    ok(d[0][0] === 'Blue Lake' && county(d[0]) === 'La Plata' && far(d[0]) === '11 mi' && county(d[1]) === 'Hinsdale', JSON.stringify(d.slice(0, 3)));
+  });
+  await test('CPW is asked for rough outlines with the names, in one request for each list', async () => {
+    asked(N);
+    await search(np, 'blue lake');
+    const l = asked(N), q = l[0].q;
+    ok(l.map(x => x.layer).sort().join() === '10,11' && q.get('returnGeometry') === 'true' && q.get('outSR') === '4326' && q.get('maxAllowableOffset') === '0.01' && q.get('geometryPrecision') === '3' && l.every(x => !x.q.has('geometry')), l.map(x => String(x.q)).join(' | '));
+  });
+  await test('30 of the 33 show, then a muted line that says so and how to narrow it', async () => {
+    const r = await search(np, 'blue lake');
+    ok(r.length === 31 && r.slice(0, 30).every(Array.isArray) && r[30] === 'Showing 30 of 33. Add a county or area, like "blue lake boulder" or "blue lake indian peaks".', JSON.stringify(r.slice(-2)));
+    ok(await np.$eval('#results li:last-child', e => e.classList.contains('muted') && !e.querySelector('button')), 'muted');
+    await np.screenshot({path: path.join(__dirname, 'lands-many.png')});
+    ok(!(await search(np, 'blue lakes')).some(x => typeof x === 'string'), 'a line under a short list');
+  });
+  await test('the same distance: A to Z, then by county', async () => {
+    const twins = {10: ['Weld', 'Adams'].map((COUNTYNAME, i) => ({p: {OBJECTID_1: 9000 + i, Search_Nam: 'Twin Creek', COUNTYNAME}, g: {type: 'LineString', coordinates: [[-105, 40], [-105, 40.1]]}}))};
+    const B = await open(browser, {net: {extra: twins}});
+    ok((await search(B.page, 'twin creek')).map(county).join() === 'Adams,Weld', JSON.stringify(await rows(B.page)));
+    await move(B.page, [-105.8, 40.05]);
+    const r = await search(B.page, 'arapaho');
+    ok(JSON.stringify(r.map(x => [x[0], far(x)])) === '[["Arapaho National Forest","under 1 mi"],["Arapaho National Recreation Area","under 1 mi"]]', JSON.stringify(r));
+    await B.ctx.close();
+  });
+  await test('more matches than CPW sends: the creeks near the middle of the map are asked for too, and come first', async () => {
+    const B = await open(browser, {net: {extra: CREEKS}});
+    await move(B.page, [-105.08, 40.58], [0.6, 0.4]);
+    const r = await search(B.page, 'cre'), near = r.slice(0, 30).filter(x => /^Nearby/.test(x[0])), l = asked(B);
+    ok(near.length === 5 && JSON.stringify(near.map(x => x[0])) === JSON.stringify(r.filter(x => /^Nearby/.test(x[0])).map(x => x[0])) && r[0][0] === 'Nearby Creek 1', JSON.stringify(r.slice(0, 8)));
+    ok(r.length === 31 && r[30] === 'Showing 30 of more than 2,000. Add a county or area, like "blue lake boulder" or "blue lake indian peaks".', r[30]);
+    // the view, 1.2 by 0.8 degrees, widened by half
+    ok(l.length === 3 && l[2].layer === '10' && l[2].q.get('geometry') === '-105.98,39.98,-104.18,41.18' && l[2].q.get('where') === l.find(x => x.layer === '10').q.get('where'), l.map(x => `${x.layer} ${x.q.get('geometry')}`).join(' | '));
+    await B.ctx.close();
+  });
+  await test('the same with much of the state in view: the box is halved until CPW sends all of it', async () => {
+    const B = await open(browser, {net: {extra: CREEKS}});
+    // widened by half it takes in all of Colorado, which was asked already; the first box asked still has over 2,000
+    await move(B.page, [-105.08, 40.58], [4.5, 5]);
+    const r = await search(B.page, 'cre'), boxes = asked(B).map(x => x.q.get('geometry')).filter(Boolean);
+    ok(r[0][0] === 'Nearby Creek 1' && r.slice(0, 30).filter(x => /^Nearby/.test(x[0])).length === 5, JSON.stringify(r.slice(0, 6)));
+    ok(boxes.length === 2 && boxes[0] === '-108.455,36.83,-101.705,44.33' && boxes[1] === '-106.7675,38.705,-103.3925,42.455', boxes.join(' | '));
+    // when that second question fails, what CPW sent first is shown
+    B.net.down = {waters: (layer, q) => q.has('geometry')};
+    const s = await search(B.page, 'cree');
+    ok(s.length === 31 && s.slice(0, 30).every(Array.isArray) && !B.errors.length, JSON.stringify(s.slice(0, 3)));
+    await B.ctx.close();
+  });
+
+  // ---------- names CPW writes main name first: "Thompson River, Big" ----------
+  const T = await open(browser, {net: {extra: TURNED}}), tp = T.page;
+  const found = async v => (await search(tp, v), JSON.stringify(await names(tp)));
+  await test('"big thompson" finds Thompson River, Big, shown the way people say it', async () => {
+    ok(await found('big thompson') === '["Big Thompson River","North Fork Big Thompson River"]', JSON.stringify(await rows(tp)));
+    ok(/^Stream · (.* · )?Larimer County$/.test(of(await rows(tp), 'Big Thompson River')), JSON.stringify(await rows(tp)));
+    for (const v of ['north fork big thompson river', 'North Fork of the Big Thompson', 'north fork of big thompson']) ok(await found(v) === '["North Fork Big Thompson River"]', `${v}: ${JSON.stringify(await rows(tp))}`);
+    ok(await found('thompson river, big') === '["Big Thompson River","North Fork Big Thompson River"]', 'typed as CPW writes it: ' + JSON.stringify(await rows(tp)));
+    ok(JSON.parse(await found('thompson')).sort().join() === 'Big Thompson River,Little Thompson River,North Fork Big Thompson River', JSON.stringify(await rows(tp)));
+  });
+  await test('a name with the same words in another order is left out, and "south boulder" is a name, not "south" in Boulder County', async () => {
+    asked(T);
+    for (const v of ['south boulder creek', 'south boulder']) ok(await found(v) === '["South Boulder Creek"]', `${v}: ${JSON.stringify(await rows(tp))}`);
+    ok(!asked(T).some(x => /COUNTYNAME/.test(x.q.get('where'))), 'asked for Boulder County');
+  });
+  await test('they are ranked by the name shown: Boulder Creek before a nearer South Boulder Creek', async () => {
+    await move(tp, [-105.42, 39.95]);
+    const r = await search(tp, 'boulder creek');
+    await move(tp, HOME);
+    ok(JSON.stringify(r.map(x => x[0])) === '["Boulder Creek","South Boulder Creek","South Fork Middle Boulder Creek"]' && miles(r[1]) < miles(r[0]), JSON.stringify(r));
+  });
+  await test('lakes: the number stays last, and a list of lakes stays as CPW writes it', async () => {
+    for (const [v, want] of [['upper crater lake', 'Upper Crater Lake #1'], ['little mitchell', 'Little Mitchell Lake #1'], ['snare lakes', 'Snare Lakes: #3, #4, #5, & #6']]) ok(await found(v) === JSON.stringify([want]), `${v}: ${JSON.stringify(await rows(tp))}`);
+  });
+  await test('the Poudre is found, and shown, by its full name; by its short one it still comes before land that has it later', async () => {
+    const POUDRE = ['Cache la Poudre River', 'South Fork Cache la Poudre River', 'North Fork Cache la Poudre River'], waters = async v => (await search(tp, v)).filter(x => /^(Stream|Lake) · /.test(x[1])).map(x => x[0]);
+    for (const v of ['cache', 'cache la', 'cache la poudre', 'Cache La Poudre River', 'poudre river']) { const r = await waters(v); ok(r[0] === POUDRE[0] && r.slice().sort().join() === POUDRE.slice().sort().join(), `${v}: ${r}`); }
+    for (const [v, want] of [['south fork of the poudre', POUDRE[1]], ['south poudre', POUDRE[1]], ['poudre river, south', POUDRE[1]], ['north fork poudre', POUDRE[2]], ['north fork of the cache la poudre', POUDRE[2]]]) ok((await waters(v)).join() === want, `${v}: ${await waters(v)}`);
+    ok((await waters('cache la poudre larimer')).length === 3, 'narrowed: ' + JSON.stringify(await rows(tp)));
+  });
+  await test('Saint or St, Mount or Mt, Fort or Ft: typed either way, found either way', async () => {
+    for (const v of ['saint vrain', 'st vrain', 'St. Vrain']) { const r = JSON.parse(await found(v)).filter(n => !/^\(/.test(n)); ok(['Saint Vrain Creek', 'North Saint Vrain Creek', 'St. Vrain State Park Coot Pond'].every(n => r.includes(n)) && r.indexOf('North Saint Vrain Creek') > r.indexOf('Saint Vrain Creek'), `${v}: ${r}`); }
+    ok(!JSON.parse(await found('saint vrain')).includes('East Vrain Pond'), '"St Vrain" inside another word');
+    for (const v of ['north st vrain', 'North St. Vrain Creek', 'north saint vrain']) ok(await found(v) === '["North Saint Vrain Creek"]', `${v}: ${JSON.stringify(await rows(tp))}`);
+    for (const v of ['mount massive lake', 'mt. massive lake', 'mt massive lake']) ok(await found(v) === '["Mt Massive Lake Upper"]', `${v}: ${JSON.stringify(await rows(tp))}`);
+    ok(await found('mt elbert') === '["Mount Elbert Forebay"]' && await found('fort collins') === '["Ft Collins Golf Course Pd"]', JSON.stringify(await rows(tp)));
+    ok(await found('st vrain creek boulder') === '["Saint Vrain Creek","North Saint Vrain Creek"]', 'narrowed: ' + JSON.stringify(await rows(tp)));
+  });
+  await test('they can be narrowed to an area and picked like any other', async () => {
+    ok(await found('big thompson rmnp') === '["Big Thompson River","North Fork Big Thompson River"]', JSON.stringify(await rows(tp)));
+    ok(await found('south boulder creek boulder county') === '["South Boulder Creek"]', JSON.stringify(await rows(tp)));
+    await search(tp, 'big thompson');
+    await pick(tp, 'Big Thompson River');
+    await drawn(tp, 'stream');
+    ok(await tp.inputValue('#q') === 'Big Thompson River' && (await fit(tp)).b.map(x => x.toFixed(3)).join() === '-105.620,40.360,-105.600,40.365' && !T.errors.length, JSON.stringify(await fit(tp)) + T.errors.join(' | '));
+  });
+  await T.ctx.close();
+
+  // ---------- a water's name, then the county or public land it's in ----------
+  const brief = r => JSON.stringify(r.map(x => Array.isArray(x) ? [x[0], x[1].replace(MI, '')] : x));
+  const UPPER = '["Blue Lake Upper","Lake · Indian Peaks Wilderness · Boulder County"]', LOWER = '["Blue Lake","Lake · Indian Peaks Wilderness · Boulder County"]';
+  await test('"blue lake boulder" gives the two in Boulder County, however the county is typed', async () => {
+    await move(np, [-105.65, 40.08]);
+    for (const v of ['blue lake boulder', 'Blue Lake Boulder County', 'blue lake, boulder']) {
+      const r = await search(np, v);
+      ok(r.length === 2 && r.every(x => county(x) === 'Boulder' && MI.test(x[1])) && r.map(x => x[0]).sort().join() === 'Blue Lake,Blue Lake Upper', `${v}: ${JSON.stringify(r)}`);
+    }
+    const w = asked(N).at(-1).q.get('where');
+    ok(/LIKE '%BLUE LAKE%' .* AND UPPER\(COUNTYNAME\) IN \('BOULDER'\)$/.test(w), 'asked CPW for the county only: ' + w);
+    ok((await search(np, 'blue lake clear creek')).map(county).join() === 'Clear Creek', JSON.stringify(await rows(np)));
+  });
+  await test('"blue lake" is a name, not "blue" in Lake County; "blue lake lake" is Blue Lake in Lake County', async () => {
+    asked(N);
+    ok((await search(np, 'blue lake')).length === 31 && !asked(N).some(x => /COUNTYNAME/.test(x.q.get('where'))), 'asked for Lake County');
+    for (const v of ['blue lake lake', 'blue lake lake county']) ok((await search(np, v)).map(x => [x[0], county(x)]).join() === 'Blue Lake,Lake', `${v}: ${JSON.stringify(await rows(np))}`);
+    // a land's own name can end in a county's, too
+    ok((await search(np, 'north sterling state park')).map(x => x[0]).join() === 'North Sterling State Park', JSON.stringify(await rows(np)));
+  });
+  await test('"blue lake indian peaks" gives both, tagged with the wilderness from the start', async () => {
+    const B = await open(browser, {net: {extra: BLUE}});
+    await move(B.page, [-107, 39]);
+    for (const v of ['blue lake indian peaks', 'blue lake indian peaks wilderness']) {
+      const r = await search(B.page, v);
+      ok(brief(r) === `[${LOWER},${UPPER}]` || brief(r) === `[${UPPER},${LOWER}]`, `${v}: ${JSON.stringify(r)}`);
+    }
+    const box = asked(B).filter(x => x.q.has('geometry'));
+    ok(box.length === 4 && box.every(x => x.q.get('geometry') === '-105.8371,39.9284,-105.5423,40.1908' && /LIKE '%BLUE LAKE%' /.test(x.q.get('where')) && !/INDIAN/.test(x.q.get('where'))), box.map(x => String(x.q)).join(' | '));
+    ok(!B.errors.length, B.errors.join(' | '));
+    await B.ctx.close();
+  });
+  await test('"blue lake rmnp" gives the one in Rocky Mountain National Park, which its wilderness names', async () => {
+    for (const v of ['blue lake rmnp', 'blue lake rocky mountain national park', 'blue lake rocky mountain']) {
+      const r = await search(np, v);
+      ok(brief(r) === '[["Blue Lake","Lake · Rocky Mountain National Park Wilderness · Larimer County"]]', `${v}: ${JSON.stringify(r)}`);
+    }
+  });
+  await test('land that holds a water counts when its row names a more specific one; private land inside it does not', async () => {
+    ok(brief(await search(np, 'forest lake roosevelt')) === '[["Forest Lake","Lake · Forest Lakes SWA · Larimer County"]]', JSON.stringify(await rows(np)));
+    for (const v of ['half creek roosevelt nat', 'half creek roosevelt national forest']) ok(brief(await search(np, v)) === '[["Half Creek","Stream · Partly Roosevelt National Forest · Larimer County"]]', `${v}: ${JSON.stringify(await rows(np))}`);
+    ok(brief(await search(np, 'inholding lake roosevelt')) === '["No waters or public land match that name."]', JSON.stringify(await rows(np)));
+  });
+  await test('the area can be typed in part: the start of its name, or of some of its words', async () => {
+    await move(np, [-105.65, 40.08]);
+    for (const v of ['blue lake in', 'blue lake ind', 'blue lake indian peak', 'blue lake indian peaks wild', 'blue lake ind pea', 'blue la ind']) {
+      const r = await search(np, v);
+      ok(brief(r) === `[${LOWER},${UPPER}]` || brief(r) === `[${UPPER},${LOWER}]`, `${v}: ${JSON.stringify(r)}`);
+    }
+    for (const v of ['blue lake rmn', 'blue lake rocky', 'blue lake rocky park']) ok(brief(await search(np, v)) === '[["Blue Lake","Lake · Rocky Mountain National Park Wilderness · Larimer County"]]', `${v}: ${JSON.stringify(await rows(np))}`);
+    for (const [v, c] of [['blue lake bould', 'Boulder,Boulder'], ['blue lake boulder co', 'Boulder,Boulder'], ['blue lake clear c', 'Clear Creek']]) ok((await search(np, v)).map(county).join() === c, `${v}: ${JSON.stringify(await rows(np))}`);
+    // not from the middle of a word, and not an area that isn't there
+    for (const v of ['blue lake eaks', 'blue lake xyz', 'blue lake peaks ind']) ok(brief(await search(np, v)) === '["No waters or public land match that name."]', `${v}: ${JSON.stringify(await rows(np))}`);
+  });
+  await test('a part that fits several areas finds the waters in all of them, nearest first; an area typed in full is only that one', async () => {
+    ok((await search(np, 'blue lake la')).map(county).join() === 'Larimer,Larimer,Lake,La Plata', JSON.stringify(await rows(np)));
+    ok((await search(np, 'blue lake grand')).map(county).join() === 'Grand', JSON.stringify(await rows(np)));
+  });
+  await test('too many waters to look up the land of them all: the best 600 are, and the line says there can be more', async () => {
+    const B = await open(browser, {net: {extra: CREEKS}});
+    await move(B.page, [-106.5, 37.6]);
+    const r = await search(B.page, 'southern rio');
+    ok(r.length === 31 && r[30] === 'Showing 30 of at least 600. Type more of the name.' && r.slice(0, 30).every(x => / Rio Grande National Forest /.test(x[1])) && !B.errors.length, JSON.stringify([r[0], r.at(-1), B.errors]));
+    await B.ctx.close();
+  });
+  await test('a long river with a short stretch in the park is in it, wherever its test points fall', async () => {
+    const B = await open(browser, {net: {extra: LONG}});
+    for (const n of ['Plains River', 'Loop River']) { const r = await search(B.page, `${n} rmnp`); ok(r.length === 1 && r[0][0] === n, `${n}: ${JSON.stringify(r)}`); }
+    await B.ctx.close();
+  });
+  await test('typed on while the tags of "blue lake" are still coming, "indian peaks" waits for them', async () => {
+    const B = await open(browser, {net: {extra: BLUE}}), go = B.net.hold('padus');
+    await move(B.page, [-105.65, 40.08]);
+    await search(B.page, 'blue lake');
+    for (let i = 0; i < 50 && !B.count('padus'); i++) await B.page.waitForTimeout(40);
+    await B.page.fill('#q', 'blue lake indian peaks');
+    await B.page.waitForTimeout(700);
+    ok((await rows(B.page)).join() === 'Searching CPW waters…' && B.count('padus') === 1, JSON.stringify(await rows(B.page)));
+    go();
+    const r = await until(B.page, 'both', settled);
+    ok(r.length === 2 && r.every(x => / · Indian Peaks Wilderness · Boulder County · [12] mi$/.test(x[1])) && B.count('padus') === 1, JSON.stringify(r));
+    await B.ctx.close();
+  });
+  await test('tags that come in late keep the distance of the list they land in', async () => {
+    const B = await open(browser), go = B.net.hold('padus');
+    await search(B.page, 'rawah');
+    for (let i = 0; i < 50 && !B.count('padus'); i++) await B.page.waitForTimeout(40);
+    await move(B.page, [-105.95, 40.69]);
+    await search(B.page, 'rawah lake');
+    go();
+    const r = await until(B.page, 'tagged', r => / Rawah Wilderness /.test(r[0][1]));
+    ok(r.every(x => x[1] === 'Lake · Rawah Wilderness · Larimer County · under 1 mi'), JSON.stringify(r));
+    await B.ctx.close();
+  });
+  await test('the public land lookup down: waters in the land\'s box show, with a line that says they weren\'t checked', async () => {
+    const B = await open(browser, {net: {extra: BLUE, down: {padus: true}}});
+    const r = await search(B.page, 'blue lake indian peaks');
+    ok(r.length === 3 && r[2] === "The public land lookup didn't answer, so some of these may be outside Indian Peaks Wilderness.", JSON.stringify(r));
+    const w = await search(B.page, 'blue lake wild');
+    ok(w.length > 3 && w.at(-1) === "The public land lookup didn't answer, so some of these may be outside the land you typed.", JSON.stringify(w));
+    await B.ctx.close();
+  });
+  await test('one of CPW\'s lists down: a name is not read as an area on half an answer', async () => {
+    net.down = {waters: layer => layer === '11'};
+    const r = await search(page, 'bellaire larimer');
+    net.down = {};
+    ok(JSON.stringify(r) === `["The CPW waters search didn't answer."]`, JSON.stringify(r));
+  });
+  await test('too many in one county: the line asks for more of the name, not for another area', async () => {
+    const B = await open(browser, {net: {extra: CREEKS}});
+    const r = await search(B.page, 'northern moffat');
+    ok(r.length === 31 && r[30] === 'Showing 30 of 300. Type more of the name.', JSON.stringify(r.slice(-2)));
+    await B.ctx.close();
+  });
+  await test('no page errors in any of it', async () => ok(!N.errors.length && !A.errors.length, [...N.errors, ...A.errors].join(' | ')));
+  await N.ctx.close();
   await A.ctx.close();
 
   // ---------- without a fresh copy ----------
