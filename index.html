@@ -96,8 +96,12 @@ dialog.tp{width:min(94vw,560px)}
 /* the clear button takes room even in an empty box, and cut off the end of the placeholder */
 .search input:placeholder-shown::-webkit-search-cancel-button{display:none}
 .results{position:absolute;left:0;right:0;top:48px;z-index:6;margin:0;padding:4px;list-style:none;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);max-height:330px;overflow:auto}
+/* the rows scrolled out of sight aren't laid out until they come near, so typing redraws only the few in view */
+.results{contain:content}
+.results li:not(.muted){content-visibility:auto;contain-intrinsic-size:auto 52px}
 .results li.muted{padding:8px 10px;font-size:14px}
-.results button{display:grid;width:100%;text-align:left;padding:7px 10px;border:0;background:none;border-radius:8px;cursor:pointer}
+.results button{display:block;width:100%;text-align:left;padding:7px 10px;border:0;background:none;border-radius:8px;cursor:pointer}
+.results button span{display:block}
 .results button:hover,.results button:focus-visible{background:var(--soft)}
 .rn{font-weight:600}
 .rm{font-size:13px;color:var(--muted)}
@@ -1355,35 +1359,83 @@ var ReelData = (function () {
     }
     return best;
   }
-  // A list's names in one string, to find the things that hold a word without looking at each: made once for a list
+  // A list's names, indexed once: each thing by the first two letters at the start of each of its words (with the words joined up, so "jm"
+  // starts "J M Ditch"), and all the names in one string, to find what's inside a word
   const IX = new WeakMap();
   function listIndex(list) {
     let ix = IX.get(list);
     if (ix) return ix;
-    const starts = new Int32Array(list.length + 1);
+    const two = new Map(), starts = new Int32Array(list.length + 1);
     let n = 0;
-    for (let i = 0; i < list.length; i++) { starts[i] = n; n += list[i].hay.length + 1; }
+    for (let i = 0; i < list.length; i++) {
+      const hay = list[i].hay;
+      starts[i] = n;
+      n += hay.length + 1;
+      for (let s = 0; s < hay.length - 1; s++) {
+        if (s && hay[s - 1] !== ' ' && hay[s - 1] !== '|') continue;
+        const b = hay[s + 1] === ' ' ? hay[s + 2] : hay[s + 1];
+        if (!b || b === '|') continue;
+        const k = hay[s] + b, l = two.get(k);
+        if (!l) two.set(k, [i]); else if (l[l.length - 1] !== i) l.push(i);
+      }
+    }
     starts[list.length] = n;
-    IX.set(list, ix = {all: list.map(e => e.hay).join('\n'), starts, memo: []});
+    IX.set(list, ix = {two, all: null, starts, memo: [], imemo: []});
     return ix;
   }
-  // a query narrows an earlier one when each of its forms has every word of one of the earlier forms inside its own words: what holds it held that
-  const narrows = (old, Q) => Q.every(f => old.some(g => g.every(x => f.w.some(y => y.includes(x)))));
-  // the places in a list of the things that hold every word of one of the query's forms (rankOf's first test, for a whole list at once): the
-  // longest word is found in the one string, and the others in the things that hold it
+  // is thing i in a sorted list of places
+  const inSorted = (l, i) => { let lo = 0, hi = l.length - 1; while (lo <= hi) { const m = (lo + hi) >> 1; if (l[m] === i) return true; if (l[m] < i) lo = m + 1; else hi = m - 1; } return false; };
+  // A query word of two letters or more is looked for where a word starts; a one-letter first word anywhere
+  const twoOf = f => f.w[0].length > 1 ? f.w[0].slice(0, 2) : '';
+  // does thing i hold every word of one of the query's forms, the first at the start of one of its words
+  function holds(list, i, Q) {
+    const ix = listIndex(list), hay = list[i].hay;
+    return Q.some(f => { const k = twoOf(f); return (!k || inSorted(ix.two.get(k) || [], i)) && f.w.every(w => hay.includes(w)); });
+  }
+  // a query narrows an earlier one when each of its forms has every word of one of the earlier forms inside its own words, and starts as it did:
+  // what holds it held that
+  const narrows = (old, Q) => Q.every(f => old.some(g => (g[0].length < 2 || f.w[0].slice(0, 2) === g[0].slice(0, 2)) && g.every(x => f.w.some(y => y.includes(x)))));
+  // The places in a list of the things that hold every word of one of the query's forms, the first word at the start of a word of theirs
+  // (rankOf's first test, for a whole list at once): the things that have a word starting with its first two letters, and of those the ones
+  // with the other words too
   function within(list, Q) {
     const ix = listIndex(list), key = Q.map(f => f.q).join('|'), had = ix.memo.find(m => m.key === key);
     if (had) return had.out;
     // typing on: only what held the query so far can hold it now. The last few answers are kept, as one search asks for parts of the query too
     let base = null;
     for (const m of ix.memo) if ((!base || m.out.length < base.length) && narrows(m.ws, Q)) base = m.out;
-    const out = base ? base.filter(i => Q.some(f => f.w.every(w => list[i].hay.includes(w)))) : scan(list, ix, Q);
+    const out = base ? base.filter(i => holds(list, i, Q)) : startScan(list, ix, Q);
     ix.memo.unshift({key, ws: Q.map(f => f.w), out});
     if (ix.memo.length > 12) ix.memo.pop();
     return out;
   }
-  function scan(list, {all, starts}, Q) {
-    const n = list.length, hit = new Uint8Array(n);
+  function startScan(list, ix, Q) {
+    const hit = new Uint8Array(list.length);
+    for (const f of Q) {
+      const k = twoOf(f);
+      if (!k) { for (const i of inScan(list, ix, [f])) hit[i] = 1; continue; }
+      for (const i of ix.two.get(k) || []) if (!hit[i] && f.w.every(w => list[i].hay.includes(w))) hit[i] = 1;
+    }
+    const out = [];
+    for (let i = 0; i < list.length; i++) if (hit[i]) out.push(i);
+    return out;
+  }
+  // and the things that hold every word only with the first inside a word ("oudre" in Poudre): a fill when the others are few
+  const narrowsIn = (old, Q) => Q.every(f => old.some(g => g.every(x => f.w.some(y => y.includes(x)))));
+  function inside(list, Q) {
+    const ix = listIndex(list), key = Q.map(f => f.q).join('|'), had = ix.imemo.find(m => m.key === key);
+    if (had) return had.out;
+    let base = null;
+    for (const m of ix.imemo) if ((!base || m.all.length < base.length) && narrowsIn(m.ws, Q)) base = m.all;
+    const all = base ? base.filter(i => Q.some(f => f.w.every(w => list[i].hay.includes(w)))) : inScan(list, ix, Q), at = new Set(within(list, Q)), out = all.filter(i => !at.has(i));
+    ix.imemo.unshift({key, ws: Q.map(f => f.w), all, out});
+    if (ix.imemo.length > 6) ix.imemo.pop();
+    return out;
+  }
+  // every thing that holds every word of one of the forms, anywhere: the longest word found in the one string, the others in the things that hold it
+  function inScan(list, ix, Q) {
+    if (ix.all == null) ix.all = list.map(e => e.hay).join('\n');
+    const {all, starts} = ix, n = list.length, hit = new Uint8Array(n);
     for (const f of Q) {
       const ws = [...f.w].sort((a, b) => b.length - a.length), first = ws[0], rest = ws.slice(1);
       for (let at = all.indexOf(first); at >= 0;) {
@@ -1397,6 +1449,9 @@ var ReelData = (function () {
     for (let i = 0; i < n; i++) if (hit[i]) out.push(i);
     return out;
   }
+  // A query goes on from an earlier one when each of its forms is one of the earlier forms with more typed after it, looked for inside a word only
+  // if that one was: what matches it (keyRank 4 or better) matched that, so only those need a look
+  const goesOn = (old, Q) => !!old && Q.every(f => old.some(g => f.q.startsWith(g.q) && (g.inside || !f.inside)));
   // one letter added, dropped or changed, or two side by side swapped (or none)
   function oneOff(a, b) {
     if (a === b) return true;
@@ -2029,7 +2084,7 @@ var ReelData = (function () {
     gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
     PADUS_WHERE, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
-    match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, oneOff, typoWord, typoOf, TYPO},
+    match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
     landRec, landId, landIndex, fedUnit, cpwUnit, nameLand, waterPoints, unitFinder, WATERLISTS, waterList, packParts, unpackParts, waters,
     SNOWSATS, SNOWDAYS, SNOWZ, snowDays, gibsUrl, png8, snowClasses, snowTile, snowLook, snowTileList, snow};
 })();
@@ -4836,10 +4891,31 @@ function start() {
   qEl.addEventListener('keydown', e => { if (e.key === 'Escape') resEl.hidden = true; });
   document.addEventListener('click', e => { if (!e.target.closest('#search')) resEl.hidden = true; });
   function stopSearch() { clearTimeout(sTimer); clearTimeout(lTimer); sTok++; cur = null; }
+  // a long list made a slice at a time, so the map goes on answering in between
+  async function inSlices(list, fn, n = 1000) {
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (i && !(i % n)) await new Promise(r => setTimeout(r));
+      out.push(fn(list[i], i));
+    }
+    return out;
+  }
   // everything search reads, asked for when the box is first used
   function loadFinds() { loadLands(); loadWaters(); for (const P of FINDS) loadFind(P); }
+  // and Reel Estate's copies of it once the map has settled after it starts, when the browser has a moment, so the first letters typed find
+  // them ready. Only the copies: public land asks its sources itself only when the box is used
+  let soonAsked = false;
+  map.on('idle', () => {
+    if (soonAsked || !begun) return;
+    soonAsked = true;
+    (window.requestIdleCallback || (f => setTimeout(f, 500)))(() => {
+      loadWaters();
+      prebuilt('lands').then(d => { if (d) loadLands(); });
+      for (const P of FINDS) if (P.kind === 'place' || P.kind === 'rec') loadFind(P);
+    }, {timeout: 4000});
+  });
 
-  // Public land names: Reel Estate's weekly copy, asked for when the search box is first used, or the two sources themselves when there is
+  // Public land names: Reel Estate's weekly copy, asked for once the map settles or when the search box is first used, or the two sources themselves when there is
   // no fresh copy. landRows is null until one of them answers, and empty when neither did: waters and coordinates work without it
   let landRows = null, landReq = null, landOf = new Map();
   function loadLands() {
@@ -4871,11 +4947,11 @@ function start() {
   const waterRank = (e, Q) => { const r = M.rankOf(e, Q); return r <= 4 ? r : M.rankOf(e.A, Q); };
 
   // ---------- CPW's list of waters: Reel Estate's weekly copy ----------
-  // asked for when the search box is first used. waterRows is null until it answers, and empty when there's no fresh copy: then each search
+  // asked for once the map settles or when the search box is first used. waterRows is null until it answers, and empty when there's no fresh copy: then each search
   // asks CPW, as below. With the copy, typing asks CPW nothing
   let waterRows = null, waterReq = null;
   function loadWaters() {
-    return waterReq || (waterReq = prebuilt('waters').then(d => { waterRows = d ? RD.read.waters(d).map(fileWater) : []; if (waterRows.length) vocabSoon(waterRows, wordsOf.waters); })
+    return waterReq || (waterReq = prebuilt('waters').then(async d => { waterRows = d ? await inSlices(RD.read.waters(d), fileWater) : []; if (waterRows.length) vocabSoon(waterRows, wordsOf.waters); })
       .catch(e => { console.warn('CPW waters', e); waterRows = []; }));
   }
   function fileWater(o) {
@@ -4905,14 +4981,11 @@ function start() {
     return got;
   }
   function fileFound(name, where) {
-    const Q = M.prepQuery(M.queryForms(name)), items = [];
-    for (const i of M.within(waterRows, Q)) {
-      const e = waterRows[i];
-      if (where.counties && !e.cl.some(c => where.counties.includes(c))) continue;
-      const r = waterRank(e, Q);
-      if (r <= 4) items.push(Object.assign(Object.create(e), {r, d: null}));
-    }
-    return {items, failed: 0, more: false};
+    const Q = M.prepQuery(M.queryForms(name)), rank = e => waterRank(e, Q), ok = e => !where.counties || e.cl.some(c => where.counties.includes(c));
+    let got = hits(waterRows, Q, rank).filter(([e]) => ok(e));
+    // a name typed from inside a word ("oudre larimer") still finds its waters when nothing else does
+    if (!got.length) got = insideHits(waterRows, Q, rank).filter(([e]) => ok(e));
+    return {items: got.map(([e, r]) => Object.assign(Object.create(e), {r, d: null})), failed: 0, more: false};
   }
   // the copy's waters of that name in any of those counties or lands. A water's lands are the units holding any of it, so its row may name a more
   // specific one, as the lakes of Rocky Mountain National Park are in its wilderness too. A copy made without them looks them up as below
@@ -4950,8 +5023,7 @@ function start() {
       // Estes Park is a town and a park: a town and a landform of its name within 5 km show once, as the town
       const towns = new Map();
       for (const p of ps) if (p.r <= 3) towns.set(p.n, [...(towns.get(p.n) || []), p.ll]);
-      return ps.filter(p => !(p.r === 6 && (towns.get(p.n) || []).some(ll => hav(ll, p.ll) < 5000)))
-        .map(p => found({key: `p:${p.n}:${p.ll}`, n: p.n, st: p.st, dist: pointDist(p.ll), text: () => PLACE[p.r], go: () => p.r <= 3 ? goTown(p) : goPlace(p)}, [p.n]));
+      return inSlices(ps.filter(p => !(p.r === 6 && (towns.get(p.n) || []).some(ll => hav(ll, p.ll) < 5000))), p => found({key: `p:${p.n}:${p.ll}`, n: p.n, st: p.st, dist: pointDist(p.ll), text: () => PLACE[p.r], go: () => p.r <= 3 ? goTown(p) : goPlace(p)}, [p.n]));
     }},
     {kind: 'rec', states: null, load: async () => {
       const d = await prebuilt('rec');
@@ -4968,7 +5040,7 @@ function start() {
       });
     }},
     // USGS's names come in after the readings when the page asks USGS itself, so the entries are made again when there are more names
-    {kind: 'gauge', states: null, load: async () => { await dataReady.gauges.p; return gaugeFinds(); }, again: () => `${gauges.length}:${gauges.filter(g => g.name).length}`},
+    {kind: 'gauge', states: null, load: async () => { await dataReady.gauges.p; return gaugeFinds(); }, again: () => { let n = 0; for (const g of gauges) if (g.name) n++; return `${gauges.length}:${n}`; }},
     {kind: 'gold', states: ['co'], load: async () => {
       await dataReady.gold.p;
       const at = g => { const b = bboxOf(g); return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : null; };
@@ -5013,20 +5085,42 @@ function start() {
     return (holder.vocab = {words, by});
   }
   // and the list's names in one string (M.within), so the first search finds both made
-  const vocabSoon = (list, holder) => setTimeout(() => { M.within(list, []); vocabOf(list, holder); }, 200);
+  const vocabSoon = (list, holder) => setTimeout(() => { M.within(list, []); setTimeout(() => vocabOf(list, holder)); }, 200);
+  // Each query word is looked up once (the words of the list one typo off it, kept with the list's words), and each form of the query once (the
+  // things whose every word matches so), so typing on or back asks again only of what's new
   function typos(list, holder, Q, seen) {
-    const out = [], {words, by} = vocabOf(list, holder);
-    for (const f of Q) {
-      const long = f.w.map((w, i) => [w, i]).filter(([w]) => w.length >= M.TYPO).sort((a, b) => b[0].length - a[0].length)[0];
-      if (!long) continue;
-      const q = long[0], last = long[1] === f.w.length - 1, looked = new Set();
-      for (const k of [`0${q[0]}`, `0${q[1]}`, `1${q[0]}`, `1${q[1]}`]) for (const w of by.get(k) || []) {
-        if (looked.has(w)) continue;
-        looked.add(w);
-        if (M.typoWord(w, q, last)) for (const e of words.get(w)) if (!seen.has(e) && M.typoOf(e, f)) { seen.add(e); out.push(e); }
-      }
-    }
+    const out = [], V = vocabOf(list, holder);
+    for (const f of Q) for (const e of typoForm(V, f)) if (!seen.has(e)) { seen.add(e); out.push(e); }
     return out;
+  }
+  function typoForm(V, f) {
+    const forms = V.forms || (V.forms = new Map());
+    let got = forms.get(f.q);
+    if (got) return got;
+    got = [];
+    const long = f.w.map((w, i) => [w, i]).filter(([w]) => w.length >= M.TYPO).sort((a, b) => b[0].length - a[0].length)[0];
+    if (long) {
+      const near = new Set();
+      for (const w of typoWords(V, long[0], long[1] === f.w.length - 1)) for (const e of V.words.get(w)) if (!near.has(e) && M.typoOf(e, f)) { near.add(e); got.push(e); }
+    }
+    forms.set(f.q, got);
+    if (forms.size > 200) forms.delete(forms.keys().next().value);
+    return got;
+  }
+  function typoWords(V, q, last) {
+    const cache = V.typo || (V.typo = new Map()), k = `${q}|${last ? 1 : 0}`;
+    let got = cache.get(k);
+    if (got) return got;
+    got = [];
+    const looked = new Set();
+    for (const b of [`0${q[0]}`, `0${q[1]}`, `1${q[0]}`, `1${q[1]}`]) for (const w of V.by.get(b) || []) {
+      if (looked.has(w)) continue;
+      looked.add(w);
+      if (M.typoWord(w, q, last)) got.push(w);
+    }
+    cache.set(k, got);
+    if (cache.size > 200) cache.delete(cache.keys().next().value);
+    return got;
   }
 
   // ---------- the box: station numbers, coordinates and names ----------
@@ -5060,7 +5154,7 @@ function start() {
     else loadWaters().then(() => { if (t !== sTok) return; if (waterRows.length) fileWaters(v, t); else live(); });
   }
   // A name comes first: "blue lake" also ends in a county, Lake. Only a query no water or land is named is read as a water and its area
-  const named = () => M.within(landRows, cur.Q).some(i => M.rankOf(landRows[i], cur.Q) <= 4);
+  const named = () => matches('lands', landRows, o => M.rankOf(o, cur.Q)).length > 0;
   async function fileWaters(v, t) {
     let got = fileFind(v);
     if (!got.items.length) {
@@ -5251,22 +5345,40 @@ function start() {
   function matches(k, list, fn) {
     const g = cur.got[k];
     if (g && g.list === list) return g.items;
-    const items = [];
-    for (const i of M.within(list, cur.Q)) { const e = list[i], r = fn(e); if (r <= 4) items.push(Object.assign(Object.create(e), {r, d: null})); }
+    const items = hits(list, cur.Q, fn).map(([e, r]) => Object.assign(Object.create(e), {r, d: null}));
     cur.got[k] = {list, items};
     return items;
   }
+  // A list's matches (keyRank 4 or better) for a query: the things with its first word at the start of one of their words (M.within). When the
+  // query only goes on from the last one asked of the list, only that one's matches can match, and only they are looked at
+  const lastHits = new WeakMap();
+  function hits(list, Q, rank) {
+    const last = lastHits.get(list), on = !!last && M.goesOn(last.Q, Q), out = [], idx = [];
+    for (const i of on ? last.idx : M.within(list, Q)) {
+      if (on && !M.holds(list, i, Q)) continue;
+      const r = rank(list[i]);
+      if (r <= 4) { idx.push(i); out.push([list[i], r]); }
+    }
+    lastHits.set(list, {Q, idx});
+    return out;
+  }
+  // and those with it only inside a word, "oudre" in Poudre: they fill a short list, as typos do
+  const insideHits = (list, Q, rank) => M.inside(list, Q).map(i => [list[i], rank(list[i])]).filter(([, r]) => r <= 4);
   function showResults() {
     if (!cur) return;
     const {Q, at, waters, down, more, atLeast, area, unsure} = cur, list = [...(waters || [])];
     if (landRows) list.push(...matches('lands', landRows, o => M.rankOf(o, Q)).map(o => landItem(Object.getPrototypeOf(o), o.r)));
     for (const P of FINDS) if (P.list) list.push(...matches(P.kind, findList(P), e => M.rankOf(e, Q)));
-    // one typo fills a short list, once the waters are known; not when the query was read as a water and its area
+    // A short list is filled once the waters are known, not when the query was read as a water and its area: first with the names that have
+    // the query inside a word, then, if it's still short, with those one typo off
     if (waters && !area && list.length < MOST) {
       if (!cur.typo) {
-        const seen = new Set([...waters, ...Object.values(cur.got).flatMap(g => g.items)].map(it => Object.getPrototypeOf(it)));
-        const add = (l, holder, mk = e => Object.assign(Object.create(e), {r: 5, d: null})) => typos(l, holder, Q, seen).map(mk);
-        cur.typo = [...(waterRows && waterRows.length ? add(waterRows, wordsOf.waters) : []), ...(landRows ? add(landRows, wordsOf.lands, o => landItem(o, 5)) : []), ...FINDS.flatMap(P => P.list ? add(findList(P), P) : [])];
+        const seen = new Set([...waters, ...Object.values(cur.got).flatMap(g => g.items)].map(it => Object.getPrototypeOf(it))), mk = r => e => Object.assign(Object.create(e), {r, d: null});
+        const lists = [...(waterRows && waterRows.length ? [[waterRows, e => waterRank(e, Q), mk, wordsOf.waters]] : []), ...(landRows ? [[landRows, o => M.rankOf(o, Q), r => o => landItem(o, r), wordsOf.lands]] : []),
+          ...FINDS.filter(P => P.list).map(P => [findList(P), e => M.rankOf(e, Q), mk, P])];
+        cur.typo = [];
+        for (const [l, rank, make] of lists) for (const [e, r] of insideHits(l, Q, rank)) if (!seen.has(e)) { seen.add(e); cur.typo.push(make(r)(e)); }
+        if (list.length + cur.typo.length < MOST) for (const [l, , make, holder] of lists) cur.typo.push(...typos(l, holder, Q, seen).map(make(5)));
       }
       list.push(...cur.typo);
     }
@@ -5290,8 +5402,9 @@ function start() {
     const ask = top.filter(it => it.water && landTxt(it) == null);
     if (waters && ask.length) lTimer = setTimeout(() => { if (!resEl.hidden) fillLand(ask); }, 250);
   }
-  // The top of the list, sorted. Every rank above the one the list ends in shows; of that one, the nearest. A water's box (widened by the rounding
-  // of its stored points) gives the least its distance can be, so only those that could be among the nearest are measured
+  // The top of the list, sorted. Every rank above the one the list ends in shows; of that one, the nearest, picked without sorting the rest. A
+  // water's box (widened by the rounding of its stored points) gives the least its distance can be, so only those that could be among the
+  // nearest are measured
   const distOf = (it, at) => it.file ? fileDist(it, at) : it.dist ? it.dist(at) : Infinity;
   function boxLeast(it, at) {
     const [w, s, e, n] = it.b, kx = Math.cos(at[1] * Math.PI / 180) * 111320, ky = 110540;
@@ -5302,19 +5415,18 @@ function start() {
     if (list.length <= MOST) { for (const it of list) if (it.d == null) it.d = distOf(it, at); return list.slice().sort(byMatch); }
     const last = list[MOST - 1].r, above = list.filter(it => it.r < last), tier = list.filter(it => it.r === last), need = MOST - above.length;
     for (const it of above) if (it.d == null) it.d = distOf(it, at);
-    const least = tier.map(it => [it.d != null ? it.d : it.file && it.b ? boxLeast(it, at) : (it.d = distOf(it, at)), it]).sort((a, b) => a[0] - b[0]);
-    const got = [], ds = [];
-    for (const [lo, it] of least) {
-      if (ds.length >= need && lo > ds[need - 1]) break;
+    // the need nearest so far, nearest first: one further than the last of them, or whose box is, is passed over
+    const got = [];
+    for (const it of tier) {
+      const full = got.length >= need;
+      if (full && it.d == null && it.file && it.b && boxLeast(it, at) > got[need - 1].d) continue;
       if (it.d == null) it.d = distOf(it, at);
-      got.push(it);
-      // the distances so far, in order, to know the need-th nearest
-      let i = ds.length;
-      ds.push(it.d);
-      while (i > 0 && ds[i - 1] > it.d) { ds[i] = ds[i - 1]; i--; }
-      ds[i] = it.d;
+      if (full && byMatch(it, got[need - 1]) >= 0) continue;
+      let i = full ? need - 1 : got.length;
+      while (i > 0 && byMatch(got[i - 1], it) > 0) { got[i] = got[i - 1]; i--; }
+      got[i] = it;
     }
-    return [...above, ...got].sort(byMatch).slice(0, MOST);
+    return [...above, ...got].sort(byMatch);
   }
   function row(it) {
     const rm = h('span', {class: 'rm'}, it.water ? waterTxt(it) : [it.text(), nearTxt(it.d)].filter(Boolean).join(' · '));
