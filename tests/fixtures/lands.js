@@ -147,6 +147,24 @@ const CREEKS = {10: [...Array.from({length: 2500}, (_, i) => [`Southern Creek ${
   ...[1, 2, 3, 4, 5].map(i => [`Nearby Creek ${i}`, 'Larimer', -105.08 - i / 50, 40.58])
 ].map(([Search_Nam, COUNTYNAME, x, y], i) => ({p: {OBJECTID_1: 7000 + i, Search_Nam, COUNTYNAME, Shape_Length: 1}, g: line([x, y], [x - 0.005, y + 0.005])}))};
 
+// the waters the search queries of December 20, 2026 failed to find, and pieces for the weekly file to join or keep apart, where the real ones are
+// (roughly): extra[10] and extra[11], as the rest
+const GOAL = {10: [
+  ['Fryingpan River', 'Eagle', line([-107.03, 39.37], [-106.85, 39.38])], ['Fryingpan River', 'Pitkin', line([-106.85, 39.37], [-106.6, 39.25])],
+  ['Frying Pan Creek', 'Gunnison', line([-107.154, 38.552], [-107.142, 38.571])], ['Arkansas River', 'Chaffee', line([-106.1, 38.9], [-106.0, 38.6])],
+  ['South Platte River', 'Jefferson', line([-105.2, 39.3], [-105.1, 39.45])], ['No Name Creek', 'Conejos', line([-106.518, 37.203], [-106.511, 37.215])],
+  // one creek CPW keeps as two pieces 500 m apart; one that crosses a county line, which stays one row in each
+  ['Split Creek', 'Larimer', line([-105.3, 40.4], [-105.28, 40.4])], ['Split Creek', 'Larimer', line([-105.275, 40.4], [-105.25, 40.4])],
+  ['County Line Creek', 'Larimer', line([-104.95, 40.45], [-104.94, 40.45])], ['County Line Creek', 'Weld', line([-104.94, 40.45], [-104.92, 40.45])]
+].map(([Search_Nam, COUNTYNAME, g], i) => ({p: {OBJECTID_1: 9500 + i, Search_Nam, COUNTYNAME, Shape_Length: 1}, g})),
+11: [
+  ['Lake Agnes', 'Grand', pond(-106.595, 40.352)], ['Lake Agnes', 'Jackson', pond(-105.903, 40.481)], ['Longs Peak Reservoir', 'Boulder', pond(-105.55, 40.2)],
+  ['Deckers Lake', 'Lake', pond(-106.41, 39.334)], ['Snow Lake #2', 'Grand', pond(-105.8, 40.3)],
+  // one lake in two counties, and two lakes of one name far apart
+  ['Cheesman Lake', 'Jefferson', one(-105.31, 39.19, -105.29, 39.22)], ['Cheesman Lake', 'Douglas', one(-105.29, 39.16, -105.27, 39.19)],
+  ['Far Lake', 'Larimer', pond(-105.5, 40.5)], ['Far Lake', 'Larimer', pond(-105.0, 40.9)]
+].map(([Search_Name, COUNTYNAME, g], i) => ({p: {OBJECTID: 9600 + i, Search_Name, COUNTYNAME, Shape_Length: 1, Shape_Area: 1}, g}))};
+
 // ---------- just enough SQL for the page's where clauses: AND, OR, =, IN, [NOT] LIKE, UPPER(field), quoted strings; a null matches nothing ----------
 function matcher(where) {
   const tok = where.match(/'(?:[^']|'')*'|[A-Za-z_]\w*|[(),=]|\S/g) || [];
@@ -190,8 +208,9 @@ const span = (g, i) => { const v = spots(g).map(p => p[i]); return [Math.min(...
 const meets = (g, [w, s, e, n]) => { const x = span(g, 0), y = span(g, 1); return x[0] <= e && x[1] >= w && y[0] <= n && y[1] >= s; };
 
 // down: {padus, cpwland, waters, shapes} fail, or only the lists of waters a function of their query picks; busy: {left: n}, the next n PAD-US
-// queries answer 429, as the service does past 60 a minute; extra: more waters by layer, as BLUE and CREEKS are
-function answer(url, body, {down = {}, busy, extra = {}} = {}) {
+// queries answer 429, as the service does past 60 a minute; extra: more waters by layer, as BLUE and CREEKS are; page: a list that gets
+// each page of a list asked for, as {layer, from, n, off}
+function answer(url, body, {down = {}, busy, extra = {}, page} = {}) {
   const u = new URL(url), q = new URLSearchParams(u.search);
   for (const [k, v] of new URLSearchParams(body || '')) q.set(k, v);
   const json = b => ({status: 200, body: b}), fail = () => ({status: 500, body: {error: 'down'}});
@@ -208,7 +227,7 @@ function answer(url, body, {down = {}, busy, extra = {}} = {}) {
     if (q.has('objectIds') ? down.shapes : typeof down.waters === 'function' ? down.waters(m[1], q) : down.waters) return fail();
     list = [...(m[1] === '10' ? STREAMS : LAKES), ...(extra[m[1]] || [])];
   } else return null;
-  if (q.has('where')) list = list.filter(x => matcher(q.get('where'))(x.p));
+  if (q.has('where') && q.get('where') !== '1=1') list = list.filter(x => matcher(q.get('where'))(x.p));
   if (q.has('objectIds')) { const ids = q.get('objectIds').split(',').map(Number); list = list.filter(x => ids.includes(x.p.OBJECTID || x.p.OBJECTID_1)); }
   if (q.get('geometryType') === 'esriGeometryEnvelope') {
     if (q.get('inSR') !== '4326' || q.get('spatialRel') !== 'esriSpatialRelIntersects') throw new Error('an envelope in degrees, and what it meets');
@@ -221,6 +240,15 @@ function answer(url, body, {down = {}, busy, extra = {}} = {}) {
     list = list.filter(x => points.some(p => holds(x.g, p)));
   }
   const out = q.get('outFields'), pick = p => out === '*' ? {...p} : Object.fromEntries(out.split(',').map(f => { if (!(f in p)) throw new Error(`no field ${f}`); return [f, p[f]]; }));
+  // a page of a list, as the weekly waters file asks for them: in the order asked for, from resultOffset, and whether there are more
+  if (q.has('resultRecordCount')) {
+    const by = q.get('orderByFields'), from = Number(q.get('resultOffset') || 0), n = Number(q.get('resultRecordCount'));
+    if (by) list = list.slice().sort((a, b) => { if (!(by in a.p)) throw new Error(`no field ${by}`); return a.p[by] - b.p[by]; });
+    if (page) page.push({layer: m && m[1], from, n, off: q.get('maxAllowableOffset')});
+    const more = list.length > from + n;
+    list = list.slice(from, from + n);
+    if (q.get('f') === 'json') return json({...(more ? {exceededTransferLimit: true} : {}), features: list.map(x => ({attributes: pick(x.p), ...(q.get('returnGeometry') === 'true' ? {geometry: esri(x.g)} : {})}))});
+  }
   if (q.get('f') === 'json') {
     const more = list.length > CPWMOST;
     if (more) list = list.map(x => [span(x.g, 1)[0], x]).sort((a, b) => a[0] - b[0]).slice(0, CPWMOST).map(x => x[1]);
@@ -228,4 +256,4 @@ function answer(url, body, {down = {}, busy, extra = {}} = {}) {
   }
   return json({type: 'FeatureCollection', features: list.map((x, i) => ({type: 'Feature', id: i + 1, geometry: q.get('returnGeometry') === 'false' ? null : x.g, properties: pick(x.p)}))});
 }
-module.exports = {answer, PADUS, CPW, STREAMS, LAKES, BLUE, CREEKS, LONG, TURNED};
+module.exports = {answer, PADUS, CPW, STREAMS, LAKES, BLUE, CREEKS, LONG, TURNED, GOAL};

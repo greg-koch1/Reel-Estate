@@ -142,8 +142,10 @@ function ageFirst(body, hours) {
   });
   await test('About says what search finds, where its public land comes from, how often it is refreshed and what a name does not mean; the PAD-US version comes from the file', async () => {
     const t = await about(A.page), s = await A.page.evaluate(() => { let e = [...document.querySelectorAll('#about h3')].find(h => h.textContent === 'Search'), out = ''; while ((e = e.nextElementSibling) && e.tagName !== 'H3') out += e.innerText + ' '; return out.replace(/\s+/g, ' '); });
-    for (const re of [/finds rivers, creeks and lakes on CPW’s list of waters, GPS coordinates, and public land by name/, /national parks, monuments, preserves, historic sites, recreation areas, forests, grasslands, conservation areas and wildlife refuges; wilderness and wilderness study areas; wild and scenic rivers/,
-      /Water results show the public land they’re in\./, /Federal names and boundaries come from the U\.S\. Geological Survey’s PAD-US 4\.1, and CPW’s come from CPW\./, /TopoTrout refreshes its copy weekly\./,
+    for (const re of [/finds rivers, creeks and lakes on CPW’s list of waters; public land by name/, /national parks, monuments, preserves, historic sites, recreation areas, forests, grasslands, conservation areas and wildlife refuges; wilderness and wilderness study areas; wild and scenic rivers/,
+      /towns, peaks, ridges and other places; trailheads, campgrounds and day-use sites; CPW’s fishing spots and Gold Medal waters; flow gauges, by name or station number; and GPS coordinates\./,
+      /a name one letter off after those/, /CPW’s list of waters is TopoTrout’s weekly copy of the one Colorado Parks and Wildlife publishes, so typing doesn’t wait on CPW\./, /Place names come from the USGS Geographic Names Information System/,
+      /Water results show the public land they’re in\./, /Federal names and boundaries come from the U\.S\. Geological Survey’s PAD-US 4\.1, and CPW’s come from CPW\./, /TopoTrout refreshes its copies of the waters, place names and public land weekly, and the rest as often as their layers\./,
       /doesn’t mean all the land inside it is public or open, so check land status and the managing agency’s rules/]) ok(re.test(s), `${re} not in: ${s}`);
     const cite = 'U.S. Geological Survey (USGS) Gap Analysis Project (GAP), 2025, Protected Areas Database of the United States (PAD-US) 4.1: U.S. Geological Survey data release, https://doi.org/10.5066/P96WBCHS';
     ok(t.includes(cite), t.slice(t.indexOf('Federal land in search'), t.indexOf('Federal land in search') + 300));
@@ -154,6 +156,19 @@ function ageFirst(body, hours) {
     const u = await about(C.page);
     ok(u.includes(cite.replace('2025', '2028').replace('4.1', '5.0')) && !/PAD-US\) 4\.1/.test(u), 'the version is not the file\'s');
     await C.ctx.close();
+  });
+  await test('How fresh it is lists the weekly copies once search has loaded them: place names, public land names and CPW\'s list of waters', async () => {
+    const B = await open(browser, {html: NEW, data: fresh});
+    await openAbout(B.page);
+    ok(!/Weekly update/.test(await about(B.page)), 'a weekly line before any weekly copy was loaded');
+    await B.page.keyboard.press('Escape');
+    await B.page.focus('#q');
+    await B.page.waitForFunction(() => window.performance.getEntriesByType('resource').filter(e => /\/data\/(names|lands|waters)\.json$/.test(e.name)).length === 3, null, {timeout: 8000});
+    await B.page.waitForTimeout(200);
+    await openAbout(B.page);
+    const t = await about(B.page);
+    ok(/Weekly update: TopoTrout last saved its copies of the place names, public land names and CPW’s list of waters 30 min ago\./.test(t), t.slice(t.indexOf('How fresh'), t.indexOf('How fresh') + 600));
+    await B.ctx.close();
   });
   await test('Esc, the Close button and a click on the backdrop each close it, and focus goes back to the menu button', async () => {
     await A.page.keyboard.press('Escape');
