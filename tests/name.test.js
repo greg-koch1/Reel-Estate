@@ -120,10 +120,10 @@ async function openAbout(page) {
     for (const v of ['rawah', 'rio grande', 'zzzz', '44.4280, -110.5885', '40.62', '40.62808, -105.80445']) {
       await A.page.fill('#q', v);
       await A.page.waitForFunction(() => { const e = document.querySelector('#results'); return !e.hidden && e.children.length && !/Searching/.test(e.innerText); });
-      say.push(await A.page.$eval('#results', e => e.innerText));
+      say.push(await A.page.$eval('#results', e => [...e.querySelectorAll('li')].map(l => l.textContent).join('\n')));
     }
     await A.page.fill('#q', '');
-    ok(/Rawah Wilderness/.test(say[0]) && /Rio Grande National Forest/.test(say[1]) && /No waters or public land match/.test(say[2]) && /TopoTrout maps Colorado only/.test(say[3]), JSON.stringify(say));
+    ok(/Rawah Wilderness/.test(say[0]) && /Rio Grande National Forest/.test(say[1]) && /No waters(, public land or places| or public land) match/.test(say[2]) && /TopoTrout maps Colorado only/.test(say[3]), JSON.stringify(say));
     ok(!/Reel[\s-]?Estate/i.test(say.join('\n')) && !/Reel[\s-]?Estate/i.test(await A.page.$eval('#search', e => e.innerText + e.querySelector('input').placeholder)), JSON.stringify(say));
   });
   await test('behind the scenes it is still Reel Estate: the saved view, the data and tiles sites and the data code', async () => {

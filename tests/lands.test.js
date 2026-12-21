@@ -5,7 +5,7 @@
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path'), {pathToFileURL} = require('url');
-const {answer, BLUE, CREEKS, LONG, TURNED} = require('./fixtures/lands.js');
+const {answer, BLUE, CREEKS, LONG, TURNED, GOAL} = require('./fixtures/lands.js');
 const SITE = process.env.SITE || path.join(__dirname, '..'), PAGE = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8'), DAY = 864e5;
 const STUB = `window.maplibregl = (() => {
   class Map {
@@ -31,10 +31,10 @@ let failures = 0, FILE = null;
 async function test(name, fn) { try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name + ':', e.message); } }
 
 // which of the search's requests this is
-const KINDS = [['file', /\/data\/lands\.json$/], ['shapes', /NonDisplay2025\/MapServer\/1[01]\/query$/], ['waters', /NonDisplay2025\/MapServer\/1[01]\/query\?/], ['padus', /Manager_Name_PADUS.*\/query$/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]];
+const KINDS = [['file', /\/data\/lands\.json$/], ['wfile', /\/data\/waters\.json$/], ['shapes', /NonDisplay2025\/MapServer\/1[01]\/query$/], ['waters', /NonDisplay2025\/MapServer\/1[01]\/query\?/], ['padus', /Manager_Name_PADUS.*\/query$/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]];
 const kindOf = u => (KINDS.find(([, re]) => re.test(u)) || [null])[0];
 
-// o.file: the age in days of the published lands.json, or null for none; o.net: {down, busy} for the stand-ins, changed as a test goes.
+// o.file: the age in days of the published lands.json, or null for none; o.waters: a waters.json to serve (none without), o.wage its age in days; o.net: {down, busy} for the stand-ins, changed as a test goes.
 // net.hold(kind) keeps that kind of request waiting until the function it returns is called
 async function open(browser, o = {}) {
   const ctx = await browser.newContext({viewport: o.phone ? {width: o.phone, height: 780} : {width: 1280, height: 800}, isMobile: !!o.phone, hasTouch: !!o.phone});
@@ -52,6 +52,7 @@ async function open(browser, o = {}) {
     if (u.includes('unpkg.com') || u.includes('fonts.')) return route.fulfill({contentType: 'text/plain', body: ''});
     if (kind) log.push({kind, u, body});
     if (held[kind]) await held[kind];
+    if (kind === 'wfile') return o.waters ? json(200, {...o.waters, built: new Date(Date.now() - (o.wage || 1) * DAY).toISOString()}) : json(404, {});
     if (kind === 'file') { const age = o.file === undefined ? 1 : o.file; return age == null ? json(404, {}) : json(200, {...FILE, built: new Date(Date.now() - age * DAY).toISOString()}); }
     const a = answer(u, body, net);
     return a ? json(a.status, a.body) : json(404, {});
@@ -86,6 +87,10 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
 (async () => {
   const {loadReelData} = await import(pathToFileURL(path.join(SITE, 'build', 'build.mjs')).href), RD = loadReelData(PAGE);
   FILE = {v: RD.V, ...await RD.lands(RD.io(async (url, init) => { const a = answer(url, init && init.body); return {ok: a.status === 200, status: a.status, json: async () => a.body, text: async () => JSON.stringify(a.body)}; }))};
+  // CPW's waters as the weekly file, built with the page's RD.waters from the same stand-ins and the lands file, as the site's build does
+  const ALL = {10: [...TURNED[10], ...LONG[10], ...GOAL[10]], 11: [...BLUE[11], ...TURNED[11], ...GOAL[11]]};
+  const stub = extra => async (url, init) => { const a = answer(url, init && init.body, {extra}); return {ok: a.status === 200, status: a.status, json: async () => a.body, text: async () => JSON.stringify(a.body)}; };
+  const {stats, note, ...WATERS} = {v: RD.V, ...await RD.waters(RD.io(stub(ALL)), {lands: RD.read.lands(FILE), waits: [0, 0]})};
   const browser = await chromium.launch({executablePath: process.env.CHROME || undefined});
 
   // ---------- public land by name ----------
@@ -296,11 +301,13 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
   // the CPW name searches since the last look, as {layer, q}
   const asked = X => { const l = X.log.filter(x => x.kind === 'waters').map(x => ({layer: /\/(1[01])\/query/.exec(x.u)[1], q: new URL(x.u).searchParams})); return l.slice(X.seen || 0, (X.seen = l.length)); };
   const county = x => (/([A-Za-z ]+) County/.exec(x[1]) || [])[1].trim();
+  // the whole name first, then the names that start with it; nearest first in each
+  const tiers = (r, n) => { const k = r.filter(x => x[0] === n).length, w = r.slice(0, 30); return k > 1 && w.slice(0, k).every(x => x[0] === n) && w.every((x, i) => !i || i === k || miles(x) >= miles(w[i - 1])); };
   await test('"blue lake": the ones nearest the middle of the map come first, at Indian Peaks and at Durango', async () => {
     await move(np, [-105.65, 40.08]);
     const r = await search(np, 'blue lake');
-    ok(JSON.stringify(r.slice(0, 2).map(x => [x[0], county(x), far(x)])) === '[["Blue Lake Upper","Boulder","1 mi"],["Blue Lake","Boulder","2 mi"]]', JSON.stringify(r.slice(0, 3)));
-    ok(r.slice(0, 30).every((x, i) => !i || miles(x) >= miles(r[i - 1])), JSON.stringify(r));
+    ok(JSON.stringify(r.slice(0, 2).map(x => [x[0], county(x), far(x)])) === '[["Blue Lake","Boulder","2 mi"],["Blue Lake","Larimer","13 mi"]]' && r.findIndex(x => x[0] === 'Blue Lake Upper') === r.filter(x => x[0] === 'Blue Lake').length, JSON.stringify(r.slice(0, 3)));
+    ok(tiers(r, 'Blue Lake'), JSON.stringify(r));
     await move(np, [-107.88, 37.275]);
     const d = await search(np, 'blue lake');
     ok(d[0][0] === 'Blue Lake' && county(d[0]) === 'La Plata' && far(d[0]) === '11 mi' && county(d[1]) === 'Hinsdale', JSON.stringify(d.slice(0, 3)));
@@ -361,9 +368,9 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
     ok(await found('thompson river, big') === '["Big Thompson River","North Fork Big Thompson River"]', 'typed as CPW writes it: ' + JSON.stringify(await rows(tp)));
     ok(JSON.parse(await found('thompson')).sort().join() === 'Big Thompson River,Little Thompson River,North Fork Big Thompson River', JSON.stringify(await rows(tp)));
   });
-  await test('a name with the same words in another order is left out, and "south boulder" is a name, not "south" in Boulder County', async () => {
+  await test('a name with every word typed, in another order, comes after, and "south boulder" is a name, not "south" in Boulder County', async () => {
     asked(T);
-    for (const v of ['south boulder creek', 'south boulder']) ok(await found(v) === '["South Boulder Creek"]', `${v}: ${JSON.stringify(await rows(tp))}`);
+    for (const v of ['south boulder creek', 'south boulder']) ok(await found(v) === '["South Boulder Creek","South Fork Middle Boulder Creek"]', `${v}: ${JSON.stringify(await rows(tp))}`);
     ok(!asked(T).some(x => /COUNTYNAME/.test(x.q.get('where'))), 'asked for Boulder County');
   });
   await test('they are ranked by the name shown: Boulder Creek before a nearer South Boulder Creek', async () => {
@@ -391,7 +398,7 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
   });
   await test('they can be narrowed to an area and picked like any other', async () => {
     ok(await found('big thompson rmnp') === '["Big Thompson River","North Fork Big Thompson River"]', JSON.stringify(await rows(tp)));
-    ok(await found('south boulder creek boulder county') === '["South Boulder Creek"]', JSON.stringify(await rows(tp)));
+    ok(await found('south boulder creek boulder county') === '["South Boulder Creek","South Fork Middle Boulder Creek"]', JSON.stringify(await rows(tp)));
     await search(tp, 'big thompson');
     await pick(tp, 'Big Thompson River');
     await drawn(tp, 'stream');
@@ -517,6 +524,87 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
   await N.ctx.close();
   await A.ctx.close();
 
+  // ---------- with CPW's waters as a weekly file ----------
+  const F = await open(browser, {waters: WATERS, net: {extra: ALL}}), L = await open(browser, {net: {extra: ALL}}), fp = F.page;
+  const ofKind = (X, k) => X.log.filter(x => x.kind === k).length;
+  await test('waters.json: asked for once with the public land, when the box is first used; no CPW or PAD-US request while typing', async () => {
+    await fp.waitForTimeout(300);
+    ok(!F.log.length, 'asked before the box was used: ' + F.log.map(x => x.kind));
+    await fp.focus('#q');
+    for (const v of ['comanche', 'blue lake', 'blue lake boulder', 'blue lake indian peaks', 'half creek roosevelt', 'saint vrain', 'poudre', 'zzzz']) await search(fp, v);
+    ok(ofKind(F, 'wfile') === 1 && ofKind(F, 'file') === 1 && !['waters', 'padus', 'cpwland', 'shapes'].some(k => ofKind(F, k)), JSON.stringify(F.log.map(x => x.kind)));
+  });
+  await test('waters.json: "comanche" and "mt zirkel" find the same as without it', async () => {
+    await move(fp, HOME);
+    ok(JSON.stringify((await search(fp, 'comanche')).map(x => x[0])) === '["Comanche Peak Wilderness","Comanche Lake","Comanche National Grassland"]', JSON.stringify(await rows(fp)));
+    ok(JSON.stringify(await names((await search(fp, 'mt zirkel'), fp))) === '["Mount Zirkel Wilderness"]', JSON.stringify(await rows(fp)));
+  });
+  await test('waters.json: "blue lake" nearest first in each rank; Blue Lakes side by side are one row: Ouray\'s four, Summit\'s two and three of Huerfano\'s', async () => {
+    await move(fp, [-105.65, 40.08]);
+    const r = await search(fp, 'blue lake');
+    ok(JSON.stringify(r.slice(0, 2).map(x => [x[0], county(x), far(x)])) === '[["Blue Lake","Boulder","2 mi"],["Blue Lake","Larimer","13 mi"]]' && tiers(r, 'Blue Lake'), JSON.stringify(r.slice(0, 3)));
+    const n = c => r.filter(x => x[0] === 'Blue Lakes' && county(x) === c).length;
+    ok(r.length === 33 - 3 - 2 - 1 && r.every(Array.isArray) && n('Ouray') === 1 && n('Huerfano') === 2 && n('Summit') === 1, JSON.stringify(r));
+    ok(of(r, 'Blue Lake Upper') === 'Lake · Indian Peaks Wilderness · Boulder County', JSON.stringify(r));
+  });
+  await test('waters.json: more matches than CPW sends at once: the line counts every one', async () => {
+    const {stats: _s, note: _n, ...BIG} = {v: RD.V, ...await RD.waters(RD.io(stub(CREEKS)), {lands: RD.read.lands(FILE), waits: [0, 0]})};
+    const B = await open(browser, {waters: BIG, net: {extra: CREEKS}});
+    const r = await search(B.page, 'southern creek');
+    ok(r.length === 31 && r[30] === 'Showing 30 of 2,500. Add a county or area, like "blue lake boulder" or "blue lake indian peaks".' && B.count('waters') === 0, JSON.stringify(r.slice(-2)));
+    const n = await search(B.page, 'northern moffat');
+    ok(n.length === 31 && n[30] === 'Showing 30 of 300. Type more of the name.', JSON.stringify(n.slice(-2)));
+    await B.ctx.close();
+  });
+  await test('waters.json: "blue lake boulder", "blue lake indian peaks" and "blue lake rmnp" narrow as they do without it', async () => {
+    for (const v of ['blue lake boulder', 'Blue Lake Boulder County', 'blue lake bould']) ok(brief(await search(fp, v)) === `[${LOWER},${UPPER}]`, `${v}: ${JSON.stringify(await rows(fp))}`);
+    for (const v of ['blue lake indian peaks', 'blue lake ind pea']) ok(brief(await search(fp, v)) === `[${LOWER},${UPPER}]`, `${v}: ${JSON.stringify(await rows(fp))}`);
+    for (const v of ['blue lake rmnp', 'blue lake rocky']) ok(brief(await search(fp, v)) === '[["Blue Lake","Lake · Rocky Mountain National Park Wilderness · Larimer County"]]', `${v}: ${JSON.stringify(await rows(fp))}`);
+    ok(brief(await search(fp, 'half creek roosevelt')) === '[["Half Creek","Stream · Partly Roosevelt National Forest · Larimer County"]]' && brief(await search(fp, 'inholding lake roosevelt')) === '["No waters or public land match that name."]', JSON.stringify(await rows(fp)));
+  });
+  await test('waters.json: Saint or St, and a lake number typed any way', async () => {
+    await move(fp, HOME);
+    for (const v of ['saint vrain', 'st vrain', 'St. Vrain']) { const r = (await names((await search(fp, v), fp))).filter(n => !/^\(/.test(n)); ok(['Saint Vrain Creek', 'North Saint Vrain Creek', 'St. Vrain State Park Coot Pond'].every(n => r.includes(n)) && r.indexOf('North Saint Vrain Creek') > r.indexOf('Saint Vrain Creek') && !r.includes('East Vrain Pond'), `${v}: ${r}`); }
+    for (const v of ['rawah lake 1', 'rawah #1', 'Rawah Lake No. 1', 'rawah lake number 1']) ok((await names((await search(fp, v), fp)))[0] === 'Rawah Lake Number 1', `${v}: ${JSON.stringify(await rows(fp))}`);
+    ok((await names((await search(fp, 'snow lake 2'), fp)))[0] === 'Snow Lake #2' && (await names((await search(fp, 'no name creek'), fp)))[0] === 'No Name Creek', JSON.stringify(await rows(fp)));
+  });
+  await test('waters.json and CPW give the same waters in the same order for "poudre", "blue lake", "blue lake boulder" and "saint vrain"', async () => {
+    // merged duplicates aside: the same name in the same county once
+    const waters = async (X, v) => [...new Set((await search(X.page, v)).filter(x => Array.isArray(x) && /^(Stream|Lake) · /.test(x[1])).map(x => `${x[0]} · ${county(x)}`))];
+    for (const [c, vs] of [[HOME, ['poudre', 'saint vrain']], [[-105.65, 40.08], ['blue lake', 'blue lake boulder']]]) {
+      await move(fp, c); await move(L.page, c);
+      for (const v of vs) { const a = await waters(F, v), b = await waters(L, v); ok(a.length > 1 && JSON.stringify(a) === JSON.stringify(b), `${v}:\n${a.join(' | ')}\n${b.join(' | ')}`); }
+    }
+  });
+  await test('waters.json: a lake in two counties is one row, and picking it draws both parts from the ids stored with it', async () => {
+    await move(fp, HOME);
+    const r = await search(fp, 'cheesman');
+    ok(brief(r) === '[["Cheesman Lake","Lake · Douglas and Jefferson counties"]]', JSON.stringify(r));
+    const live = await search(L.page, 'cheesman');
+    ok(live.filter(Array.isArray).length === 2, JSON.stringify(live));
+    await pick(fp, 'Cheesman Lake');
+    const h = await drawn(fp, 'stream'), asked = F.log.filter(x => x.kind === 'shapes').map(x => new URLSearchParams(x.body).get('objectIds'));
+    ok(h.filter(x => x.k === 'stream').length === 2 && JSON.stringify(asked) === '["9605,9606"]' && await fp.inputValue('#q') === 'Cheesman Lake', JSON.stringify({h: h.map(x => x.k), asked}));
+    const b = (await fit(fp)).b.map(x => x.toFixed(2)).join();
+    ok(b === '-105.31,39.16,-105.27,39.22', b);
+  });
+  await test('waters.json: the outline can\'t be had: the map fits the box stored with the water', async () => {
+    F.net.down = {shapes: true, waters: true};
+    await search(fp, 'far lake');
+    await pick(fp, 'Far Lake');
+    await fp.waitForTimeout(400);
+    F.net.down = {};
+    const b = (await fit(fp)).b;
+    ok(b && b.every(Number.isFinite) && b[2] > b[0] && !F.errors.length, JSON.stringify(b) + F.errors.join(' | '));
+  });
+  await test('waters.json more than 15 days old: CPW is asked as before', async () => {
+    const B = await open(browser, {waters: WATERS, wage: 16, net: {extra: ALL}});
+    ok((await search(B.page, 'cheesman')).filter(Array.isArray).length === 2 && B.count('waters') > 0 && !B.errors.length, JSON.stringify(await rows(B.page)));
+    await B.ctx.close();
+  });
+  await test('waters.json: no page errors', async () => ok(!F.errors.length && !L.errors.length, [...F.errors, ...L.errors].join(' | ')));
+  await F.ctx.close(); await L.ctx.close();
+
   // ---------- without a fresh copy ----------
   await test('lands.json missing or more than 15 days old: the names come from the two sources, once, and are the same', async () => {
     const list = async o => { const B = await open(browser, o), out = []; for (const v of ['wilderness', 'national', 'rmnp', 'state', 'canyon']) { await search(B.page, v); out.push(await until(B.page, v, r => settled(r) && r.some(Array.isArray))); } const n = B.log.filter(x => x.kind === 'padus' && /GIS_Acres/.test(x.body)).length, e = B.errors; await B.ctx.close(); ok(!e.length, e.join(' | ')); return {n, t: JSON.stringify(out)}; };
@@ -545,7 +633,7 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
         const b = q.getBoundingClientRect(), w = s.getBoundingClientRect().width; s.remove();
         return {text: q.placeholder, font: [...document.fonts].some(f => /Public Sans/.test(f.family) && f.status === 'loaded'), w, room: q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), clip: {x: b.x + 4, y: b.y + 4, width: parseFloat(cs.paddingLeft) + w, height: b.height - 8}};
       });
-      ok(m.text === 'Water, public land or coordinates' && m.font && m.w > 100 && m.w <= m.room, `${phone || 'laptop'}: ${JSON.stringify(m)}`);
+      ok(m.text === 'Water, land, place or coordinates' && m.font && m.w > 100 && m.w <= m.room, `${phone || 'laptop'}: ${JSON.stringify(m)}`);
       // the browser may keep part of that room for its clear button, so the text is also compared with how it looks in a wider box
       const shown = await B.page.screenshot({clip: m.clip, path: path.join(__dirname, `lands-box-${phone || 'laptop'}.png`)});
       await B.page.evaluate(() => { const q = document.querySelector('#q'); q.style.width = `${q.offsetWidth + 80}px`; document.querySelector('#panel').style.overflow = 'visible'; document.querySelector('#pbody').style.overflow = 'visible'; });

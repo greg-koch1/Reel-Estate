@@ -137,7 +137,7 @@ function make(now = Date.now(), opts = {}) {
     const u = decodeURIComponent(url);
     let m;
     if (opts.override) { const o = opts.override(u, {U, D, SNOTEL, json, fail}); if (o) return o; }
-    if ((m = lands.answer(url, body, {down, busy: opts.busy}))) return m;
+    if ((m = lands.answer(url, body, {down, busy: opts.busy, extra: opts.extra, page: opts.page}))) return m;
     if ((m = regs.answer(url, opts.regs || {}, regsAsked))) return m;
     if (opts.gibs && /gibs\.earthdata\.nasa\.gov/.test(u)) return gibs.answer(u, now, down);
     // USGS water data
