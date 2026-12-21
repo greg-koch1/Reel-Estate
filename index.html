@@ -1099,15 +1099,28 @@ var ReelData = (function () {
     const area = recs.map(r => r.area).find(Boolean);
     return Object.assign({water: recs[0].water}, area ? {area} : null, {rules: [...new Set(recs.map(r => r.rule))]});
   }
-  // What belongs to one state's agency sits under that state's key, so another state is another entry here
+  // What belongs to one state's agency sits under that state's key, so another state is another entry here. ring is the state's border
+  // (Colorado's surveyed lines run within a few hundred feet of these corners): stateAt says which state a point is in by it
   const STATES = {
     co: {name: 'Colorado', agency: 'Colorado Parks and Wildlife', short: 'CPW', atlas: {name: 'Fishing Atlas', url: 'https://ndismaps.nrel.colostate.edu/fishingatlas/'},
+      ring: [[-109.0502, 41.0006], [-102.0518, 41.0024], [-102.0517, 40.0031], [-102.0420, 36.9930], [-103.0022, 36.9933], [-109.0452, 36.9990], [-109.0502, 41.0006]],
       // src starts the state's keys in regs.json ("cpw:300"); field is the number on each map feature; layers are the map's own layers,
       // each with the service layer it comes from; lookup and parse get a number's rules
       regs: {src: 'cpw', field: 'LOC_ID', page: ['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'],
         layers: {'regs-line': `${SVC.nd}/5`, 'regs-lake': `${SVC.nd}/12`, 'regs-prop': `${SVC.nd}/13`, 'regs-end': `${SVC.fish}/19`},
         lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules}}
   };
+  // whether a point is inside a state's border, and the key of the state it's in (null outside every one)
+  function inState(st, lng, lat) {
+    const r = STATES[st].ring;
+    let inside = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i], [xj, yj] = r[j];
+      if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  const stateAt = (lng, lat) => Number.isFinite(lng) && Number.isFinite(lat) ? Object.keys(STATES).find(st => STATES[st].ring && inState(st, lng, lat)) || null : null;
   // a feature's key in regs.json; '' when it has no usable number (some end markers have none, or -10)
   const regKey = (st, id) => /^[1-9]\d*$/.test(String(id)) ? `${STATES[st].regs.src}:${id}` : '';
   // Every number's rules, 4 lookups at a time and each failed request sent once more. last is how many entries the previous copy had. The set
@@ -2013,7 +2026,7 @@ var ReelData = (function () {
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, regKey, cpwRules, regs, placeList, gnisQ, names,
+    gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
     PADUS_WHERE, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, oneOff, typoWord, typoOf, TYPO},
@@ -2153,19 +2166,11 @@ function start() {
   const EMPTY = {type: 'FeatureCollection', features: []};
   // Colorado's corners: a first visit opens on the whole state, with no spot picked
   const CO_FIT = [[-109.06, 36.99], [-102.04, 41.0]];
-  // the map covers Colorado only: its border (the surveyed lines run within a few hundred feet of these corners), the area the
-  // map can pan over (a little past the border, and more to the west so the side panel can't hide the Western Slope), and whether
-  // a point is in the state
-  const CO_RING = [[-109.0502, 41.0006], [-102.0518, 41.0024], [-102.0517, 40.0031], [-102.0420, 36.9930], [-103.0022, 36.9933], [-109.0452, 36.9990], [-109.0502, 41.0006]];
+  // the map covers Colorado only: its border (from its state entry), the area the map can pan over (a little past the border, and more
+  // to the west so the side panel can't hide the Western Slope), and whether a point is in the state
+  const CO_RING = RD.STATES.co.ring;
   const CO_VIEW = [[-112.3, 36.3], [-100.6, 41.7]];
-  function inCO(lng, lat) {
-    let inside = false;
-    for (let i = 0, j = CO_RING.length - 1; i < CO_RING.length; j = i++) {
-      const [xi, yi] = CO_RING[i], [xj, yj] = CO_RING[j];
-      if ((yi > lat) !== (yj > lat) && lng < (xj - xi) * (lat - yi) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  }
+  const inCO = (lng, lat) => RD.inState('co', lng, lat);
   const OUTSIDE = 'TopoTrout maps Colorado only.';
   const exportTiles = (svc, layers) => [`${svc}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`];
   // USGS's free, public-domain base maps (The National Map): Topo, and NAIP aerial imagery with roads and place names drawn on top
@@ -4931,25 +4936,27 @@ function start() {
 
   // ---------- what else is on the map: places, trailheads and campgrounds, CPW's fishing spots, flow gauges and Gold Medal waters ----------
   // Each kind comes from data the page already has or Reel Estate already publishes, and is searched once it's in: states says which states'
-  // things it has (null for anywhere: USGS's and the Forest Service's, kept to Colorado here), load gives its entries, and each entry carries
-  // st, its state, whose agency's name its row uses. A file that's missing or old leaves its kind out, with no message
+  // things it has (null for anywhere: USGS's, the Forest Service's and DWR's), load gives its entries, and each entry carries st, its state,
+  // whose agency's name its row uses. A national kind's entry takes st from the state its point is in (RD.stateAt), and one in no state the
+  // site maps is left out, so another state's entry is all it takes to find them there too. A file that's missing or old leaves its kind out,
+  // with no message
   const PLACE = {1: 'Town', 2: 'Community', 3: 'Community', 4: 'Peak', 5: 'Range or ridge', 6: 'Place'};
   const found = (o, names, opt) => Object.assign(o, M.prep(M.keysOf(names.filter(Boolean), opt)), {t: 2});
   const pointDist = ll => at => hav(at, ll);
   const FINDS = [
     {kind: 'place', states: null, load: async () => {
       const d = await prebuilt('names');
-      const ps = (d ? RD.read.names(d) : []).map(f => ({n: f.properties.n, r: f.properties.r, ll: f.geometry.coordinates})).filter(p => PLACE[p.r] && inCO(...p.ll));
+      const ps = (d ? RD.read.names(d) : []).map(f => ({n: f.properties.n, r: f.properties.r, ll: f.geometry.coordinates, st: RD.stateAt(...f.geometry.coordinates)})).filter(p => PLACE[p.r] && p.st);
       // Estes Park is a town and a park: a town and a landform of its name within 5 km show once, as the town
       const towns = new Map();
       for (const p of ps) if (p.r <= 3) towns.set(p.n, [...(towns.get(p.n) || []), p.ll]);
       return ps.filter(p => !(p.r === 6 && (towns.get(p.n) || []).some(ll => hav(ll, p.ll) < 5000)))
-        .map(p => found({key: `p:${p.n}:${p.ll}`, n: p.n, st: 'co', dist: pointDist(p.ll), text: () => PLACE[p.r], go: () => p.r <= 3 ? goTown(p) : goPlace(p)}, [p.n]));
+        .map(p => found({key: `p:${p.n}:${p.ll}`, n: p.n, st: p.st, dist: pointDist(p.ll), text: () => PLACE[p.r], go: () => p.r <= 3 ? goTown(p) : goPlace(p)}, [p.n]));
     }},
     {kind: 'rec', states: null, load: async () => {
       const d = await prebuilt('rec');
-      return (d ? RD.read.rec(d) : []).filter(r => r.ll && inCO(...r.ll) && REC[r.k])
-        .map((r, i) => found({key: `r:${i}`, n: r.name, st: 'co', dist: pointDist(r.ll), text: () => [REC[r.k].label, r.src === 'USFS' ? r.forest : r.src].filter(Boolean).join(' · '), go: () => goRec(r)}, [r.name]));
+      return (d ? RD.read.rec(d) : []).map(r => [r, r.ll ? RD.stateAt(...r.ll) : null]).filter(([r, st]) => st && REC[r.k])
+        .map(([r, st], i) => found({key: `r:${i}`, n: r.name, st, dist: pointDist(r.ll), text: () => [REC[r.k].label, r.src === 'USFS' ? r.forest : r.src].filter(Boolean).join(' · '), go: () => goRec(r)}, [r.name]));
     }},
     {kind: 'spot', states: ['co'], load: async () => {
       await dataReady.spots.p;
@@ -4974,7 +4981,7 @@ function start() {
     }}
   ];
   function gaugeFinds() {
-    return gauges.map((g, i) => [g, i]).filter(([g]) => Array.isArray(g.ll) && inCO(...g.ll)).map(([g, i]) => found({key: `f:${g.id}`, n: g.name || g.stream || g.id, st: 'co', dist: pointDist(g.ll),
+    return gauges.map((g, i) => [g, i, Array.isArray(g.ll) ? RD.stateAt(...g.ll) : null]).filter(([, , st]) => st).map(([g, i, st]) => found({key: `f:${g.id}`, n: g.name || g.stream || g.id, st, dist: pointDist(g.ll),
       text: () => `Flow gauge · ${g.src === 'USGS' ? `USGS ${String(g.id).replace(/^USGS-/, '')}` : `DWR ${g.id}`}`, go: () => goGauge(g, i), g}, [g.name, g.stream, g.src === 'DWR' ? g.id : ''], {gauge: true}));
   }
   function loadFind(P) {
@@ -5312,7 +5319,7 @@ function start() {
   function row(it) {
     const rm = h('span', {class: 'rm'}, it.water ? waterTxt(it) : [it.text(), nearTxt(it.d)].filter(Boolean).join(' · '));
     if (it.water) rowTxt.set(it.key, () => { rm.textContent = waterTxt(it); });
-    return h('li', {}, h('button', {type: 'button', 'data-row': it.key, onclick: () => it.water ? goTo(it) : it.go()}, h('span', {class: 'rn'}, it.n), rm));
+    return h('li', {}, h('button', {type: 'button', 'data-row': it.key, 'data-st': it.st || null, onclick: () => it.water ? goTo(it) : it.go()}, h('span', {class: 'rn'}, it.n), rm));
   }
 
   // ---------- which public land each water result is in, when the copy doesn't say: filled in after the list shows, for the results on screen ----------

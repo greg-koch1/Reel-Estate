@@ -284,6 +284,11 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     for (const q of ['rawah lake 1', 'rawah #1', 'rawah lake no 1', 'Rawah Lake No. 1', 'rawah lake number 1']) ok(M.rankOf(M.prep(M.keysOf(['Rawah Lake Number 1'])), M.prepQuery(M.queryForms(q))) <= 3, q);
     ok(M.keysOf(['Horsetooth Res'])[0] === 'horsetooth reservoir' && M.keysOf(['Cache la Poudre R abv N 11Th Ave'], {gauge: true})[0] === 'cache la poudre river above n 11th ave' && M.keysOf(['Mt Massive Lake'])[0] === 'mount massive lake', 'short forms');
   });
+  await test('states: which state a point is in comes from each state\'s border in its entry, so another entry is another state', async () => {
+    ok(RD.stateAt(-104.99, 39.74) === 'co' && RD.stateAt(-105.59, 41.31) === null && RD.stateAt(-108.55, 36.73) === null && RD.stateAt(NaN, 40) === null && RD.inState('co', -106, 39), 'Denver, Laramie, Farmington');
+    RD.STATES.wy = {name: 'Wyoming', ring: [[-111.0569, 45.0059], [-104.0522, 45.0034], [-104.0532, 41.0017], [-111.0466, 40.9979], [-111.0569, 45.0059]]};
+    try { ok(RD.stateAt(-105.59, 41.31) === 'wy' && RD.stateAt(-104.99, 39.74) === 'co', 'with a Wyoming entry'); } finally { delete RD.STATES.wy; }
+  });
   await test('CPW waters: CPW down fails the set; PAD-US or CPW\'s properties down leaves the land out, and says so', async () => {
     let err = '';
     try { await watersOf({down: {waters: true}}); } catch (e) { err = String(e.message || e); }
