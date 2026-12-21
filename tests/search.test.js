@@ -166,7 +166,7 @@ async function test(name, fn) {
     page.on('pageerror', e => log.errors.push(String(e)));
     await page.route('**/*', async route => {
       const u = route.request().url();
-      if (u === 'https://reel.test/') return route.fulfill({contentType: 'text/html', body: PAGE});
+      if (u === 'https://reel.test/') return route.fulfill({contentType: 'text/html', body: o.page || PAGE});
       if (u.includes('maplibre-gl.js')) return route.fulfill({contentType: 'text/javascript', body: STUB2});
       if (u.includes('unpkg.com') || u.includes('fonts.')) return route.fulfill({contentType: 'text/plain', body: ''});
       let m;
@@ -216,6 +216,12 @@ async function test(name, fn) {
   });
   await test('waters.json: places outside the state are left out', async () => {
     ok(!(await find(fp, 'laramie')).some(x => x[0] === 'Laramie'), JSON.stringify(await rowsOf(fp)));
+  });
+  // the state each row is in, as its button says
+  const states = page => page.$$eval('#results button', bs => Object.fromEntries(bs.map(b => [`${b.querySelector('.rn').textContent} · ${b.querySelector('.rm').textContent.split(' · ')[0]}`, b.dataset.st || ''])));
+  await test('waters.json: a place, a trailhead and a flow gauge take their state from where they are', async () => {
+    const want = {'estes park': 'Estes Park · Town', 'big south': 'Big South Trailhead · Trailhead', '06752000': 'Cache la Poudre Riv at Mo of Cn, nr Ft Collins, CO · Flow gauge'};
+    for (const [v, row] of Object.entries(want)) { await find(fp, v); const st = await states(fp); ok(st[row] === 'co', `${v}: ${JSON.stringify(st)}`); }
   });
   await test('waters.json: the searches that failed on December 20 find what was meant', async () => {
     for (const v of ['rawah lake 1', 'rawah #1', 'rawah lake no 1', 'Rawah Lake No. 1', 'rawah lake number 1']) ok((await find(fp, v))[0][0] === 'Rawah Lake Number 1', `${v}: ${JSON.stringify(await rowsOf(fp))}`);
@@ -279,6 +285,28 @@ async function test(name, fn) {
   });
   await test('waters.json: no page errors', async () => ok(!F.log.errors.length, F.log.errors.join(' | ')));
   await F.ctx.close();
+
+  // Another state is another entry in the page's list of states: with a made-up Wyoming entry, a town, a trailhead and a flow gauge over the
+  // line are found, as Wyoming's, with no other change
+  {
+    const WY = "wy: {name: 'Wyoming', agency: 'Wyoming Game and Fish Department', short: 'WGFD', ring: [[-111.0569, 45.0059], [-104.0522, 45.0034], [-104.0532, 41.0017], [-111.0466, 40.9979], [-111.0569, 45.0059]]},\n    ";
+    const at = PAGE.indexOf("  const STATES = {\n    co: {"), page = PAGE.slice(0, at) + PAGE.slice(at).replace('    co: {', `    ${WY}co: {`);
+    const over = (k, j) => {
+      if (k === 'rec') j.sites.r.push(['th', 'Happy Jack Trailhead', 'USFS', -105.42, 41.24, 'Trailhead', 'Medicine Bow National Forest', 'open', '', null, null, null]);
+      if (k === 'gauges') { const i = j.gauges.k.indexOf('id'), r = j.gauges.r.find(x => x[i] === 'USGS-06752000').slice(); for (const [f, v] of [['id', 'USGS-06659580'], ['sid', 'USGS-06659580'], ['name', 'Laramie River near Woods Landing, WY'], ['lng', -106.04], ['lat', 41.06]]) r[j.gauges.k.indexOf(f)] = v; j.gauges.r.push(r); }
+      return j;
+    };
+    for (const [name, o, want] of [['without it they are left out', {tweak: over}, ''], ['with it they are Wyoming\'s', {tweak: over, page}, 'wy']]) await test(`another state: ${name}`, async () => {
+      const W = await openData(o);
+      await W.page.focus('#q');
+      const got = {};
+      for (const [v, row] of [['laramie', 'Laramie · Town'], ['happy jack', 'Happy Jack Trailhead · Trailhead'], ['laramie river near woods', 'Laramie River near Woods Landing, WY · Flow gauge']]) { await find(W.page, v); got[row] = (await states(W.page))[row]; }
+      await find(W.page, 'estes park');
+      const co = (await states(W.page))['Estes Park · Town'];
+      ok(Object.values(got).every(st => want ? st === want : st === undefined) && co === 'co' && !W.log.errors.length, JSON.stringify({got, co, errors: W.log.errors}));
+      await W.ctx.close();
+    });
+  }
 
   // a phone, four times slower, with a waters file as big as CPW's (15,000 rows), 6,000 place names and 1,500 public lands
   // The time is the search box's own work, from the key to the list made; the first three letters and lists filled by typos take longest
