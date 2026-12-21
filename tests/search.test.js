@@ -49,7 +49,8 @@ async function open(browser, ctxOpts = {}) {
   await page.waitForFunction(() => window.__map && window.__map.src.gold);
   return {ctx, page, log};
 }
-const results = page => page.$$eval('#results li', ls => ls.map(l => l.innerText.replace(/\s+/g, ' ').trim()));
+// rows' text as read, not as drawn: the rows scrolled out of the list's view aren't drawn (content-visibility), and innerText skips them
+const results = page => page.$$eval('#results li', ls => ls.map(l => (l.querySelector('.rn') ? [...l.querySelectorAll('.rn, .rm')].map(e => e.textContent).join(' ') : l.textContent).replace(/\s+/g, ' ').trim()));
 async function test(name, fn) {
   try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name + ':', e.message); }
 }
@@ -162,7 +163,7 @@ async function test(name, fn) {
   async function openData(o = {}) {
     const ctx = await browser.newContext({viewport: o.viewport || {width: 1280, height: 800}, isMobile: !!o.phone, hasTouch: !!o.phone, timezoneId: 'America/Denver'});
     await ctx.addInitScript(() => localStorage.setItem('reel-estate-v1', JSON.stringify({base: 'topo', open: {water: true}, view: {c: [-105.6, 40.4], z: 9}})));
-    const page = await ctx.newPage(), respond = make(Date.now(), {extra: GOAL}), log = {cpw: [], data: [], errors: []};
+    const page = await ctx.newPage(), respond = make(Date.now(), {extra: GOAL}), log = {cpw: [], data: [], land: [], errors: []};
     page.on('pageerror', e => log.errors.push(String(e)));
     await page.route('**/*', async route => {
       const u = route.request().url();
@@ -173,13 +174,14 @@ async function test(name, fn) {
       if ((m = /^https:\/\/reel\.test\/data\/(\w+)\.json$/.exec(u))) {
         log.data.push(m[1]);
         const f = path.join(data, `${m[1]}.json`);
-        if (!fs.existsSync(f)) return route.fulfill({status: 404, contentType: 'text/html', body: '<h1>404</h1>'});
+        if (!fs.existsSync(f) || (o.drop || []).includes(m[1])) return route.fulfill({status: 404, contentType: 'text/html', body: '<h1>404</h1>'});
         let j = JSON.parse(fs.readFileSync(f, 'utf8'));
         if (m[1] === 'names') j = names(j);
         if (o.tweak) j = o.tweak(m[1], j);
         return route.fulfill({contentType: 'application/json', body: JSON.stringify(j)});
       }
       if (/NonDisplay2025\/MapServer\/1[01]\/query/.test(u) && route.request().method() === 'GET') log.cpw.push(u);
+      if (/Manager_Name_PADUS|LandAccess2025/.test(u)) log.land.push(u);
       const a = respond(u, route.request().postData());
       return a ? route.fulfill({status: a.status, contentType: 'application/json', body: JSON.stringify(a.body)}) : route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
     });
@@ -199,6 +201,35 @@ async function test(name, fn) {
   const isOn = (page, k) => page.$eval(`[data-l="${k}"]`, e => e.checked);
   const F = await openData(), fp = F.page;
   await fp.focus('#q');
+  // MapLibre says idle once the map has settled; the stand-in map says it when asked
+  const settle = page => page.evaluate(() => window.__map.fire('idle'));
+  const asked = (L, ks) => ks.every(k => L.data.includes(k));
+  await test('the map settling after it starts loads the copies search reads, so the first letters typed find them ready', async () => {
+    const D = await openData();
+    await D.page.waitForTimeout(300);
+    const before = D.log.data.filter(k => ['waters', 'names', 'lands', 'rec'].includes(k));
+    await settle(D.page);
+    for (let i = 0; i < 100 && !asked(D.log, ['waters', 'names', 'lands', 'rec']); i++) await D.page.waitForTimeout(50);
+    // the copies are made ready in the moment after they come in
+    await D.page.waitForTimeout(600);
+    // settling again asks nothing more
+    await settle(D.page);
+    const now = await D.page.evaluate(() => { const q = document.querySelector('#q'); q.value = 'estes'; q.dispatchEvent(new Event('input', {bubbles: true})); return [...document.querySelectorAll('#results .rn')].map(e => e.textContent); });
+    const once = ['waters', 'names', 'lands', 'rec'].every(k => D.log.data.filter(x => x === k).length === 1);
+    ok(!before.length && once && now.includes('Estes Park') && !D.log.land.length && !D.log.errors.length, JSON.stringify({before, data: D.log.data, now, land: D.log.land.length, errors: D.log.errors}));
+    await D.ctx.close();
+  });
+  await test('without a public land copy, the map settling asks no land source itself; the box\'s first use does', async () => {
+    const D = await openData({drop: ['lands']});
+    await settle(D.page);
+    for (let i = 0; i < 100 && !asked(D.log, ['waters', 'names', 'rec']); i++) await D.page.waitForTimeout(50);
+    await D.page.waitForTimeout(500);
+    const idle = D.log.land.length;
+    await D.page.focus('#q');
+    for (let i = 0; i < 100 && !D.log.land.length; i++) await D.page.waitForTimeout(50);
+    ok(asked(D.log, ['waters', 'names', 'rec', 'lands']) && !idle && D.log.land.length > 0, JSON.stringify({data: D.log.data, idle, land: D.log.land.length}));
+    await D.ctx.close();
+  });
   await test('waters.json: the first use of the box loads the public land, the waters, the place names and the rec sites; nothing goes to CPW while typing', async () => {
     await find(fp, 'estes park');
     for (const v of ['cameron pass', 'longs peak', 'deckers', 'rawah lake 1', 'agnes lake', 'frying pan', 'arkansaw', 'south plate', 'no name creek', 'cheesman', 'poudre']) await find(fp, v);
@@ -308,9 +339,42 @@ async function test(name, fn) {
     });
   }
 
-  // a phone, four times slower, with a waters file as big as CPW's (15,000 rows), 6,000 place names and 1,500 public lands
-  // The time is the search box's own work, from the key to the list made; the first three letters and lists filled by typos take longest
-  await test('waters.json: keystrokes take under 50 ms on a slowed-down phone with full-size files, on average and for most', async () => {
+  // A phone, four times slower, with a waters file as big as CPW's (15,000 rows), 6,000 place names and 1,500 public lands. A keystroke's time
+  // runs from the key to the list laid out: the input handler, the steps it left waiting, and the list's layout, but not the wait for the next
+  // frame. How long that takes depends on how busy the computer running the test is, so the browser also times a fixed piece of work like
+  // search's (strings, sorting, a list of elements laid out) just before and after, and search is judged as a multiple of it: on a quiet
+  // computer that work takes about REF_MS, and the limit, LIMIT_MS there, grows and shrinks with it. A run that fails is tried once more
+  const REF_MS = 45, LIMIT_MS = 50;
+  const reference = page => page.evaluate(() => {
+    const work = () => {
+      const t = performance.now(), words = [];
+      for (let i = 0; i < 2000; i++) words.push(`w${i * 7919 % 100003}`.padEnd(10, 'x'));
+      const hay = words.join('|');
+      let c = 0;
+      for (let i = 0; i < 300; i++) if (hay.indexOf(`w${i * 31 % 9973}x`) >= 0) c++;
+      const objs = words.map((w, i) => ({w, d: (i * 2654435761 % 1000) / 7})).sort((a, b) => a.d - b.d || (a.w < b.w ? -1 : 1));
+      const ul = document.createElement('ul');
+      ul.style.cssText = 'position:absolute;left:-9999px;width:360px';
+      for (let i = 0; i < 30; i++) { const li = document.createElement('li'); li.textContent = `${objs[i].w} · ${c}`; ul.append(li); }
+      document.body.append(ul);
+      void ul.offsetHeight;
+      ul.remove();
+      return performance.now() - t;
+    };
+    work();
+    const r = [];
+    for (let i = 0; i < 7; i++) r.push(work());
+    return r.sort((a, b) => a - b)[3];
+  });
+  const keystroke = (page, s) => page.evaluate(async s => {
+    const q = document.querySelector('#q'), t = performance.now();
+    q.value = s;
+    q.dispatchEvent(new Event('input', {bubbles: true}));
+    for (let k = 0; k < 30; k++) await null;
+    void document.body.offsetHeight;
+    return performance.now() - t;
+  }, s);
+  await test('waters.json: keystrokes take under 50 ms on a slowed-down phone with full-size files, on average and for most (judged against a fixed piece of work)', async () => {
     const W = ['Bear', 'Elk', 'Beaver', 'Willow', 'Aspen', 'Cottonwood', 'Spring', 'Lost', 'Trout', 'Rock', 'Deer', 'Cabin', 'Clear', 'Middle', 'Silver', 'Little', 'Big', 'Black', 'Red', 'Horse', 'Mill', 'Cow', 'Buck', 'Pine', 'Twin', 'Crystal', 'Indian', 'Snow', 'Granite', 'Cedar'];
     const K = ['Creek', 'Lake', 'Reservoir', 'River', 'Gulch', 'Pond', 'Fork', 'Lakes'];
     const nameAt = i => `${W[i % 30]} ${W[Math.floor(i / 30) % 30]} ${K[Math.floor(i / 900) % 8]}${i % 7 ? '' : ` #${i % 5 + 1}`}`;
@@ -324,18 +388,22 @@ async function test(name, fn) {
     await P.page.click('#ptoggle');
     await P.page.focus('#q');
     await find(P.page, 'bea');
-    const cdp = await P.ctx.newCDPSession(P.page);
-    await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
-    const times = [];
-    for (const v of ['bear creek', 'silver lake #2', 'south platte', 'cottonwod gulch', 'snow lake no 2', 'lst trout']) {
-      await P.page.fill('#q', '');
-      for (let i = 1; i <= v.length; i++) times.push([v.slice(0, i), await P.page.evaluate(s => { const q = document.querySelector('#q'), t = performance.now(); q.value = s; q.dispatchEvent(new Event('input', {bubbles: true})); return performance.now() - t; }, v.slice(0, i))]);
+    const cdp = await P.ctx.newCDPSession(P.page), runs = [];
+    for (let run = 0; run < 2 && !(runs.length && runs[runs.length - 1].ok); run++) {
+      await cdp.send('Emulation.setCPUThrottlingRate', {rate: 4});
+      const ref0 = await reference(P.page), times = [];
+      for (const v of ['bear creek', 'silver lake #2', 'south platte', 'cottonwod gulch', 'snow lake no 2', 'lst trout', 'poudre', 'arkansaw', 'south plate', 'bea', 'elk', 'twin lakes']) {
+        await P.page.fill('#q', '');
+        for (let i = 1; i <= v.length; i++) times.push([v.slice(0, i), await keystroke(P.page, v.slice(0, i))]);
+      }
+      const ref = (ref0 + await reference(P.page)) / 2, limit = LIMIT_MS * ref / REF_MS;
+      await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
+      const by = times.slice().sort((a, b) => a[1] - b[1]), at = f => by[Math.min(by.length - 1, Math.floor(by.length * f))][1], worst = by[by.length - 1], mean = times.reduce((a, b) => a + b[1], 0) / times.length;
+      runs.push({ok: mean < limit && at(0.5) < limit, mean, median: at(0.5), worst, ref, limit});
+      console.log(`  keystrokes on a phone 4x slower${run ? ' (again)' : ''}: ${times.length}, mean ${mean.toFixed(1)} ms, median ${at(0.5).toFixed(1)}, 95th percentile ${at(0.95).toFixed(1)}, worst ${worst[1].toFixed(1)} ms ("${worst[0]}"); the fixed work ${ref.toFixed(1)} ms (${REF_MS} on a quiet computer), so the limit is ${limit.toFixed(1)} ms, search ${(mean / ref).toFixed(2)}x the fixed work on average`);
     }
-    await cdp.send('Emulation.setCPUThrottlingRate', {rate: 1});
-    const by = times.slice().sort((a, b) => a[1] - b[1]), at = f => by[Math.min(by.length - 1, Math.floor(by.length * f))][1], worst = by[by.length - 1], mean = times.reduce((a, b) => a + b[1], 0) / times.length;
-    console.log(`  keystrokes on a phone 4x slower: ${times.length}, mean ${mean.toFixed(1)} ms, median ${at(0.5).toFixed(1)}, 95th percentile ${at(0.95).toFixed(1)}, worst ${worst[1].toFixed(1)} ms ("${worst[0]}")`);
     const r = await find(P.page, 'silver lake #2');
-    ok(mean < 50 && at(0.5) < 50 && r[0][0] === 'Spring Silver Lake #2' && !P.log.cpw.length && !P.log.errors.length, JSON.stringify({worst, mean, median: at(0.5), errors: P.log.errors, r: r.slice(0, 3)}));
+    ok(runs[runs.length - 1].ok && r[0][0] === 'Spring Silver Lake #2' && !P.log.cpw.length && !P.log.errors.length, JSON.stringify({runs, errors: P.log.errors, r: r.slice(0, 3)}));
     await P.ctx.close();
   });
 
