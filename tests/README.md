@@ -37,12 +37,12 @@ Optional environment variables:
 |---|---|
 | `coords` | `parseCoords()` lifted out of the page: 31 coordinate formats and 18 inputs that must be rejected |
 | `cron` | the hourly Worker asks GitHub to run `pages.yml` on `main`, and fails loudly when it can't |
-| `data` | the shared `reel-data` code, every statewide data set, the build's schedules and fallbacks, the command line, and the workflow file |
+| `data` | the shared `reel-data` code, every statewide data set (with the weekly `waters` set: CPW's lists asked for 2,000 at a time, pieces joined or kept apart, land tags, distance points, lake numbers in the search keys), the build's schedules and fallbacks, the command line, and the workflow file |
 | `name` | visitors see TopoTrout; the code, storage keys and site addresses stay Reel Estate |
 | `legal`, `feedback`, `about` | the menu's three dialogs, the panel footer, freshness wording, focus and keyboard handling, phone fit |
 | `rev1` | the cut-down spot card (land and weather), the menu, the first visit fitting the whole state |
-| `search` | coordinate search in the search box, and CPW name search |
-| `lands` | names in the search box: public land found the ways people type it, nearest first with the distance on each row, the 30-result limit, the creeks near the map when CPW has more matches than it sends, the waters CPW writes another way ("Thompson River, Big", "Poudre River", "St." or "Saint"), narrowing a water to a county or a public land ("blue lake boulder", "blue lake rmnp") or to part of its name ("blue lake ind"), outlines, the public land each water result is in, and the fallbacks when the weekly file, USGS or CPW doesn't answer |
+| `search` | coordinate search in the search box, and CPW name search; then, with CPW's waters as the weekly file, towns, peaks, flow gauges (by station number too), trailheads, CPW's fishing spots and Gold Medal waters found and opened, the names people type that the old search missed, and the time each keystroke takes on a phone 4x slower with full-size files |
+| `lands` | names in the search box: public land found the ways people type it, nearest first with the distance on each row, the 30-result limit, the creeks near the map when CPW has more matches than it sends, the waters CPW writes another way ("Thompson River, Big", "Poudre River", "St." or "Saint"), narrowing a water to a county or a public land ("blue lake boulder", "blue lake rmnp") or to part of its name ("blue lake ind"), outlines, the public land each water result is in, and the fallbacks when the weekly file, USGS or CPW doesn't answer; and the same with `waters.json`, with no CPW request while typing, waters joined across counties, and the same waters in the same order as CPW's live answers |
 | `weather` | the National Weather Service forecast on the spot card, including failures and retries |
 | `layers` | the layer panel's sections, the wildlife layers, fishing closures and invasive species; run at `/hunt`, where the Wildlife section is, plus the plain page without it |
 | `gauges` | the gauge edge cases from the December 2026 audit, and what the gauge cards say |
@@ -59,6 +59,12 @@ Optional environment variables:
 `prebuilt` compares against the page as it was before the data files existed. It makes `fixtures/index-before.html` from git history (`git show de5554a:index.html`), so it needs a checkout with that commit (not a shallow clone); otherwise it prints SKIP.
 
 Screenshots the browser tests take are written next to them in `tests/` and ignored by git.
+
+## Status (December 20, 2026)
+
+With CPW's waters as a weekly file and the new matching, every check in `name`, `about`, `search` and `lands` passes, and so do the new `waters` checks in `data`. Run on a Linux computer with numpy and Pillow added by hand and no tippecanoe (`roads`, `overlays`, `tiles` and part of `regs` print SKIP). `data` (its command-line check, which expects the services to be out of reach), `basemaps` (credits, Satellite's names loading, the weekly names drawn) and `render` (the elk hatching on both base maps) fail there the same way on `dev` without the change. `render`'s check of the page opened from disk failed in one run and passed in another. Three expectations in `lands` changed with the new order of matches: "blue lake" lists every Blue Lake before Blue Lake Upper (a whole name before one that starts with it), and "south boulder" also lists South Fork Middle Boulder Creek (every word typed, in another order).
+
+The keystroke check in `search` (a 390 px phone with the CPU 4x slower, 15,000 made-up waters, 6,000 places and 1,500 lands) passes on its average and median. Its slowest keystrokes, the first three letters of a common word and lists filled by typos, take 100 to 180 ms there.
 
 ## Status (December 19, 2026)
 

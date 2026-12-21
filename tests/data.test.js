@@ -31,6 +31,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
 
 (async () => {
   const {run, loadReelData, landCounts, dataDay, HOURLY, DAILY, WEEKLY} = await import(path.join(SITE, 'build', 'build.mjs'));
+  const {GOAL, CREEKS} = require('./fixtures/lands.js');
   const RD = loadReelData(HTML);
   // noon in Fort Collins, December 4
   const NOW = Date.parse('2026-12-04T12:00:00-07:00');
@@ -231,6 +232,68 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(m === 1 && err2, `${m} ${err2}`);
   });
 
+  // ---------- CPW's waters for search (RD.waters): the lists in fixtures/lands.js, with the pieces in GOAL, and the lands built above ----------
+  const watersOf = async (opts = {}, extra = GOAL) => {
+    const log = [], page = [], lands = RD.read.lands(await landsOf());
+    const d = await RD.waters(RD.io(fakeFetch(make(NOW, {extra, page, ...opts}), null, log)), {lands, waits: [0, 0]});
+    const R = RD.read.waters(JSON.parse(JSON.stringify(d)));
+    return {d, log, page, R, get: n => R.filter(r => r.n === n)};
+  };
+  await test('CPW waters: both lists asked for 2,000 at a time in object id order, roughly for distances and closely for the land, once each', async () => {
+    const {page, R, d} = await watersOf({}, {10: [...GOAL[10], ...CREEKS[10]], 11: GOAL[11]});
+    const asked = page.map(x => `${x.layer} ${x.off} ${x.from} ${x.n}`).sort();
+    ok(JSON.stringify(asked) === JSON.stringify(['10 0.001 0 2000', '10 0.001 2000 2000', '10 0.01 0 2000', '10 0.01 2000 2000', '11 0.001 0 2000', '11 0.01 0 2000']), JSON.stringify(asked));
+    ok(d.stats.features === 12 + 10 + 2805 + 14 + 9 && R.some(r => r.n === 'Southern Creek 2500') && R.some(r => r.n === 'Nearby Creek 5'), JSON.stringify(d.stats));
+  });
+  await test('CPW waters: a stream\'s pieces join in one county only; a lake\'s join across counties; the same name far apart stays two', async () => {
+    const {get, d} = await watersOf();
+    const split = get('Split Creek'), line = get('County Line Creek'), ches = get('Cheesman Lake'), far = get('Far Lake'), fry = get('Fryingpan River');
+    ok(split.length === 1 && split[0].id.join() === '9506,9507' && split[0].c.join() === 'Larimer' && split[0].b.join() === '-105.3,40.4,-105.25,40.4', JSON.stringify(split));
+    ok(line.length === 2 && line.map(r => r.c.join()).sort().join() === 'Larimer,Weld' && fry.length === 2, JSON.stringify(line));
+    ok(ches.length === 1 && ches[0].c.join() === 'Douglas,Jefferson' && ches[0].id.join() === '9605,9606' && ches[0].k === 'Lake' && ches[0].b.join() === '-105.31,39.16,-105.27,39.22', JSON.stringify(ches));
+    ok(far.length === 2 && far.every(r => r.id.length === 1), JSON.stringify(far));
+    ok(JSON.stringify(d.stats) === JSON.stringify({features: 26 + 19, inCounty: 1, acrossCounties: 1, rows: 26 + 19 - 2, tagged: d.stats.tagged}), JSON.stringify(d.stats));
+  });
+  await test('CPW waters: each row names the public land it shows (inside, partly, none, the most specific of nested units) and every unit that holds any of it', async () => {
+    const {get, d} = await watersOf(), one = n => get(n)[0];
+    for (const [n, l, ls] of [['Rawah Lake Number 1', 'Rawah Wilderness', 'Rawah Wilderness,Roosevelt National Forest'], ['Bellaire Lake', 'Roosevelt National Forest', 'Roosevelt National Forest'],
+      ['Half Creek', 'Partly Roosevelt National Forest', 'Roosevelt National Forest'], ['Horsetooth Reservoir', '', ''], ['Inholding Lake', '', ''],
+      ['Forest Lake', 'Forest Lakes SWA', 'Forest Lakes SWA,Roosevelt National Forest'], ['Horseshoe Lake', 'Roosevelt National Forest', 'Roosevelt National Forest'],
+      ['Border Creek', 'Roosevelt National Forest', 'Rawah Wilderness,Roosevelt National Forest'], ['Corridor Creek', 'Partly Roosevelt National Forest', 'Cache La Poudre Wild and Scenic River,Roosevelt National Forest']]) {
+      const r = one(n);
+      ok(r.l === l && r.ls.join() === ls, `${n}: ${JSON.stringify([r.l, r.ls])}`);
+    }
+    ok(d.stats.tagged === RD.read.waters(d).filter(r => r.l).length && d.stats.tagged > 5, JSON.stringify(d.stats));
+  });
+  await test('CPW waters: the rough outline as whole hundredths of a degree, each part\'s first point and then the steps, repeats dropped', async () => {
+    const {get} = await watersOf(), half = get('Half Creek')[0], horse = get('Horsetooth Reservoir')[0], border = get('Border Creek')[0], ches = get('Cheesman Lake')[0];
+    ok(JSON.stringify(half.p) === '[[-10540,4080,20,0]]', JSON.stringify(half.p));
+    // a stream's two parts are one list of points, the shared one once
+    ok(JSON.stringify(border.p) === '[[-10615,4070,10,0,10,0]]', JSON.stringify(border.p));
+    ok(horse.p.length === 1 && horse.p[0].every(Number.isInteger) && RD.unpackParts(horse.p)[0].length >= 3 && RD.unpackParts(horse.p)[0].every(([x, y]) => x >= -105.18 && x <= -105.15 && y >= 40.54 && y <= 40.56), JSON.stringify(horse.p));
+    // a lake in two counties keeps each piece's ring
+    ok(ches.p.length === 2 && RD.unpackParts(ches.p).every(r => r.length === 4), JSON.stringify(ches.p));
+  });
+  await test('CPW waters: the file layout, the states it covers, and the keys search makes from its names (lake numbers with or without #, no or number)', async () => {
+    const {d} = await watersOf();
+    ok(JSON.stringify(d.states) === '["co"]' && d.partial === false && !d.note && JSON.stringify(d.waters.k) === '["n","k","c","id","b","p","l","ls"]', JSON.stringify({states: d.states, partial: d.partial, k: d.waters.k}));
+    const r = d.waters.r.find(x => x[0] === 'Rawah Lake Number 1');
+    ok(r[1] === 'Lake' && JSON.stringify(r[2]) === '["Larimer"]' && r[3].join() === '3000' && r[4].every(v => Math.round(v * 1e3) === v * 1e3), JSON.stringify(r));
+    const M = RD.match;
+    ok(M.keysOf(['Rawah Lake Number 1']).includes('rawah lake 1') && M.keysOf(['Snow Lake #2'])[0] === 'snow lake 2' && M.keysOf(['Crater Lake No. 3'])[0] === 'crater lake 3' && M.keysOf(['No Name Creek'])[0] === 'no name creek', JSON.stringify([M.keysOf(['Rawah Lake Number 1']), M.keysOf(['Snow Lake #2'])]));
+    for (const q of ['rawah lake 1', 'rawah #1', 'rawah lake no 1', 'Rawah Lake No. 1', 'rawah lake number 1']) ok(M.rankOf(M.prep(M.keysOf(['Rawah Lake Number 1'])), M.prepQuery(M.queryForms(q))) <= 3, q);
+    ok(M.keysOf(['Horsetooth Res'])[0] === 'horsetooth reservoir' && M.keysOf(['Cache la Poudre R abv N 11Th Ave'], {gauge: true})[0] === 'cache la poudre river above n 11th ave' && M.keysOf(['Mt Massive Lake'])[0] === 'mount massive lake', 'short forms');
+  });
+  await test('CPW waters: CPW down fails the set; PAD-US or CPW\'s properties down leaves the land out, and says so', async () => {
+    let err = '';
+    try { await watersOf({down: {waters: true}}); } catch (e) { err = String(e.message || e); }
+    ok(err, 'CPW down did not fail');
+    for (const down of [{padus: true}, {cpwland: true}]) {
+      const {d, R} = await watersOf({down});
+      ok(d.partial === true && /did not answer/.test(d.note) && R.length === 43 && R.every(r => r.l === null && r.ls === null), JSON.stringify(down) + JSON.stringify({partial: d.partial, note: d.note, r: R[0]}));
+    }
+  });
+
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-build-'));
   const out1 = path.join(tmp, '1'), out2 = path.join(tmp, '2'), out3 = path.join(tmp, '3'), out4 = path.join(tmp, '4'), out5 = path.join(tmp, '5');
   const quiet = () => {};
@@ -248,9 +311,14 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(read(out1, 'status').sets.gauges.n === 9 && read(out1, 'flowstats').d === '12-04', 'status, flowstats');
     ok(log.filter(x => !x.url.startsWith('https://site.test/')).every(x => /^ReelEstate-data-build/.test(x.ua)), 'User-Agent on agency requests');
     ok(count(log, 'snotel') === 2 && count(log, 'spots') === 1, 'daily sets fetched');
-    ok(JSON.stringify(WEEKLY) === '["names","lands"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
+    ok(JSON.stringify(WEEKLY) === '["names","lands","waters"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
     ok(st.lands.state === 'built' && st.lands.n === 40 && JSON.stringify(read(out1, 'status').sets.lands) === JSON.stringify(st.lands) && read(out1, 'lands').lands.r.length === 40, JSON.stringify(st.lands));
     ok(lines.some(s => /^lands +built +40 items/.test(s)) && lines.some(s => /^Public lands by kind: Wilderness 10, /.test(s)), lines.join('\n'));
+    // the waters, after the lands, with their land names; the counts in the summary, not the file
+    const w = read(out1, 'waters'), rawah = RD.read.waters(w).find(r => r.n === 'Rawah Lake Number 1');
+    ok(st.waters.state === 'built' && st.waters.n === 26 && JSON.stringify(read(out1, 'status').sets.waters) === JSON.stringify(st.waters) && w.waters.r.length === 26 && JSON.stringify(w.states) === '["co"]' && !('stats' in w) && !('note' in w), JSON.stringify(st.waters));
+    ok(rawah.l === 'Rawah Wilderness' && lines.some(s => /^waters +built +26 items/.test(s)), JSON.stringify(rawah));
+    ok(lines.some(s => /^CPW waters: 26 features from CPW, 0 pieces joined in the same county, 0 lakes joined across counties, 26 rows, \d+ with a public land$/.test(s)), lines.join('\n'));
     pub1 = siteOf(out1);
   });
   await test('build, an hour later: gauges and closures rebuilt, daily sets copied, no names or percentiles asked for', async () => {
@@ -270,6 +338,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(log.some(x => /observationNormals/.test(x.url)), 'a new date asks for new percentiles');
     ok(st.names.state === 'current' && !count(log, 'gnis'), 'place names rebuilt after a day');
     ok(st.lands.state === 'current' && !count(log, 'padus') && !count(log, 'cpwland'), 'public lands rebuilt after a day');
+    ok(st.waters.state === 'current' && !log.some(x => /NonDisplay2025\/MapServer\/1[01]\//.test(x.url)), 'CPW waters rebuilt after a day');
   });
   await test('build, a week later: the place names are rebuilt; with USGS down the published copy is kept', async () => {
     const t = NOW + 7 * DAY + H, log = [];
@@ -286,6 +355,22 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
       const s = await go(o, opts), f = read(path.join(tmp, o), 'lands');
       ok(s.lands.state === 'kept' && s.lands.note && f.built === new Date(NOW).toISOString() && f.lands.r.length === 40 && s.names.state === 'built', o + JSON.stringify(s.lands));
     }
+  });
+  await test('build, a week later: the waters are rebuilt; with CPW down the copy is kept; with PAD-US down a recent complete copy is kept, or else the waters go out without their land', async () => {
+    const t = NOW + 7 * DAY + H, go = (o, opts, site = pub1) => run({out: path.join(tmp, o), site: 'https://site.test/', now: t, html: HTML, fetchFn: fakeFetch(make(t, opts), site, []), log: quiet, retryMs: 0});
+    const st = await go('c1', {});
+    ok(st.waters.state === 'built' && read(path.join(tmp, 'c1'), 'waters').built === new Date(t).toISOString(), JSON.stringify(st.waters));
+    const down = await go('c2', {down: {waters: true}});
+    ok(down.waters.state === 'kept' && read(path.join(tmp, 'c2'), 'waters').built === new Date(NOW).toISOString() && down.lands.state === 'built', JSON.stringify(down.waters));
+    const pad = await go('c3', {down: {padus: true}});
+    ok(pad.waters.state === 'kept' && /PAD-US did not answer/.test(pad.waters.note) && read(path.join(tmp, 'c3'), 'waters').partial === false, JSON.stringify(pad.waters));
+    // no copy on the site at all: the waters go out without their land, and the page looks it up as before
+    const empty = path.join(tmp, 'empty-w'); fs.mkdirSync(empty, {recursive: true});
+    const none = await go('c4', {down: {padus: true}}, empty), f = read(path.join(tmp, 'c4'), 'waters');
+    ok(none.waters.state === 'partial' && f.partial === true && RD.read.waters(f).every(r => r.l === null && r.ls === null) && read(path.join(tmp, 'c4'), 'status').sets.waters.state === 'partial', JSON.stringify(none.waters));
+    // a partial copy more than 15 days old is not kept over another partial one
+    const old = siteOf(path.join(tmp, 'c4')), later = await run({out: path.join(tmp, 'c5'), site: 'https://site.test/', now: t + 16 * DAY, html: HTML, fetchFn: fakeFetch(make(t + 16 * DAY, {down: {padus: true}}), old, []), log: quiet, retryMs: 0});
+    ok(later.waters.state === 'partial', JSON.stringify(later.waters));
   });
   await test('build for dev while topotrout.com has no public lands file: it builds the set itself, and copies the rest', async () => {
     const s = siteOf(out1); fs.rmSync(path.join(s, 'data', 'lands.json'));

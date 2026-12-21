@@ -3,7 +3,8 @@
 //   node build/build.mjs --out <folder> [--site <published site URL>] [--daily] [--now <ISO time>]
 //
 // Gauges and fishing closures are rebuilt on every run; the site's workflow runs this every hour. USGS place names for Satellite
-// (names.json) and the public lands the search box finds (lands.json) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
+// (names.json), the public lands the search box finds (lands.json) and CPW's list of waters for search (waters.json, built after the lands,
+// whose names it uses for the land each water is in) are rebuilt once a week. The daily sets (CPW spots, Gold Medal
 // waters, SNOTEL, trailheads and campgrounds, burn scars, cutthroat dots, invasive species, special fishing regulations) are rebuilt on
 // the first run after 5 am in Colorado, or with --daily, and otherwise copied from the published site. The satellite snow map (snow.json
 // and the tiles it lists in snow/<id>/) is rebuilt on the first run after 5 am and after 7 pm, or with --daily, and otherwise copied too.
@@ -22,8 +23,11 @@ process.env.TZ = 'America/Denver';
 export const HOURLY = ['gauges', 'closures'];
 export const DAILY = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans', 'regs'];
 export const DAILY_HOUR = 5;
-// rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite, and the public lands search finds
-export const WEEKLY = ['names', 'lands'];
+// rebuilt when the published copy is a week old (or with --daily): USGS's place names for Satellite, and the public lands and CPW waters
+// search finds
+export const WEEKLY = ['names', 'lands', 'waters'];
+// a weekly set with a source missing (the waters without their public land) is published only when there's no complete copy this recent
+const WEEKLY_KEEP_H = 15 * 24;
 // the satellite passes over Colorado land on NASA GIBS through the afternoon; 7 pm catches the day's passes, 5 am any late ones
 export const SNOW_HOURS = [5, 19];
 const SITE = 'https://topotrout.com/';
@@ -114,7 +118,11 @@ async function pool(items, n, fn) {
 }
 
 const count = (name, d) => name === 'gold' ? d.streams.features.length + d.lakes.features.length : name === 'cutt' ? d.pts.length : name === 'ans' ? d.places.length
-  : name === 'regs' ? Object.keys(d.regs).length : name === 'names' ? d.places.r.length : name === 'lands' ? d.lands.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+  : name === 'regs' ? Object.keys(d.regs).length : name === 'names' ? d.places.r.length : name === 'lands' ? d.lands.r.length : name === 'waters' ? d.waters.r.length : (d.gauges || d.recs || d.spots || d.stations || d.sites || d.fires || {r: []}).r.length;
+
+// what became of CPW's waters: features, pieces joined, rows and rows with a land
+export const waterCounts = s => `${s.features.toLocaleString('en-US')} features from CPW, ${s.inCounty.toLocaleString('en-US')} pieces joined in the same county, ` +
+  `${s.acrossCounties.toLocaleString('en-US')} lakes joined across counties, ${s.rows.toLocaleString('en-US')} rows, ${s.tagged.toLocaleString('en-US')} with a public land`;
 
 // how many public lands of each kind a lands.json holds, most first: "Leased state trust land 410, State wildlife area 320, ..."
 export function landCounts(d) {
@@ -162,8 +170,12 @@ export async function run(opt) {
     regs: () => RD.regs(io, {last: prev.regs ? count('regs', prev.regs) : 0, retryMs: opt.retryMs}),
     names: () => RD.names(io),
     // PAD-US can be busy for a minute (RD.whenBusy), and the build can wait that out
-    lands: () => RD.lands(io, {waits: opt.retryMs != null ? [opt.retryMs, opt.retryMs] : [20000, 30000, 40000]})
+    lands: () => RD.lands(io, {waits: opt.retryMs != null ? [opt.retryMs, opt.retryMs] : [20000, 30000, 40000]}),
+    // the lands file this run wrote (built, current or kept), so the waters name their land as search's land results do
+    waters: () => RD.waters(io, {lands: landRows(), waits: opt.retryMs != null ? [opt.retryMs, opt.retryMs] : [20000, 30000, 40000]})
   };
+  const landRows = () => { try { return RD.read.lands(JSON.parse(readFileSync(path.join(out, 'lands.json'), 'utf8'))); } catch (e) { return []; } };
+  let waterStats = null;
 
   const status = {};
   const keep = (name, note) => {
@@ -223,8 +235,8 @@ export async function run(opt) {
     return {state: 'missing', note};
   }
 
-  await Promise.all([...[...HOURLY, ...DAILY, ...WEEKLY].map(async name => {
-    const p = prev[name], isDaily = DAILY.includes(name) || WEEKLY.includes(name);
+  const job = async name => {
+    const p = prev[name];
     if (p && !daily && (DAILY.includes(name) ? dataDay(Date.parse(p.built)) === dataDay(now) : WEEKLY.includes(name) && age(p) < 7 * 24 * H)) {
       status[name] = {state: 'current', built: p.built, kb: write(name, p), n: count(name, p)};
       return;
@@ -234,11 +246,15 @@ export async function run(opt) {
     try { d = await builders[name](); } catch (e) { keep(name, String((e && e.message) || e)); return; }
     const ms = Date.now() - t0;
     // a set can say what went wrong: that goes in the summary, not in the file
-    const {note, ...set} = d;
+    const {note, stats: counts, ...set} = d;
+    if (name === 'waters') waterStats = counts;
     // a set missing one of its sources: keep a complete copy that's still recent instead
-    if (d.partial && p && !p.partial && age(p) < (isDaily ? 50 : 2) * H) { keep(name, note || 'one source did not answer'); return; }
+    if (d.partial && p && !p.partial && age(p) < (WEEKLY.includes(name) ? WEEKLY_KEEP_H : DAILY.includes(name) ? 50 : 2) * H) { keep(name, note || 'one source did not answer'); return; }
     status[name] = {state: d.partial ? 'partial' : 'built', built, ms, kb: write(name, Object.assign({v: RD.V, built}, set)), n: count(name, d), note: note || undefined};
-  }), buildSnow().then(st => { status.snow = st; }, e => { status.snow = {state: 'missing', note: String((e && e.message) || e)}; })]);
+  };
+  const jobs = Object.fromEntries([...HOURLY, ...DAILY, ...WEEKLY].filter(n => n !== 'waters').map(n => [n, job(n)]));
+  jobs.waters = jobs.lands.then(() => job('waters'));
+  await Promise.all([...Object.values(jobs), buildSnow().then(st => { status.snow = st; }, e => { status.snow = {state: 'missing', note: String((e && e.message) || e)}; })]);
   if (stats.d && stats.s) write('flowstats', {v: RD.V, built, d: stats.d, s: stats.s});
   write('status', {v: RD.V, built, sets: status});
 
@@ -249,12 +265,14 @@ export async function run(opt) {
     kinds = landCounts(JSON.parse(readFileSync(path.join(out, 'lands.json'), 'utf8')));
     log(`Public lands by kind: ${kinds}`);
   }
+  const wtxt = waterStats ? waterCounts(waterStats) : '';
+  if (wtxt) log(`CPW waters: ${wtxt}`);
   // what became of each key, never the key itself
   const keyed = KEYS.map(k => [k, keyUse[k.name]]);
   log(`API keys: ${keyed.map(([k, n]) => `${k.name} ${n ? `sent ${n.sent} times, refused ${n.refused}` : 'not set'}`).join('; ')}`);
   if (process.env.GITHUB_STEP_SUMMARY && !opt.quiet) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Reel Estate data, built ${built}\n\n| Set | State | Items | KB | Seconds | Data from | Note |\n|---|---|---|---|---|---|---|\n` +
-      rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n' + (kinds ? `\nPublic lands by kind: ${kinds}\n` : ''));
+      rows.map(r => `| ${r.join(' | ')} |`).join('\n') + '\n' + (kinds ? `\nPublic lands by kind: ${kinds}\n` : '') + (wtxt ? `\nCPW waters: ${wtxt}\n` : ''));
   }
   // annotations show on the run's page, signed in or not: one line for the run, a warning for each set that wasn't refreshed
   if (process.env.GITHUB_ACTIONS === 'true' && !opt.quiet) {
