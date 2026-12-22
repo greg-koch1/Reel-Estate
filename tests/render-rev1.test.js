@@ -2,6 +2,7 @@
 // opens the cut-down spot card, and the menu works, with no page errors. Serves the site folder at https://reel.test/ with the stand-in
 // base map tiles from make-fixtures.py. SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const lands = require('./fixtures/lands.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -35,6 +36,7 @@ const send = (route, f, extra) => {
     if (/USGSHydroCached/.test(p)) return send(route, path.join(FIX, 'hydro.png'));
     if (/elevation-tiles-prod\/terrarium/.test(p)) return send(route, path.join(FIX, 'dem.png'));
     if (/BLM_Natl_SMA_Cached_without_PriUnk\/MapServer\/1\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: [{type: 'Feature', geometry: null, properties: {ADMIN_AGENCY_CODE: 'USFS'}}]})});
+    if (/Manager_Name_PADUS\/FeatureServer\/0\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify(lands.answer(u.href, route.request().postData()).body)});
     if (/\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: []})});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
@@ -55,7 +57,7 @@ const send = (route, f, extra) => {
     await page.waitForFunction(() => !document.querySelector('#insp').hidden && /Public land/.test(document.querySelector('#r-land').innerText), null, {timeout: 15000});
     ok((await page.$$eval('#i-rows dt', d => d.map(x => x.textContent))).join() === 'Land,Weather', 'rows');
     ok(await page.$eval('#r-wx', e => e.innerText.trim()) === 'Get Forecast', 'weather button');
-    ok(/U\.S\. Forest Service/.test(await page.$eval('#r-land', e => e.innerText)), 'agency');
+    await page.waitForFunction(() => /U\.S\. Forest Service: Comanche Peak Wilderness, Roosevelt National Forest/.test(document.querySelector('#r-land').innerText), null, {timeout: 15000});
     await page.screenshot({path: path.join(__dirname, 'rev1-real-map.png')});
   });
   await test('real MapLibre: the menu opens and closes', async () => {
