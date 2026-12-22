@@ -55,7 +55,7 @@ function edge(now) {
     'USGS-09999994': {ll: [-106.2, 40.2], v: '0.00', q: ['ZEROFLOW']}
   };
   const feat = (id, s) => ({type: 'Feature', geometry: {type: 'Point', coordinates: s.ll}, properties: {monitoring_location_id: id, parameter_code: '00060', time: new Date(at(20 * M)).toISOString(), value: s.v, qualifier: s.q}});
-  return url => {
+  return (url, body) => {
     const u = decodeURIComponent(url);
     if (/telemetrystations\/telemetrystation\//.test(u)) { const a = base(url); return {status: a.status, body: {ResultCount: a.body.ResultList.length + EXTRA.length, ResultList: [...a.body.ResultList, ...EXTRA]}}; }
     if (/telemetrytimeseriesraw/.test(u) && /parameter=[^&]*DISCHRG/.test(u)) {
@@ -90,7 +90,7 @@ function edge(now) {
       if (!/next_token/.test(u)) for (const id of ids) if (SITES[id] && SITES[id].p) a.body.features.push({type: 'Feature', id, properties: {monitoring_location_id: id, data: [{parameter_code: '00060', values: [{computation: 'percentile', time_of_year_type: 'day_of_year', time_of_year: mmdd, percentiles: SITES[id].p.map(x => String(x[0])), values: SITES[id].p.map(x => String(x[1])), sample_count: SITES[id].n}]}]}});
       return a;
     }
-    return base(url);
+    return base(url, body);
   };
 }
 function fakeFetch(respond) {

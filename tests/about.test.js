@@ -148,7 +148,7 @@ function ageFirst(body, hours) {
       /Water results show the public land they’re in\./, /Federal names and boundaries come from the U\.S\. Geological Survey’s PAD-US 4\.1, and CPW’s come from CPW\./, /TopoTrout refreshes its copies of the waters, place names and public land weekly, and the rest as often as their layers\./,
       /doesn’t mean all the land inside it is public or open, so check land status and the managing agency’s rules/]) ok(re.test(s), `${re} not in: ${s}`);
     const cite = 'U.S. Geological Survey (USGS) Gap Analysis Project (GAP), 2025, Protected Areas Database of the United States (PAD-US) 4.1: U.S. Geological Survey data release, https://doi.org/10.5066/P96WBCHS';
-    ok(t.includes(cite), t.slice(t.indexOf('Federal land in search'), t.indexOf('Federal land in search') + 300));
+    ok(t.includes(`Federal land names in search and on the spot card: ${cite}`), t.slice(t.indexOf('Federal land names'), t.indexOf('Federal land names') + 300));
     // a later release, once the weekly copy has it
     const C = await open(browser, {html: NEW, data: fresh, tweak: (k, b) => k === 'lands' ? JSON.stringify({...JSON.parse(b), padus: 'PADUS5_0ManagerName', year: 2028}) : b});
     await openAbout(C.page);

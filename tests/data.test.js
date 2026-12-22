@@ -205,6 +205,43 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     // the same name with two kinds stays two, and the park isn't merged into its wilderness
     ok(get('Lone Dome SWA').map(r => r.k).join() === 'Fishing access,State wildlife area' && get('Rocky Mountain National Park')[0].k === 'National park', JSON.stringify(get('Lone Dome SWA')));
   });
+  await test('spot card: the name of the federal land under a click', async () => {
+    const at = (code, ...l) => RD.spotLand(code, l.map(([Mang_Name, Des_Tp, Unit_Nm, FeatClass = /^(WA|WSA|WSR|NCA)$/.test(Des_Tp) ? 'Designation' : 'Fee']) => ({FeatClass, Mang_Name, Des_Tp, Unit_Nm})));
+    const is = (got, want) => ok(got === want, `${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+    const roosevelt = ['USFS', 'NF', 'Roosevelt National Forest'], comanche = ['USFS', 'WA', 'Comanche Peak Wilderness'], poudre = ['USFS', 'WSR', 'Cache La Poudre, Colorado Wild and Scenic River'], office = ['BLM', 'PUB', 'Grand Junction Field Office'];
+    // most specific first, whatever order the records come in
+    is(at('USFS', roosevelt, comanche, poudre), 'Comanche Peak Wilderness, Roosevelt National Forest');
+    is(at('USFS', poudre, comanche, roosevelt), 'Comanche Peak Wilderness, Roosevelt National Forest');
+    is(at('USFS', ['USFS', 'NF', 'Pike National Forest'], ['USFS', 'NF', 'Arapaho National Forest']), 'Arapaho National Forest, Pike National Forest');
+    is(at('BLM', ['BLM', 'WA', 'Black Ridge Canyons Wilderness Area'], office, ['BLM', 'NCA', 'Mcinnis Canyons National Conservation Area']), 'Black Ridge Canyons Wilderness, McInnis Canyons National Conservation Area');
+    // a name that only adds words to another is dropped, and a name that only starts with the same letters isn't
+    is(at('NPS', ['NPS', 'WA', 'Rocky Mountain National Park Wilderness Area'], ['NPS', 'NP', 'Rocky Mountain National Park']), 'Rocky Mountain National Park');
+    is(at('USFS', ['USFS', 'WA', 'Elk Wilderness'], ['USFS', 'WA', 'Elk Wildernessette']), 'Elk Wilderness, Elk Wildernessette');
+    // a field office, and a river's corridor
+    is(at('BLM', office), 'Grand Junction Field Office');
+    is(at('BLM', ['BLM', 'WSR', 'Rio Grande National Wild and Scenic River'], office), 'Grand Junction Field Office');
+    is(at('USFS', poudre, poudre), 'Cache La Poudre Wild and Scenic River');
+    // repeats, however they are spelled
+    is(at('BLM', ['BLM', 'WSA', 'Squaw/Papoose Canyon Wilderness Study Area'], ['BLM', 'WSA', 'Squaw Papoose Canyon Wilderness Study Area']), 'Squaw-Papoose Canyon Wilderness Study Area');
+    // only the agency BLM's map names, under either spelling of its code
+    is(at('USBR', ['USFS', 'NF', 'San Juan National Forest']), '');
+    is(at('BLM', roosevelt), '');
+    is(at('FWS', ['FWS', 'FOTH', 'Leadville National Fish Hatchery'], ['FWS', 'WA', 'Leadville National Fish Hatchery_Wilderness Area'], ['USFS', 'NF', 'San Isabel National Forest']), 'Mount Massive Wilderness, Leadville National Fish Hatchery');
+    is(at('USFW', ['FWS', 'NWR', 'Alamosa National Wildlife Refuge']), 'Alamosa National Wildlife Refuge');
+    is(at('FWS', ['USFW', 'NWR', 'Alamosa National Wildlife Refuge']), 'Alamosa National Wildlife Refuge');
+    for (const [a, b] of [['BOR', 'USBR'], ['USBR', 'BOR']]) is(at(a, [b, 'NRA', 'Some National Recreation Area']), 'Some National Recreation Area');
+    is(at('DOD', ['DOD', 'MIL', 'Fort Carson', 'Proclamation']), 'Fort Carson');
+    // private, tribal, state and local land never take a name, even from a record under the same code
+    for (const c of ['PVT', 'UND', 'BIA', 'ST', 'STATE', 'LG', 'LOC', '', undefined]) is(at(c, roosevelt, [c, 'WA', 'Some Wilderness']), '');
+    is(RD.spotLand('USFS', []), ''); is(RD.spotLand('USFS'), ''); is(at('USFS', ['USFS', 'NF', null], ['USFS', 'NF', ' ']), ''); is(RD.spotLand('USFS', [null, {}]), '');
+  });
+  await test('spot card: its PAD-US question is what search asks for plus field offices, fish hatcheries and military bases', async () => {
+    const {answer, PADUS} = require('./fixtures/lands.js');
+    const names = where => new Set(answer(`${RD.url.SVC.padus}/0/query`, new URLSearchParams({where, outFields: 'Unit_Nm', returnGeometry: 'false', f: 'geojson'}).toString()).body.features.map(f => f.properties.Unit_Nm));
+    const s = names(RD.PADUS_WHERE), c = names(RD.PADUS_SPOT), more = [...c].filter(n => !s.has(n)).sort();
+    ok([...s].every(n => c.has(n)) && c.size < PADUS.length, 'left out some of search\'s');
+    ok(more.join() === 'Colorado River Valley Field Office,Fort Carson,Grand Junction Field Office,Leadville National Fish Hatchery,Royal Gorge Field Office', more.join());
+  });
   await test('public lands: slivers along the state line are dropped, and small units that are really in Colorado are kept', async () => {
     const n = new Set(RD.read.lands(await landsOf()).map(r => r.n));
     for (const x of ['Carson National Forest', 'Medicine Bow National Forest', 'Cimarron National Grassland', 'John Wesley Powell National Conservation Area', 'Río Grande del Norte National Monument', 'Rio Grande National Wild and Scenic River', 'Molas Pass Recreation Area National Recreation Area']) ok(!n.has(x), x + ' kept');

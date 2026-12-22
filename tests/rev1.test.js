@@ -2,9 +2,10 @@
 // public or private land with the agency, a Get Forecast button, a Directions link), and the first visit opening on the whole state
 // with no spot picked. Since December 12, 2026 the Land row is worded as what BLM's land status map shows, and a CPW property reads as
 // public access with its name and a reminder to check the property's rules. Mocked MapLibre; stand-in answers for the BLM land map,
-// CPW land, USGS elevation and the Weather Service; every other request is logged and answered 404.
+// CPW land, PAD-US's names, USGS elevation and the Weather Service; every other request is logged and answered 404.
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path');
+const lands = require('./fixtures/lands.js');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const PAGE = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
 const STUB = `window.maplibregl = (() => {
@@ -26,7 +27,7 @@ const STUB = `window.maplibregl = (() => {
   return {Map, NavigationControl: C, GeolocateControl: C, ScaleControl: C, addProtocol() {}};
 })();`;
 
-// test spots, by longitude: what the BLM land map and CPW's land map say there
+// test spots, by longitude: what the BLM land map and CPW's land map say there. PAD-US answers from the records in fixtures/lands.js
 const SPOTS = {
   forest: {lng: -105.80445, lat: 40.62808, sma: 'USFS'},
   priv: {lng: -105.1, lat: 40.5, sma: 'PVT'},
@@ -37,9 +38,19 @@ const SPOTS = {
   trust: {lng: -105.3, lat: 40.5, sma: 'ST'},
   tribal: {lng: -107.9, lat: 37.1, sma: 'BIA'},
   blm: {lng: -106.5, lat: 39.6, sma: 'BLM'},
-  down: {lng: -105.4, lat: 40.5, smaDown: true}
+  down: {lng: -105.4, lat: 40.5, smaDown: true},
+  park: {lng: -105.6486, lat: 40.3119, sma: 'NPS'},
+  office: {lng: -106.8, lat: 39.6, sma: 'BLM'},
+  conserve: {lng: -108.85, lat: 39.15, sma: 'BLM'},
+  // inside Roosevelt National Forest, but not the Forest Service's
+  borIn: {lng: -106.01, lat: 40.9, sma: 'BOR'},
+  privIn: {lng: -105.6, lat: 40.9, sma: 'PVT'},
+  stateIn: {lng: -105.61, lat: 40.9, sma: 'ST'},
+  undetIn: {lng: -105.62, lat: 40.9, sma: null},
+  cpwIn: {lng: -105.42, lat: 40.92, sma: 'USFS', cpw: 'Forest Lakes SWA'}
 };
 const ON_BLM = "on BLM's land status map";
+const NAMED = "Agency from BLM's land status map, name from USGS.", FOREST = `Public land\nU.S. Forest Service: Comanche Peak Wilderness, Roosevelt National Forest\n${NAMED}`;
 const CPW_RULES = "Some CPW properties allow only walk-in access, only fishing or only certain seasons. Check the property's rules before you go.";
 const byLng = x => Object.values(SPOTS).find(s => Math.abs(s.lng - x) < 1e-6);
 const H = 36e5, hour0 = Math.floor(Date.now() / H) * H, iso = ms => new Date(ms).toISOString().replace('.000Z', '+00:00');
@@ -54,7 +65,8 @@ async function open(browser, ctxOpts = {}) {
   // a returning visitor, so the map opens where they left off
   await ctx.addInitScript(() => localStorage.setItem('reel-estate-v1', JSON.stringify({base: 'topo', open: {cond: true, access: true}, view: {c: [-105.6, 40.4], z: 11}})));
   const page = await ctx.newPage();
-  const log = {other: [], nws: [], land: [], errors: []};
+  // fed: every question to PAD-US. net.fed changes its answers: a status to fail with, an answer to give, or a promise to wait for first
+  const log = {other: [], nws: [], land: [], fed: [], errors: []}, net = {fed: null};
   page.on('pageerror', e => log.errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) log.errors.push(m.text()); });
   await page.route('**/*', async route => {
@@ -73,6 +85,13 @@ async function open(browser, ctxOpts = {}) {
       log.land.push(d);
       return json({type: 'FeatureCollection', features: s && s.cpw ? [{type: 'Feature', geometry: null, properties: {PropName: s.cpw}}] : []});
     }
+    if (/Manager_Name_PADUS/.test(u)) {
+      const body = route.request().postData(), how = net.fed;
+      log.fed.push({url: u, method: route.request().method(), q: new URLSearchParams(body || '')});
+      if (typeof how === 'number') return json({error: 'down'}, how);
+      if (how && how.then) await how; else if (how) return json(how);
+      return json(lands.answer(u, body).body).catch(() => {}); // the page may have given up on it
+    }
     if (/epqs\.nationalmap\.gov/.test(u)) return json({value: 8441.6});
     if (u.startsWith('https://api.weather.gov/')) {
       log.nws.push(u);
@@ -85,19 +104,24 @@ async function open(browser, ctxOpts = {}) {
   });
   await page.goto('https://reel.test/');
   await page.waitForFunction(() => window.__map && window.__map.imgs.size > 10);
-  return {ctx, page, log};
+  return {ctx, page, log, net};
 }
 const text = (page, sel) => page.$eval(sel, el => el.innerText.replace(/[ \t]+/g, ' ').trim());
-async function clickSpot(page, s) {
-  await page.evaluate(l => { window.__map.qrf = []; window.__map.fire('click', {point: {x: 0, y: 0}, lngLat: l}); }, {lng: s.lng, lat: s.lat});
+const click = (page, s) => page.evaluate(l => { window.__map.qrf = []; window.__map.fire('click', {point: {x: 0, y: 0}, lngLat: l}); }, {lng: s.lng, lat: s.lat});
+// the Land row once every service has answered, or before PAD-US has with early
+async function clickSpot(page, s, early) {
+  const fed = early ? null : page.waitForResponse(r => /Manager_Name_PADUS/.test(r.url()));
+  await click(page, s);
+  await fed;
   await page.waitForFunction(() => !/Checking land status/.test(document.querySelector('#r-land').innerText) && document.querySelector('#i-elev').textContent !== '…');
+  if (!early) await page.waitForTimeout(80);
   return text(page, '#r-land');
 }
 const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c => d.classList.contains(c)));
 
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROME || undefined});
-  const {ctx, page, log} = await open(browser);
+  const {ctx, page, log, net} = await open(browser);
 
   await test('returning visitor: the map opens where they left off, with no spot picked', async () => {
     const o = await page.evaluate(() => ({c: window.__map.opts.center, z: window.__map.opts.zoom, b: window.__map.opts.bounds || null}));
@@ -147,7 +171,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(rows.join(',') === 'Land,Weather', rows.join(','));
     const links = await page.$$eval('#insp .ilinks a', a => a.map(x => [x.textContent, x.href]));
     ok(links.length === 1 && links[0][0] === 'Directions' && links[0][1] === 'https://www.google.com/maps/dir/?api=1&destination=40.628080,-105.804450', JSON.stringify(links));
-    ok(land === `Public land\nU.S. Forest Service, ${ON_BLM}`, JSON.stringify(land));
+    ok(land === FOREST, JSON.stringify(land));
     const q = log.land.find(x => /BLM_Natl_SMA/.test(x));
     ok(/outFields=ADMIN_AGENCY_CODE&/.test(q), 'asks only for the agency: ' + q);
   });
@@ -155,6 +179,11 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     const other = log.other.slice(mark).filter(u => !/elevation-tiles-prod|USGSTopo|USGSHydro|World_|Reference/.test(u));
     ok(!other.length, 'other requests: ' + other.join('\n'));
     ok(!log.nws.length, 'Weather Service asked before the button: ' + log.nws.join());
+    // one question to PAD-US, about the point clicked, as a form and without shapes
+    ok(log.land.length === 2 && log.fed.length === 1, `${log.land.length} land maps, ${log.fed.length} PAD-US`);
+    const {url, method, q} = log.fed[0], g = JSON.parse(q.get('geometry'));
+    ok(method === 'POST' && /\/Manager_Name_PADUS\/FeatureServer\/0\/query$/.test(url), `${method} ${url}`);
+    ok(g.x === -105.80445 && g.y === 40.62808 && q.get('geometryType') === 'esriGeometryPoint' && q.get('spatialRel') === 'esriSpatialRelIntersects' && q.get('returnGeometry') === 'false' && q.get('outFields') === 'FeatClass,Mang_Name,Des_Tp,Unit_Nm', q.toString());
   });
   await test("Land: private land says what BLM's map shows, with a red dot", async () => {
     let t = await clickSpot(page, SPOTS.priv);
@@ -185,6 +214,59 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(t === `Public access\nColorado Parks and Wildlife\n${CPW_RULES}`, 'CPW property with no name: ' + JSON.stringify(t));
     // the name goes in as text, never as markup
     ok(!(await page.$('#r-land b, #r-land i, #r-land a')), 'markup in the land row');
+  });
+  await test('Land: federal land is named from PAD-US, with BLM still deciding the agency', async () => {
+    const is = async (s, want, d) => { const t = await clickSpot(page, SPOTS[s]); ok(t === want && await dot(page) === d, `${s}: ${JSON.stringify(t)} ${await dot(page)}`); };
+    await is('forest', FOREST, 'ok');
+    await is('park', `Public land\nNational Park Service: Rocky Mountain National Park\n${NAMED}`, 'ok');
+    await is('office', `Public land\nBureau of Land Management: Colorado River Valley Field Office\n${NAMED}`, 'ok');
+    await is('conserve', `Public land\nBureau of Land Management: McInnis Canyons National Conservation Area\n${NAMED}`, 'ok');
+    // a forest's record under other owners' land changes nothing
+    await is('borIn', `Public land\nBureau of Reclamation, ${ON_BLM}`, 'ok');
+    await is('privIn', `Private land\nPrivate ${ON_BLM}. Ask the owner first.`, 'bad');
+    await is('undetIn', `Private land\nNo public agency ${ON_BLM}, so treat it as private.`, 'bad');
+    await is('stateIn', `Public land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, 'warn');
+    await is('cpwIn', `Public access\nColorado Parks and Wildlife: Forest Lakes SWA\n${CPW_RULES}`, 'ok');
+  });
+  await test('Land: a name from PAD-US goes in as text, never as markup', async () => {
+    net.fed = {features: [{properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm: '<b>Bold</b> <img src=x> National Forest'}}]};
+    const t = await clickSpot(page, SPOTS.forest);
+    net.fed = null;
+    ok(!(await page.$('#r-land b, #r-land img')) && /U\.S\. Forest Service: .*National Forest\n/.test(t), JSON.stringify(t));
+  });
+  await test("Land: with PAD-US down, busy or empty the row is BLM's alone, with no error shown and no second try", async () => {
+    for (const [how, v] of [['HTTP 500', 500], ['HTTP 429', 429], ['429 in the answer', {error: {code: 429, message: 'Too many large geometry requests'}}], ['nothing there', {type: 'FeatureCollection', features: []}], ['no list', {}]]) {
+      const n = log.fed.length;
+      net.fed = v;
+      const t = await clickSpot(page, SPOTS.forest);
+      net.fed = null;
+      ok(t === `Public land\nU.S. Forest Service, ${ON_BLM}` && await dot(page) === 'ok' && log.fed.length === n + 1, `${how}: ${JSON.stringify(t)}, ${log.fed.length - n} calls`);
+    }
+  });
+  await test('Land: the agency shows before a slow name arrives, and a late name is dropped after a second click', async () => {
+    let go; net.fed = new Promise(r => { go = r; });
+    ok(await clickSpot(page, SPOTS.forest, true) === `Public land\nU.S. Forest Service, ${ON_BLM}`, 'waited for the name: ' + await text(page, '#r-land'));
+    go(); net.fed = null;
+    await page.waitForFunction(() => /Comanche Peak Wilderness/.test(document.querySelector('#r-land').innerText));
+    ok(await text(page, '#r-land') === FOREST, await text(page, '#r-land'));
+    net.fed = new Promise(r => { go = r; });
+    await clickSpot(page, SPOTS.forest, true);
+    net.fed = null;
+    const want = `Public land\nBureau of Land Management, ${ON_BLM}`;
+    ok(await clickSpot(page, SPOTS.blm) === want, 'second click: ' + await text(page, '#r-land'));
+    const late = page.waitForResponse(r => /Manager_Name_PADUS/.test(r.url()));
+    go(); await late; await page.waitForTimeout(150);
+    ok(await text(page, '#r-land') === want, 'the first spot’s name landed on the second: ' + await text(page, '#r-land'));
+  });
+  await test('Land: the page gives up on PAD-US after 8 seconds and leaves the row as it was', async () => {
+    let go; net.fed = new Promise(r => { go = r; });
+    const n = log.fed.length, t = Date.now(), gone = page.waitForEvent('requestfailed', {predicate: r => /Manager_Name_PADUS/.test(r.url()), timeout: 20000});
+    await clickSpot(page, SPOTS.forest, true);
+    await gone;
+    const ms = Date.now() - t;
+    go(); net.fed = null; await page.waitForTimeout(150);
+    ok(ms > 7500 && ms < 12000 && log.fed.length === n + 1, `${ms} ms, ${log.fed.length - n} calls`);
+    ok(await text(page, '#r-land') === `Public land\nU.S. Forest Service, ${ON_BLM}`, await text(page, '#r-land'));
   });
   await test('Weather: a Get Forecast button, and the forecast once it is clicked', async () => {
     await clickSpot(page, SPOTS.forest);
@@ -239,7 +321,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
       ok(JSON.stringify(o.max) === (name === 'phone' ? '[[-112.3,31],[-100.6,47]]' : '[[-112.3,36.3],[-100.6,41.7]]'), JSON.stringify(o.max));
       ok(await fp.$eval('#insp', e => e.hidden), 'spot card open');
       ok(!(await fp.$('#i-example')), 'example line still in the page');
-      ok(!reqs.some(u => /epqs\.nationalmap|BLM_Natl_SMA|LandAccess2025|api\.weather\.gov/.test(u)), 'a spot was looked up: ' + reqs.filter(u => /epqs|SMA|LandAccess|weather/.test(u)).join());
+      ok(!reqs.some(u => /epqs\.nationalmap|BLM_Natl_SMA|LandAccess2025|Manager_Name_PADUS|api\.weather\.gov/.test(u)), 'a spot was looked up: ' + reqs.filter(u => /epqs|SMA|LandAccess|PADUS|weather/.test(u)).join());
       ok(!ferr.length, ferr.join(' | '));
     });
     await first.close();
@@ -279,6 +361,17 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     await ph.page.waitForFunction(() => /°F/.test(document.querySelector('#r-wx').innerText));
     ok(!(await ph.page.$eval('#insp', el => el.scrollWidth > el.clientWidth + 1)), 'spot card overflows sideways');
     await ph.page.screenshot({path: path.join(__dirname, 'rev1-spot-phone-dark.png')});
+    // long names wrap, on a narrow phone too
+    ph.net.fed = {features: [['WA', 'Black Ridge Canyons Wilderness Area'], ['NCA', 'Mcinnis Canyons National Conservation Area'], ['NM', 'Canyons Of The Ancients National Monument']].map(([Des_Tp, Unit_Nm]) => ({properties: {FeatClass: 'Designation', Mang_Name: 'BLM', Des_Tp, Unit_Nm}}))};
+    for (const width of [390, 320]) {
+      await ph.page.setViewportSize({width, height: 700});
+      const t = await clickSpot(ph.page, SPOTS.conserve);
+      ok(t === `Public land\nBureau of Land Management: Black Ridge Canyons Wilderness, Canyons of the Ancients National Monument, McInnis Canyons National Conservation Area\n${NAMED}`, JSON.stringify(t));
+      const m = await ph.page.evaluate(() => { const c = document.querySelector('#insp'), s = document.querySelector('#r-land .s'), r = document.createRange(); r.selectNodeContents(s); return {over: c.scrollWidth - c.clientWidth, lines: new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, right: Math.max(...[...r.getClientRects()].map(b => b.right)), edge: c.getBoundingClientRect().right}; });
+      ok(m.over <= 1 && m.lines > 1 && m.right <= m.edge, `${width}: ${JSON.stringify(m)}`);
+      await ph.page.screenshot({path: path.join(__dirname, `rev1-land-phone-${width}.png`)});
+    }
+    ph.net.fed = null;
     ok(!ph.log.errors.length, ph.log.errors.join(' | '));
   });
   await ph.ctx.close();
