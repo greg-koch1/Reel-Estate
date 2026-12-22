@@ -56,11 +56,16 @@ const PADUS = [
   ['Designation', 'USFS', 'WSR', 'Cache La Poudre, Colorado Wild and Scenic River', 21720, [-105.82, 40.66, -105.2, 40.69], 'Recreational'],
   ['Designation', 'USFS', 'WSR', 'Cache La Poudre, Colorado Wild and Scenic River', 10541, [-105.82, 40.45, -105.74, 40.66], 'Wild'],
   ['Designation', 'BLM', 'WSR', 'Rio Grande National Wild and Scenic River', 0, [-105.75, 36.993, -105.74, 36.994], 'Designated - Wild'],
-  // ---- everything below must stay out: easements, field offices, proposed wilderness, river segments only suitable or eligible, areas of
+  // ---- everything below must stay out of search (the spot card asks for the field offices, hatcheries and bases): easements, field offices, proposed wilderness, river segments only suitable or eligible, areas of
   // critical environmental concern, roadless areas, state land inside a monument, and other states
   ['Easement', 'NPS', 'RECE', 'Curecanti Easement National Recreation Area', 5000, [-107.4, 38.4, -107.3, 38.5]],
   ['Easement', 'NPS', 'NP', 'Easement National Park', 1267, [-105.6, 40.3, -105.5, 40.4]],
   ['Fee', 'BLM', 'PUB', 'Royal Gorge Field Office', 680000, [-106.5, 37.5, -103.0, 39.5]],
+  ['Fee', 'BLM', 'PUB', 'Grand Junction Field Office', 1060000, [-109.05, 38.6, -108.2, 39.7]],
+  ['Fee', 'BLM', 'PUB', 'Colorado River Valley Field Office', 505000, [-107.9, 39.3, -106.7, 39.75]],
+  ['Fee', 'FWS', 'FOTH', 'Leadville National Fish Hatchery', 3072, [-106.45, 39.2, -106.38, 39.23]],
+  ['Proclamation', 'DOD', 'MIL', 'Fort Carson', 137000, [-104.95, 38.4, -104.7, 38.76]],
+  ['Fee', 'DOD', 'MIL', 'Fee Military Land', 100, [-104.95, 38.4, -104.7, 38.76]],
   ['Designation', 'NPS', 'WSA', 'Dinosaur Proposed or Recommended Wilderness Area', 136254, [-109.05, 40.3, -108.4, 40.7]],
   ['Designation', 'BLM', 'WSR', 'Deep Creek Wild and Scenic River', 4000, [-107.3, 39.6, -107.1, 39.8], 'Suitable - Wild'],
   ['Designation', 'BLM', 'WSR', 'Blue River Wild and Scenic River', 3000, [-106.4, 39.9, -106.3, 40.0], 'Eligible - Recreational'],
@@ -235,8 +240,10 @@ function answer(url, body, {down = {}, busy, extra = {}, page} = {}) {
     if (box.length !== 4 || !box.every(Number.isFinite)) throw new Error(`not an envelope: ${q.get('geometry')}`);
     list = list.filter(x => meets(x.g, box));
   } else if (q.has('geometry')) {
-    if (q.get('geometryType') !== 'esriGeometryMultipoint') throw new Error('the page asks with one multipoint, not a call for each point');
-    const {points} = JSON.parse(q.get('geometry'));
+    // one point is a click on the map; search's points come together
+    const g = JSON.parse(q.get('geometry')), one = q.get('geometryType') === 'esriGeometryPoint';
+    if (!one && q.get('geometryType') !== 'esriGeometryMultipoint') throw new Error('the page asks with one multipoint, not a call for each point');
+    const points = one ? [[g.x, g.y]] : g.points;
     list = list.filter(x => points.some(p => holds(x.g, p)));
   }
   const out = q.get('outFields'), pick = p => out === '*' ? {...p} : Object.fromEntries(out.split(',').map(f => { if (!(f in p)) throw new Error(`no field ${f}`); return [f, p[f]]; }));

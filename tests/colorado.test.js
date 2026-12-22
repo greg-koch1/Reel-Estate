@@ -3,6 +3,7 @@
 // for a phone outside the state. Serves the site folder at https://reel.test/ with the stand-in base map tiles from make-fixtures.py.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const lands = require('./fixtures/lands.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -39,6 +40,7 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
     if (/USGSHydroCached/.test(p)) return send(route, path.join(FIX, 'hydro.png'));
     if (/elevation-tiles-prod\/terrarium/.test(p)) return send(route, path.join(FIX, 'dem.png'));
     if (/BLM_Natl_SMA_Cached_without_PriUnk\/MapServer\/1\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: [{type: 'Feature', geometry: null, properties: {ADMIN_AGENCY_CODE: 'USFS'}}]})});
+    if (/Manager_Name_PADUS\/FeatureServer\/0\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify(lands.answer(u.href, route.request().postData()).body)});
     if (/\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: []})});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
@@ -104,8 +106,11 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
     ok(within(b), `hash view ${JSON.stringify(b)}`);
   });
   await test('a click inside Colorado still opens the spot card', async () => {
+    const before = reqs.length;
     await clickAt(-105.80445, 40.62808, 12);
     await page.waitForFunction(() => /Public land/.test(document.querySelector('#r-land').innerText), null, {timeout: 15000});
+    await page.waitForFunction(() => /U\.S\. Forest Service: Comanche Peak Wilderness, Roosevelt National Forest/.test(document.querySelector('#r-land').innerText), null, {timeout: 15000});
+    ok(reqs.slice(before).filter(r => /Manager_Name_PADUS/.test(r)).length === 1, 'one question for the name');
     ok(await page.$eval('#r-wx', e => e.innerText.trim()) === 'Get Forecast', 'weather button');
     ok(!/Outside Colorado/.test(await page.$eval('#insp', e => e.innerText)), 'said outside');
   });
@@ -118,7 +123,7 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
       ok(/Outside Colorado TopoTrout maps Colorado only\. It has no land status or forecast here\./.test(t), `${where}: ${t}`);
       ok(await page.$eval('#r-land', e => e.innerText.trim()) === 'Outside Colorado' && await page.$eval('#r-wx', e => e.innerText.trim()) === 'Outside Colorado', `${where} rows: ${t}`);
       await page.waitForTimeout(300);
-      const asked = reqs.slice(before).filter(r => /SMA|LandAccess|weather\.gov/.test(r));
+      const asked = reqs.slice(before).filter(r => /SMA|LandAccess|PADUS|weather\.gov/.test(r));
       ok(!asked.length, `${where} looked up ${asked}`);
     }
   });
