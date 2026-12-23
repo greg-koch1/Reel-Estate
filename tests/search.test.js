@@ -148,7 +148,7 @@ async function test(name, fn) {
     .replace("fitBounds(b) { this.fitted = b; }", "fitBounds(b) { this.fitted = b; this.fits.push(b); }");
   const at = Date.now() - 30 * 6e4, data = fs.mkdtempSync(path.join(os.tmpdir(), 'reel-search-'));
   {
-    const {run} = await import(path.join(SITE, 'build', 'build.mjs')), respond = make(at, {extra: GOAL});
+    const {run} = await import(path.join(SITE, 'build', 'build.mjs')), respond = make(at, {extra: GOAL, th: true});
     const fetchFn = async (url, init) => {
       const a = respond(url, init && init.body), r = a || {status: 404, body: {}}, buf = r.bin ? Buffer.from(r.bin) : Buffer.from(JSON.stringify(r.body));
       return {ok: r.status === 200, status: r.status, json: async () => JSON.parse(buf.toString('utf8')), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)};
@@ -163,7 +163,7 @@ async function test(name, fn) {
   async function openData(o = {}) {
     const ctx = await browser.newContext({viewport: o.viewport || {width: 1280, height: 800}, isMobile: !!o.phone, hasTouch: !!o.phone, timezoneId: 'America/Denver'});
     await ctx.addInitScript(() => localStorage.setItem('reel-estate-v1', JSON.stringify({base: 'topo', open: {water: true}, view: {c: [-105.6, 40.4], z: 9}})));
-    const page = await ctx.newPage(), respond = make(Date.now(), {extra: GOAL}), log = {cpw: [], data: [], land: [], errors: []};
+    const page = await ctx.newPage(), respond = make(Date.now(), {extra: GOAL, th: true}), log = {cpw: [], data: [], land: [], errors: []};
     page.on('pageerror', e => log.errors.push(String(e)));
     await page.route('**/*', async route => {
       const u = route.request().url();
@@ -283,6 +283,17 @@ async function test(name, fn) {
     await fp.waitForFunction(() => !document.querySelector('#insp').hidden && /Big South Trailhead/.test(document.querySelector('#insp').innerText));
     const e = await lastEase(fp);
     ok(await isOn(fp, 'rec') && e.zoom === 14 && e.center.join() === '-105.8037,40.6268', JSON.stringify(e));
+  });
+  await test('waters.json: trailheads from the new lists are found and opened, with the agency that runs each', async () => {
+    for (const [q, name, by, more] of [['greyrock', 'Greyrock Trailhead', 'Forest Service', /status: open with reduced services · season from Mid-June/], ['bear lake', 'Bear Lake Trailhead', 'National Park Service'], ['major creek', 'Major Creek Trailhead', 'Bureau of Land Management'],
+      ['m 59 river', 'M 59 River Trail', 'Listed by USGS']]) {
+      const r = await find(fp, q);
+      ok(r.some(x => x[0] === name && x[1].startsWith(`Trailhead · ${by}`)), `${q}: ${JSON.stringify(r)}`);
+      await choose(fp, name);
+      await fp.waitForFunction(n => !document.querySelector('#insp').hidden && document.querySelector('#insp').innerText.includes(n), name);
+      const t = await fp.$eval('#insp', e => e.innerText);
+      ok(t.includes(by) && (!more || more.test(t)) && /Site page/.test(t) === (q === 'greyrock'), t);
+    }
   });
   await test('waters.json: a CPW fishing spot opens its card with the layer on', async () => {
     const r = await find(fp, 'cache la poudre river');

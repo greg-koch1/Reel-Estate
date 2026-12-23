@@ -37,7 +37,7 @@ Optional environment variables:
 |---|---|
 | `coords` | `parseCoords()` lifted out of the page: 31 coordinate formats and 18 inputs that must be rejected |
 | `cron` | the hourly Worker asks GitHub to run `pages.yml` on `main`, and fails loudly when it can't |
-| `data` | the shared `reel-data` code, every statewide data set (with the weekly `waters` set: CPW's lists asked for 2,000 at a time, pieces joined or kept apart, land tags, distance points, lake numbers in the search keys), the build's schedules and fallbacks, the command line, and the workflow file |
+| `data` | the shared `reel-data` code, every statewide data set (with the weekly `waters` set: CPW's lists asked for 2,000 at a time, pieces joined or kept apart, land tags, distance points, lake numbers in the search keys; and the trailheads added from the Forest Service's site inventory and USGS's list: names cleaned, duplicates left out, either one down), the lines trail names follow, the build's schedules and fallbacks, the command line, and the workflow file |
 | `name` | visitors see TopoTrout; the code, storage keys and site addresses stay Reel Estate |
 | `legal`, `feedback`, `about` | the menu's three dialogs, the panel footer, freshness wording, focus and keyboard handling, phone fit |
 | `rev1` | the cut-down spot card (land and weather), federal land named from the `fedland` map tiles with no question to PAD-US, the one question it asks when they can't be read, and the row without a name (none there, down, busy, slow or late), the links on land names, the menu, the first visit fitting the whole state |
@@ -49,10 +49,10 @@ Optional environment variables:
 | `prebuilt` | the page with and without the prebuilt data files gives the same map and cards; stale or bad files are ignored |
 | `snow` | the satellite snow map: shared decoding, the build's composite (checked against Pillow) and the page |
 | `colorado`, `basemaps`, `logo`, `render`, `render-rev1` | the real, self-hosted MapLibre in headless Chromium (software WebGL) with stand-in base map tiles |
-| `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, trails and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
+| `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, the one Trails layer (three sources, names on winding trails, and the live sources when the tiles can't be read) and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
 | `regs` | special fishing regulations: the parser for CPW's XML, the build's daily `regs` set (retries, the 5% and half-size limits, the kept copy), and the card a click opens, drawn from a small archive and without the tiles; see `docs/special-regulations.md` |
 | `gauge-cards` | replays real gauge cards captured by the audit; needs the `gauge-audit` branch's `audit/results` (set `AUDIT`), and prints SKIP without it |
-| `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre); wildlife links stay on `/hunt`, and older ones are sent there |
+| `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre); wildlife links stay on `/hunt`, and older ones are sent there; links to the three trail layers there used to be turn on Trails |
 | `no-map` | the plain page shown when the map can't start (no WebGL, a missing library, the Claude preview) |
 | `dev` | the development copy, dev.topotrout.com: its Wrangler environment and noindex header, the once-a-day dev run (`build/dev-daily.mjs`, against a stand-in GitHub API), and the page there (Dev badge, tab title, links copied to dev, the daily gauge update in About the data); topotrout.com unchanged |
 
@@ -66,6 +66,6 @@ The suites with the real MapLibre draw it in software, and the browser can be ha
 
 `data` runs the real build from the command line with `fixtures/no-network.mjs` loaded first, which makes every fetch fail, so the suite gives the same answer with the network on or off.
 
-## Status (December 22, 2026)
+## Status (December 23, 2026)
 
 Every suite passes with nothing skipped and no known failures, on Linux with the network on, tippecanoe 2.79.0 and the `gauge-audit` results. A full run takes about 35 minutes on 8 cores, one suite at a time.

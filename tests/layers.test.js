@@ -333,7 +333,7 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
     ok(!(await old.page.$('[data-grp="trails"], [data-grp="water"], [data-grp="char"]')), 'an old section is still in the panel');
     const shut = await old.page.$$eval('[data-grp]', s => s.map(x => `${x.dataset.grp}:${x.classList.contains('shut') ? 'shut' : 'open'}`));
     ok(shut.join(',') === 'cond:shut,fish:open,access:open,wild:shut,elev:shut', shut.join(','));
-    await old.page.click('[data-l="nps"]');
+    await old.page.click('[data-l="trails"]');
     await old.page.waitForFunction(() => /1 on/.test(document.querySelector('[data-grp="access"] .gcount').textContent));
     ok(await vis(old.page, 't-nps') === 'visible', 'National Park trails: ' + await vis(old.page, 't-nps'));
     // with no map tiles here, the trails come per tile from the GeoPlatform copy, never from the Park Service's own (shrunken) service

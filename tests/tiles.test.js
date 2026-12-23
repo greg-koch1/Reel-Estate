@@ -1,4 +1,4 @@
-// Map tiles test with the real, self-hosted MapLibre: the per-tile layers (Forest Service and Park Service trails, forest roads,
+// Map tiles test with the real, self-hosted MapLibre: the per-tile layers (trails, forest roads,
 // summer water temperature, stream steepness, native cutthroat waters) drawn from Reel Estate's PMTiles archives. Builds small
 // archives with tippecanoe from fixtures around Big South trailhead and serves them, with tiles.json, at a stand-in tiles site that
 // answers byte ranges. Checks the archives replace the per-tile queries with the same properties (labels, road classes for today,
@@ -164,13 +164,15 @@ const sourceOf = (page, id) => page.evaluate(i => { const l = window.__map.getLa
     const files = [...new Set(a.reqs.filter(r => r.host === 'greg-koch1.github.io' && r.path.endsWith('.pmtiles')).map(r => r.path))];
     ok(JSON.stringify(files) === '["/reel-estate-tiles/streams-20261207-1117.pmtiles"]', files.join());
   });
-  for (const k of ['usfs', 'nps', 'mvum', 'cutt']) await a.page.click(`[data-l="${k}"]`);
+  for (const k of ['trails', 'mvum', 'cutt']) await a.page.click(`[data-l="${k}"]`);
   await settle(a.page);
   await test('trails, forest roads and cutthroat waters come from the archives, with the live queries\' properties', async () => {
-    for (const [id, src] of [['t-usfs', 'pm-usfs/usfs'], ['t-usfs-label', 'pm-usfs/usfs'], ['t-nps', 'pm-nps/nps'], ['mvum', 'pm-mvum/mvum'], ['mvum-closed', 'pm-mvum/mvum'],
+    for (const [id, src] of [['t-usfs', 'pm-usfs/usfs'], ['t-usfs-label', 'pm-usfs/usfs-names'], ['t-nps', 'pm-nps/nps'], ['t-nps-label', 'pm-nps/nps-names'], ['t-tnm', 'pm-tnm/tnm'], ['t-tnm-label', 'pm-tnm/tnm-names'], ['mvum', 'pm-mvum/mvum'], ['mvum-closed', 'pm-mvum/mvum'],
       ['mvum-label', 'pm-mvum/mvum'], ['cutt-fill', 'pm-cutt/cutthroat'], ['cutt2-line', 'pm-cutt2/native']]) ok(await sourceOf(a.page, id) === src, `${id}: ${await sourceOf(a.page, id)}`);
     ok(JSON.stringify(await drawn(a.page, 't-usfs', 'label')) === '["Big South #944"]', `usfs labels ${JSON.stringify(await drawn(a.page, 't-usfs', 'label'))}`);
     ok(JSON.stringify(await drawn(a.page, 't-nps', 'label')) === '["Fern Lake Trail"]', 'nps label');
+    ok(JSON.stringify(await drawn(a.page, 't-tnm', 'label')) === '["Other Trail"]', 'other trail label');
+    for (const [k, n] of [['usfs', 'Big South #944'], ['nps', 'Fern Lake Trail'], ['tnm', 'Other Trail']]) ok(JSON.stringify(await drawn(a.page, `t-${k}-label`, 'label')) === JSON.stringify([n]), `${k} not named on the map: ${JSON.stringify(await drawn(a.page, `t-${k}-label`, 'label'))}`);
     ok(JSON.stringify(await drawn(a.page, 'mvum', 'c')) === '["car"]' && JSON.stringify(await drawn(a.page, 'mvum-closed', 'c')) === '["closed"]', 'road classes for today');
     ok(await along(a.page, 0.022, '#212529') > 0.05 && await along(a.page, -0.0255, '#868e96') > 0.05, 'open and closed roads not drawn in their colors');
     ok(JSON.stringify(await drawn(a.page, 'mvum', 'label')) === '["Long Draw (156)"]', `road label ${JSON.stringify(await drawn(a.page, 'mvum', 'label'))}`);
@@ -188,11 +190,11 @@ const sourceOf = (page, id) => page.evaluate(i => { const l = window.__map.getLa
     ok(!a.errors.length, a.errors.join(' | '));
   });
   await test('the (i) note names the map tiles and when the copy was made', async () => {
-    await a.page.click('[aria-controls="about-usfs"]');
-    const t = await a.page.$eval('#about-usfs', e => e.textContent);
+    await a.page.click('[aria-controls="about-trails"]');
+    const t = await a.page.$eval('#about-trails', e => e.textContent);
     ok(/Data feeds: TopoTrout map tiles · USFS trails map service/.test(t), t);
     ok(/Right now: Drawn from TopoTrout's copy, made Dec 7, 2026\./.test(t) || /Right now: Drawn from TopoTrout's copy, made Dec 7\./.test(t), t);
-    await a.page.click('[aria-controls="about-usfs"]');
+    await a.page.click('[aria-controls="about-trails"]');
   });
   await a.page.click('[data-l="ntemp"]');
   await settle(a.page);
@@ -215,13 +217,13 @@ const sourceOf = (page, id) => page.evaluate(i => { const l = window.__map.getLa
 
   for (const [name, opt] of [['no tiles.json', {noTiles: true}], ['a site that ignores byte ranges', {noRanges: true}]]) {
     const b = await open(browser, dir, manifest, opt);
-    await b.page.click('[data-l="usfs"]');
+    await b.page.click('[data-l="trails"]');
     await settle(b.page);
     await test(`with ${name}, the trails load from the Forest Service as before`, async () => {
       ok(await sourceOf(b.page, 't-usfs') === 't-usfs/', await sourceOf(b.page, 't-usfs'));
       ok(liveQueries(b.reqs).some(r => /EDW_TrailNFSPublish_01/.test(r.path)), 'no live query');
       ok(JSON.stringify(await drawn(b.page, 't-usfs', 'label')) === '["Big South #944"]', 'live label');
-      const t = await b.page.click('[aria-controls="about-usfs"]').then(() => b.page.$eval('#about-usfs', e => e.textContent));
+      const t = await b.page.click('[aria-controls="about-trails"]').then(() => b.page.$eval('#about-trails', e => e.textContent));
       ok(!/TopoTrout map tiles|Drawn from/.test(t), t);
       if (opt.noRanges) {
         // each archive is tried once and given up on (the streams archive for the rivers, the trails archive for the layer)
@@ -234,7 +236,7 @@ const sourceOf = (page, id) => page.evaluate(i => { const l = window.__map.getLa
   }
 
   const c = await open(browser, dir, manifest, {replaced: true});
-  await c.page.click('[data-l="usfs"]');
+  await c.page.click('[data-l="trails"]');
   await settle(c.page);
   await test('an archive a newer build replaced: tiles.json is read again and the tiles come from the new file', async () => {
     ok(await sourceOf(c.page, 't-usfs') === 'pm-usfs/usfs', await sourceOf(c.page, 't-usfs'));

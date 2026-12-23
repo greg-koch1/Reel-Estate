@@ -195,6 +195,14 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     const L = await open(browser, '#5.16/39/-105.55&on=hydro,hill'), z = (await state(L.page)).z;
     ok(z > 6, 'zoom ' + z); await L.ctx.close();
   });
+  await test('older links to the three trail layers turn on Trails, and a new link says trails', async () => {
+    for (const on of ['usfs', 'nps', 'other', 'nps,hydro,usfs,other,trails']) {
+      const T = await open(browser, `#12/40.6/-105.8&on=${on}`), s = await state(T.page);
+      ok(s.on === (/hydro/.test(on) ? 'hydro,trails' : 'trails') && !T.errors.length, `${on}: ${s.on} ${T.errors}`);
+      if (on === 'usfs' || /hydro/.test(on)) { const u = await copy(T.page); ok(u.endsWith(`&on=${/hydro/.test(on) ? 'trails,hydro' : 'trails'}`), u); }
+      await T.ctx.close();
+    }
+  });
   await test('plain links, odd links and later links', async () => {
     const P = await open(browser, BIG), s = await state(P.page);
     ok(s.on === 'hill,hydro' && s.z === 12.5 && s.base === 'topo', 'a plain link changed: ' + JSON.stringify(s));

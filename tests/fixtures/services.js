@@ -3,6 +3,7 @@
 // POST's form. Times are
 // relative to now and DWR's are Colorado clock times, as DWR sends them, so run browsers with timezoneId America/Denver.
 // PAD-US, CPW's properties and its lists of waters are in lands.js, and CPW's special regulations in regs.js (opts.regs). make(now, {gibs: true}) also answers NASA GIBS snow tiles, as {status, bin} with the file's bytes (see gibs.js).
+// The two lists of more trailheads answer with none unless make(now, {th: true}) asks for some (FSTH and USTH).
 const gibs = require('./gibs.js'), lands = require('./lands.js'), regs = require('./regs.js');
 const M = 6e4, H = 36e5, DAY = 864e5;
 const denParts = ms => Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'})
@@ -110,6 +111,24 @@ function make(now = Date.now(), opts = {}) {
     {g: pt(-105.7, 40.65), p: {Name: 'Forest camp', Manager: 'USFS', Display: 'Y'}},
     {g: pt(-105.2, 40.5), p: {Name: 'Hidden camp', Manager: 'CPW', Display: 'N'}}
   ];
+  // more trailheads, about 111 m to each 0.001° of latitude: the Forest Service's site inventory, then USGS's list
+  const fsTh = (x, y, name, o = {}) => ({g: pt(x, y), p: {public_site_name: name, site_name: 'X', site_type: 'TRAILHEAD', seasonal_operational_status: 'OPEN', open_season: null, usda_portal_url: null, ...o}});
+  const FSTH = opts.th ? [
+    fsTh(-105.8037, 40.6273, 'Big South Trailhead (#944)'), // 56 m from the one on the current list
+    fsTh(-105.8037, 40.6300, 'BIG SOUTH TH'), // 356 m from it, the same name
+    fsTh(-105.8037, 40.6240, 'Peterson Lake Trailhead'), // 311 m from it, another name
+    fsTh(-105.2833, 40.695, 'Greyrock Trailhead (#946)/Greyrock Meado', {seasonal_operational_status: 'OPEN WITH REDUCED SERVICES', open_season: 'Mid-June ', usda_portal_url: 'https://www.fs.usda.gov/r02/arp/recreation/greyrock-trailhead'}),
+    fsTh(-105.6975, 40.6497, null, {site_name: 'BROWNS LAKE', open_season: 'Open year-round ', usda_portal_url: 'javascript:alert(1)'}),
+    fsTh(-105.5, 40.5, ' ', {site_name: 'Unnamed'})
+  ] : [];
+  const usTh = (x, y, NAME, by) => ({g: pt(x, y), p: {NAME, SOURCE_ORIGINATOR: by}});
+  const USTH = opts.th ? [
+    usTh(-105.2836, 40.6955, 'Greyrock TH', 'Department of the Interior, Bureau of Land Management'), // the Forest Service's, listed again
+    usTh(-105.6455, 40.3125, 'Bear Lake TH', 'Department of the Interior, National Park Service, Intermountain Region'),
+    usTh(-108.7, 39.325, 'MAJOR CREEK Trailhead', 'Department of the Interior, Bureau of Land Management'),
+    usTh(-105.1, 39.8, 'M 59 River Trail', 'U.S. Geological Survey'),
+    usTh(-105.2, 39.9, 'Refuge Loop Trailhead', 'U.S. Fish and Wildlife Service - Transportation Program')
+  ] : [];
   const FIRE_H = [
     {g: sq(-105.35, 40.62, 0.08), p: {INCIDENT: 'HIGH PARK', FIRE_YEAR_INT: 2012, GIS_ACRES: 87415}},
     {g: sq(-105.82, 40.62, 0.12), p: {INCIDENT: 'CAMERON PEAK', FIRE_YEAR_INT: 2020, GIS_ACRES: 200000}}
@@ -203,6 +222,9 @@ function make(now = Date.now(), opts = {}) {
     // Forest Service recreation sites (two pages) and CPW campgrounds
     if (/EDW_RecreationOpportunities_01\/MapServer\/0\/query/.test(u)) return down.rec ? fail() : /resultOffset=2/.test(u) ? json(fcol(REC2)) : json(fcol(REC1, {exceededTransferLimit: true}));
     if (/BaseData2025\/MapServer\/5\/query/.test(u)) return down.camp ? fail() : json(fcol(CAMP));
+    // more trailheads: only for the questions the page asks, so a changed filter shows up here
+    if (/EDW_RecInfraRecreationSites_02\/MapServer\/0\/query/.test(u)) return down.fsth ? fail() : /where=site_type='TRAILHEAD'&/.test(u) ? json(fcol(FSTH)) : null;
+    if (/structures\/MapServer\/61\/query/.test(u)) return down.usth ? fail() : /where=source_originator <> 'USDA, Forest Service'&/.test(u) ? json(fcol(USTH)) : null;
     // fire perimeters
     if (/InterAgencyFirePerimeterHistory_All_Years_View\/FeatureServer\/0\/query/.test(u)) return down.fire ? fail() : json(fcol(FIRE_H));
     if (/WFIGS_Interagency_Perimeters\/FeatureServer\/0\/query/.test(u)) return down.fire ? fail() : json(fcol(FIRE_N));
@@ -231,7 +253,7 @@ function make(now = Date.now(), opts = {}) {
 function service(url) {
   const u = decodeURIComponent(url);
   for (const [name, re] of [['usgs', /api\.waterdata\.usgs\.gov/], ['dwr', /dwr\.state\.co\.us/], ['nwps-list', /nwps\/v1\/gauges\?/], ['nwps', /api\.water\.noaa\.gov/], ['snotel', /awdbRestApi/],
-    ['rec', /EDW_RecreationOpportunities|BaseData2025\/MapServer\/5/], ['fire', /FirePerimeter|WFIGS/], ['cutt', /CPWHPHAquaticData.*returnCentroid/], ['spots', /NonDisplay2025\/MapServer\/0\//],
+    ['rec', /EDW_RecreationOpportunities|BaseData2025\/MapServer\/5|EDW_RecInfraRecreationSites|structures\/MapServer\/61/], ['fire', /FirePerimeter|WFIGS/], ['cutt', /CPWHPHAquaticData.*returnCentroid/], ['spots', /NonDisplay2025\/MapServer\/0\//],
     ['gold', /FishingInfo2025\/MapServer\/3[45]\//], ['regs', /IdentifyFishingRegsDB|returnDistinctValues/], ['closures', /Drought_Related_Fishing_Regulations/], ['ans', /ANS_MasterList|wader_updated/], ['gibs', /gibs\.earthdata\.nasa\.gov/], ['gnis', /geonames\/MapServer/], ['padus', /Manager_Name_PADUS/], ['cpwland', /LandAccess2025\/MapServer\/0\/query$/]]) if (re.test(u)) return name;
   return null;
 }
