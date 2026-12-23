@@ -9,7 +9,7 @@ The tests aren't part of the published site. The workflow only copies `index.htm
 - Node 22 or later (the workflow builds with Node 24).
 - Playwright and its Chromium: `cd tests && npm install && npx playwright install chromium`.
 - Python 3 with Pillow and NumPy (`pip install pillow numpy pyyaml`). `make-fixtures.py` makes the stand-in map tiles the first time a browser test needs them, `snow.test.js` uses Pillow to check PNGs independently, and `data.test.js` reads the workflow with PyYAML.
-- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays`, `tiles` and the map checks in `regs`. The first three, and that part of `regs`, print SKIP without it. To build it: `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
+- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays`, `tiles` and the map checks in `regs`. The first three, and that part of `regs`, print SKIP without it. To build it (with a C++ compiler and the SQLite and zlib headers): `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
 
 ## Running
 
@@ -19,7 +19,7 @@ SUITES="name search" sh tests/run-all.sh
 node tests/search.test.js           # one suite
 ```
 
-Each suite prints PASS or FAIL for every check and exits non-zero if one failed. The suites set the Colorado time zone where it matters (DWR sends Colorado clock times without an offset); `run-all.sh` also sets `TZ=America/Denver`.
+Each suite prints PASS or FAIL for every check, or SKIP when something it needs is missing, and exits non-zero if a check failed. `run-all.sh` ends with the suites that failed and the ones that printed SKIP; it says "All suites passed" only when nothing was skipped. The suites set the Colorado time zone where it matters (DWR sends Colorado clock times without an offset); `run-all.sh` also sets `TZ=America/Denver`.
 
 Optional environment variables:
 
@@ -29,7 +29,7 @@ Optional environment variables:
 | `PLAYWRIGHT` | `playwright` (from `tests/node_modules`) | path to another Playwright install |
 | `CHROME` | Playwright's own Chromium | path to a Chrome or Chromium binary |
 | `TIPPECANOE` | `tippecanoe` on the PATH | path to tippecanoe |
-| `AUDIT` | `audit/results` in the repository | the gauge audit results, for `gauge-cards` |
+| `AUDIT` | `audit/results` in the repository | the gauge audit results, for `gauge-cards`. They are on the `gauge-audit` branch: `git worktree add --detach ../gauge-audit origin/gauge-audit`, then `AUDIT=<that folder>/audit/results` |
 
 ## The suites
 
@@ -60,28 +60,12 @@ Optional environment variables:
 
 Screenshots the browser tests take are written next to them in `tests/` and ignored by git.
 
-## Status (December 21, 2026)
+The keystroke check in `search` doesn't depend on how busy the computer is: it times a fixed piece of work (strings, sorting, 30 elements laid out) in the same slowed-down browser before and after the keystrokes, and allows 50 ms where that work takes 45 ms, more or less in proportion. A run that fails is measured once more.
 
-With search faster (matches looked for from the start of a word, typing on looking only at the last matches, typos looked up once a word, rows out of the list's view not laid out, the weekly copies loaded once the map settles), every check in `search`, `lands`, `name`, `about`, `colorado`, `coords` and `regs` passes. `data` fails its command-line check (it expects the services to be out of reach), as before. `link` fails two checks ("gauges loaded" and "after a reload") on that computer, and fails them the same way with the page from before the change.
+The suites with the real MapLibre draw it in software, and the browser can be half a minute behind the page when many frames are queued. `idle()` in `fixtures/idle.js` waits until the map has finished and its frames are drawn; use it before a screenshot, a click or a look at what the map shows, instead of a fixed wait. `link` can't always use it, since MapLibre never finishes when a picture fails, so it waits for the gauges and the address instead. The first frame can also hold the page still for 20 s, long enough for the page's own time limits to run out on answers it already has (it then does without its map tiles), so `unhurried()` in the same file makes those limits ten times as long in these suites.
 
-The keystroke check in `search` no longer depends on how busy the computer is: it times a fixed piece of work (strings, sorting, 30 elements laid out) in the same slowed-down browser before and after the keystrokes, and allows 50 ms where that work takes 45 ms, more or less in proportion. On a quiet computer search averaged about 0.4 times the fixed work, and with every core kept busy by another program, 0.56 times. A run that fails is tried once more. Its rows are read with textContent: innerText skips the rows scrolled out of the list's view, which aren't drawn.
-
-## Status (December 20, 2026)
-
-With CPW's waters as a weekly file and the new matching, every check in `name`, `about`, `search` and `lands` passes, and so do the new `waters` checks in `data`. Run on a Linux computer with numpy and Pillow added by hand and no tippecanoe (`roads`, `overlays`, `tiles` and part of `regs` print SKIP). `data` (its command-line check, which expects the services to be out of reach), `basemaps` (credits, Satellite's names loading, the weekly names drawn) and `render` (the elk hatching on both base maps) fail there the same way on `dev` without the change. `render`'s check of the page opened from disk failed in one run and passed in another. Three expectations in `lands` changed with the new order of matches: "blue lake" lists every Blue Lake before Blue Lake Upper (a whole name before one that starts with it), and "south boulder" also lists South Fork Middle Boulder Creek (every word typed, in another order).
-
-The keystroke check in `search` (a 390 px phone with the CPU 4x slower, 15,000 made-up waters, 6,000 places and 1,500 lands) passes on its average and median. Its slowest keystrokes, the first three letters of a common word and lists filled by typos, take 100 to 180 ms there.
+`data` runs the real build from the command line with `fixtures/no-network.mjs` loaded first, which makes every fetch fail, so the suite gives the same answer with the network on or off.
 
 ## Status (December 22, 2026)
 
-With federal land named on the spot card, every check in `rev1`, `colorado` and `render-rev1` passes, and so does everything else that passed before it. `data` (its command-line check, which passes with the network off), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (two checks, which pass with its 1.6 s waits raised to 12 s) had failures on that computer, the same ones with and without the change. `render` (without `vendor/`) failed in the full run and passed on a re-run.
-
-December 19, 2026: with search results nearest first and narrowed by county or public land, every check in `search` and `lands` passes, and so does everything else that passed before it. `data`, `basemaps` (two checks of Satellite's names) and `render` (the elk hatching on both base maps) had failures on that computer, the same ones with and without the change. `link`, `colorado` (the locate button) and `render` (without `vendor/`) each failed a check in one full run and passed in another or on a re-run.
-
-Earlier the same day, with the special regulations card, every check in the new `regs` suite passes, and so does everything else that passed before it. `data`, `basemaps`, `render` (the elk hatching) and `link` had failures on that computer, with and without the change. `link` passes in full with its 1.6 s waits raised to 12 s, so those two checks only show a slow computer. `logo` timed out on a screenshot in the full run and passed on a re-run.
-
-Earlier the same day, with public land in the search box, every check in the new `lands` suite passes, and so does everything else that passed before it. Five suites had failures on that computer, the same ones with and without the change: `data` (its command-line check expects the services to be out of reach, and they weren't), `colorado` (the locate button outside Colorado), `basemaps` (two checks of Satellite's names), `render` (the elk hatching on both base maps) and `link` (opening a link with everything on, and a reload). `logo` can time out on a screenshot under load and passes on a re-run.
-
-December 17, 2026: on the `dev` branch, with the Wildlife section moved to `/hunt` (`layers` and `render` now run there), every suite that ran passes: all but `roads`, `overlays` and `tiles` (no tippecanoe in that workspace) and `gauge-cards` (no audit results). `link`, `no-map` and `dev` are now part of `run-all.sh`.
-
-December 13, 2026: every suite passed against `main`, with `gauge-cards` run against the `gauge-audit` branch's results. `roads` can fail its zoom-13 shield check once under load and passes on a re-run.
+Every suite passes with nothing skipped and no known failures, on Linux with the network on, tippecanoe 2.79.0 and the `gauge-audit` results. A full run takes about 35 minutes on 8 cores, one suite at a time.
