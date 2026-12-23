@@ -153,7 +153,7 @@ dialog.tp{width:min(94vw,560px)}
 .mk.ntemp{border:0;background:linear-gradient(90deg,#2c5aa0,#4a9fd8,#3fae6a,#f0a32a,#d1495b) center/100% 4px no-repeat}
 .mk.slope{border:0;background:linear-gradient(90deg,#2b6cb0 0 25%,#2f9e44 25% 50%,#f59f00 50% 75%,#a61e4d 75%) center/100% 4px no-repeat}
 .mk.burn{background:rgba(201,42,42,.2);border-color:#c92a2a}
-.mk.mvum{border:0;background:linear-gradient(#212529,#212529) center/100% 3px no-repeat}
+.mk.mvum{border:0;background:linear-gradient(#212529,#212529) center/100% 3px no-repeat,linear-gradient(#fff,#fff) center/100% 7px no-repeat}
 .mk.gold{border:0;background:linear-gradient(#f2c230,#f2c230) center/100% 5px no-repeat}
 .mk.regs{border:0;background:repeating-linear-gradient(90deg,#8e44ad 0 4px,transparent 4px 7px) center/100% 3px no-repeat}
 .mk.spot{border:0;background:radial-gradient(circle,#fff 0 3px,#0b7a5a 3.5px 5.5px,transparent 6px)}
@@ -243,6 +243,9 @@ body.nomap>:not(.fatal){display:none!important}
 .chip i{display:inline-block;width:16px;height:4px;border-radius:2px;background:var(--c)}
 .chip i.dash{background:repeating-linear-gradient(90deg,var(--c) 0 5px,transparent 5px 8px)}
 .chip i.dots{background:repeating-linear-gradient(90deg,var(--c) 0 2px,transparent 2px 4px)}
+/* roads have the white edge they have on the map, so the black one shows on the dark panel */
+.roads .chip i{margin:0 2px;box-shadow:0 0 0 2px #fff}
+.roads .chip i.dash,.roads .chip i.dots{background-color:#fff}
 .b.bad{background:#fde2e1;border-color:#f1a7a3;color:#8a1c14}
 .b.fire{background:#fde8dc;border-color:#f2b38f;color:#7a2e0b}
 .chip i.band{height:8px;opacity:.7}
@@ -434,10 +437,10 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div id="landrows"></div>
           <div id="landpics" hidden><div class="key" data-leg="land"></div><div class="key" data-leg="cpw"></div></div>
         </div>
-        <label class="it"><input type="checkbox" data-l="mvum"><i class="mk mvum"></i><span>Forest roads open today</span><em data-note="mvum"></em></label>
+        <label class="it"><input type="checkbox" data-l="mvum"><i class="mk mvum"></i><span>Forest roads</span><em data-note="mvum"></em></label>
         <div data-key="mvum" hidden>
-          <div class="key"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High-clearance only</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed today</span></div>
-          <p class="cap">Forest Service Motor Vehicle Use Map, with today's dates applied.</p>
+          <div class="key roads"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High clearance</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed by date</span><span class="chip"><i style="--c:#7950b2"></i>Dates not listed</span></div>
+          <p class="cap">Colored by the Forest Service's legal open dates for today. Snow, gates and washouts can differ.</p>
         </div>
         <label class="it"><input type="checkbox" data-l="trails"><i class="mk trails"></i><span>Trails</span><em data-note="trails"></em></label>
         <label class="it"><input type="checkbox" data-l="rec"><i class="mk rec"></i><span>Trailheads, parking and campgrounds</span><em data-note="rec"></em></label>
@@ -986,6 +989,62 @@ var ReelData = (function () {
   function trailLabel(name, no) {
     const n = cleanTxt(name), num = cleanTxt(no);
     return [NONAME.test(n) || /^\d+$/.test(n) && (!num || n === num) ? '' : titleCase(n), num ? `#${num}` : /^\d+$/.test(n) ? `#${n}` : ''].filter(Boolean).join(' ');
+  }
+
+  // ---------- Forest Service roads: the legal open dates on the Motor Vehicle Use Map (MVUM). National: every forest is in one service ----------
+  // the live service is asked for the same as the tiles build asks (reel-estate-tiles, build/tiles.mjs; change them together). The filter leaves
+  // out an old copy of some roads that the service held in December 2026, with other dates, drawn over the current ones
+  const MVUMWHERE = "securityid IS NULL OR securityid <> 'clrd'";
+  const MVUMFIELDS = 'objectid,name,id,symbol,mvum_symbol_name,seasonal,passengervehicle,passengervehicle_datesopen,highclearancevehicle,highclearancevehicle_datesopen,' +
+    'atv,atv_datesopen,motorcycle,motorcycle_datesopen,operationalmaintlevel,surfacetype,sbs_symbol_name,districtname,forestname,securityid';
+  // each forest's own page of current conditions, by its name in the service. Linked, never read: some are months old. A forest that isn't
+  // here gets no link
+  const FORESTPAGES = {
+    'Arapaho and Roosevelt National Forests': 'https://www.fs.usda.gov/r02/arp/conditions',
+    'Carson National Forest': 'https://www.fs.usda.gov/r03/carson/conditions',
+    'Grand Mesa, Uncompahgre and Gunnison National Forests': 'https://www.fs.usda.gov/r02/gmug/conditions',
+    'Manti-La Sal National Forest': 'https://www.fs.usda.gov/r04/manti-lasal/conditions',
+    'Medicine Bow-Routt National Forest': 'https://www.fs.usda.gov/r02/mbrtb/conditions',
+    'Pike and San Isabel National Forests': 'https://www.fs.usda.gov/r02/psicc/conditions',
+    'Rio Grande National Forest': 'https://www.fs.usda.gov/r02/riogrande/conditions',
+    'San Juan National Forest': 'https://www.fs.usda.gov/r02/sanjuan/conditions',
+    'White River National Forest': 'https://www.fs.usda.gov/r02/whiteriver/conditions'};
+  const mvumTxt = v => String(v == null ? '' : v).trim();
+  // "05/17-02/29" or "01/01-03/14,05/16-12/31" as [month, day, month, day] each. Two that meet at New Year are one season
+  function roadDates(s) {
+    const out = [...mvumTxt(s).matchAll(/(\d{1,2})\s*\/\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\/\s*(\d{1,2})/g)].map(m => m.slice(1).map(Number)).filter(([a, b, c, d]) => a >= 1 && a <= 12 && c >= 1 && c <= 12 && b >= 1 && b <= 31 && d >= 1 && d <= 31);
+    const i = out.findIndex(r => r[2] === 12 && r[3] === 31), j = out.findIndex(r => r[0] === 1 && r[1] === 1);
+    if (i >= 0 && j >= 0 && i !== j) { out[i] = [out[i][0], out[i][1], out[j][2], out[j][3]]; out.splice(j, 1); }
+    return out;
+  }
+  // What the map says about a road on a day ({m, d}). For each kind of vehicle it names: when it is open, and its state that day (open, closed,
+  // or nodates: marked open on a seasonal road, with no dates). c is the road's class:
+  //   car, hc: open to street-legal vehicles, on a road kept up for cars or only for high clearance. The passenger-car and high-clearance
+  //     entries must both be open, since they disagree on some roads
+  //   nodates: nobody can say from the map; ohv: only ATVs or motorcycles are in season; closed
+  // street is the entries that decide for street-legal vehicles. On a road open to all vehicles (symbols 1 and 2) that has only the ATV and
+  // motorcycle entries, it is those (lent)
+  function roadOn(p, day) {
+    const sym = mvumTxt(p.symbol), read = v => {
+      const s = mvumTxt(p[v]), when = roadDates(p[`${v}_datesopen`]);
+      if (!/^(open|y(es)?)$/i.test(s)) return null;
+      return {when, state: when.length ? (shutOn(when, day) ? 'open' : 'closed') : ['2', '4', '12'].includes(sym) ? 'nodates' : 'open'};
+    };
+    const car = read('passengervehicle'), hc = read('highclearancevehicle'), atv = read('atv'), moto = read('motorcycle');
+    const small = [atv, moto].filter(Boolean), is = (list, st) => list.some(v => v.state === st);
+    let street = [car, hc].filter(Boolean);
+    const lent = !street.length && small.length > 0 && (sym === '1' || sym === '2');
+    if (lent) { const dated = small.filter(v => v.when.length); street = dated.length ? dated : small; }
+    const st = is(street, 'closed') ? 'closed' : is(street, 'nodates') ? 'nodates' : street.length ? 'open' : '';
+    const c = st === 'open' ? (/^2/.test(mvumTxt(p.operationalmaintlevel)) || /not maintained for passenger car/i.test(mvumTxt(p.sbs_symbol_name)) ? 'hc' : 'car')
+      : st === 'nodates' ? 'nodates' : is(small, 'open') ? 'ohv' : st === 'closed' || (small.length && !is(small, 'nodates')) ? 'closed' : 'nodates';
+    return {c, car, hc, atv, moto, street, lent};
+  }
+  // a road's label: its name in title case and its number, which the service often writes with a ".0"
+  function roadLabel(p) {
+    const nm = capsFix(p.name), id = mvumTxt(p.id).replace(/\.0+$/, '');
+    if (!nm) return id ? `Forest road ${id}` : '';
+    return id && !nm.includes(id) ? `${nm} (${id})` : nm;
   }
   // trailheads, day-use sites, fishing sites, boat launches and campgrounds: Forest Service recreation sites plus CPW campgrounds, and the
   // trailheads those leave out, from the Forest Service's site inventory and USGS's list of the other agencies' trailheads
@@ -2523,7 +2582,7 @@ var ReelData = (function () {
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, FEDLAND, STATES, inState, stateAt, regKey, cpwRules, regs, seasonRule, seasonal, stateDay, shutOn, placeList, gnisQ, names,
+    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, MVUMWHERE, MVUMFIELDS, FORESTPAGES, roadDates, roadOn, roadLabel, burns, cutt, closures, ans, FEDLAND, STATES, inState, stateAt, regKey, cpwRules, regs, seasonRule, seasonal, stateDay, shutOn, placeList, gnisQ, names,
     PADUS_WHERE, PADUS_SPOT, spotLand, unitsAt, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
@@ -2714,10 +2773,7 @@ function start() {
   const MMDD = `${pad2(NOW.getMonth() + 1)}-${pad2(NOW.getDate())}`;
   const TODAY = NOW.toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const CUM = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-  const doy = (m, d) => CUM[clamp(m, 1, 12) - 1] + d;
-  const TODAY_DOY = doy(NOW.getMonth() + 1, NOW.getDate());
-  const doyTxt = n => { let m = 11; while (m > 0 && CUM[m] >= n) m--; return `${MON[m]} ${n - CUM[m]}`; };
+  const TODAY_MD = {y: YEAR, m: NOW.getMonth() + 1, d: NOW.getDate()};
   const dateTxt = s => { const [, m, d] = String(s).slice(0, 10).split('-').map(Number); return m ? `${MON[m - 1]} ${d}` : ''; };
   const ordinal = n => { const v = Math.round(n), s = ['th', 'st', 'nd', 'rd'], m = v % 100; return v + (s[(m - 20) % 10] || s[m] || s[0]); };
 
@@ -2869,8 +2925,9 @@ function start() {
   const slopeCol = s => s < 0.005 ? '#2b6cb0' : s < 0.02 ? '#2f9e44' : s < 0.04 ? '#f59f00' : '#a61e4d';
   const BURNCOL = {b0: '#c92a2a', b1: '#e8590c', b2: '#9c6644'};
   const burnExpr = ['match', ['get', 'c'], 'b0', BURNCOL.b0, 'b1', BURNCOL.b1, BURNCOL.b2];
-  const MVUMCOL = {car: '#212529', hc: '#8d5a2b', ohv: '#8d5a2b', closed: '#868e96', unk: '#adb5bd'};
-  const ROADTXT = {car: 'Open to cars today', hc: 'High-clearance vehicles only today', ohv: 'Only ATVs and motorcycles today', closed: 'Closed to motor vehicles today', unk: 'Vehicle rules not coded on the map'};
+  const MVUMCOL = {car: '#212529', hc: '#8d5a2b', ohv: '#8d5a2b', closed: '#868e96', nodates: '#7950b2'};
+  // a road's class on its card
+  const ROADBADGE = {car: ['ok', 'Open by date'], hc: ['ok', 'Open by date'], ohv: ['', 'ATV or motorcycle only'], closed: ['bad', 'Closed by date'], nodates: ['', 'Dates not listed']};
   const REC = {th: {col: '#8a4b14', label: 'Trailhead'}, day: {col: '#495057', label: 'Day use or parking'}, fish: {col: '#1769aa', label: 'Fishing site'}, boat: {col: '#0b7285', label: 'Boat launch'}, camp: {col: '#2f6b45', label: 'Campground'}};
   const CUTCOL = {ct: '#c2255c', ctLine: '#a61e4d', ns: '#f06595'};
   const SNOWRAMP = ['#a5d8ff', '#4dabf7', '#1971c2'];
@@ -3209,7 +3266,7 @@ function start() {
     {id: 'clos-line', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['==', ['get', 'c'], 'm']], layout: {...vis('clos-line'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': CLOSCOL.m, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7]}},
     {id: 'clos-vol', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['!=', ['get', 'c'], 'm']], layout: {...vis('clos-vol'), 'line-join': 'round'}, paint: {'line-color': CLOSCOL.v, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7], 'line-dasharray': [1.6, 1]}},
     {id: 'mvum-case', type: 'line', source: 'mvum', minzoom: 10, layout: {...vis('mvum-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.8, 14, 5.2, 17, 8]}},
-    {id: 'mvum', type: 'line', source: 'mvum', minzoom: 10, filter: ['match', ['get', 'c'], ['car', 'hc', 'unk'], true, false], layout: {...vis('mvum'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ['match', ['get', 'c'], 'car', MVUMCOL.car, 'hc', MVUMCOL.hc, MVUMCOL.unk], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6]}},
+    {id: 'mvum', type: 'line', source: 'mvum', minzoom: 10, filter: ['match', ['get', 'c'], ['car', 'hc', 'nodates'], true, false], layout: {...vis('mvum'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ['match', ['get', 'c'], 'car', MVUMCOL.car, 'hc', MVUMCOL.hc, MVUMCOL.nodates], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6]}},
     {id: 'mvum-ohv', type: 'line', source: 'mvum', minzoom: 10, filter: ['==', ['get', 'c'], 'ohv'], layout: {...vis('mvum-ohv'), 'line-join': 'round'}, paint: {'line-color': MVUMCOL.ohv, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6], 'line-dasharray': [2.4, 1.4]}},
     {id: 'mvum-closed', type: 'line', source: 'mvum', minzoom: 10, filter: ['==', ['get', 'c'], 'closed'], layout: {...vis('mvum-closed'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': MVUMCOL.closed, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6], 'line-dasharray': [0.1, 2]}},
     {id: 't-tnm-pic', type: 'raster', source: 't-tnm-pic', layout: vis('t-tnm-pic')},
@@ -3389,13 +3446,12 @@ function start() {
   }
 
   // ---------- vector layers fetched per map tile: trails, forest roads, stream temperature and steepness ----------
-  const MVUM_FIELDS = 'objectid,name,id,symbol,mvum_symbol_name,seasonal,passengervehicle,passengervehicle_datesopen,highclearancevehicle,highclearancevehicle_datesopen,atv,atv_datesopen,motorcycle,motorcycle_datesopen';
   const VEC = {
     usfs: {z: 10, min: 10.5, lay: 'trails', src: 't-usfs', url: `${SVC.usfs}/0/query`, fields: 'objectid,trail_name,trail_no', where: RD.TRAILWHERE.usfs, off: 0.00004, props: p => ({label: RD.trailLabel(p.trail_name, p.trail_no)})},
     nps: {z: 10, min: 10.5, lay: 'trails', src: 't-nps', url: `${SVC.nps}/0/query`, fields: 'OBJECTID,TRLNAME', off: 0.00004, props: p => ({label: p.trlname || ''})},
     // no url: drawn from the archive, whose names are already cleaned, or as USGS's picture (t-tnm-pic)
     tnm: {min: TNMZOOM, lay: 'trails', src: 't-tnm', props: p => ({label: p.name || ''})},
-    mvum: {z: 10, min: 10, src: 'mvum', url: `${SVC.mvum}/1/query`, fields: MVUM_FIELDS, off: 0.00004, props: p => ({c: roadClass(p), label: roadName(p)})},
+    mvum: {z: 10, min: 10, src: 'mvum', url: `${SVC.mvum}/1/query`, fields: RD.MVUMFIELDS, where: RD.MVUMWHERE, off: 0.00004, props: p => ({...p, c: RD.roadOn(p, TODAY_MD).c, label: RD.roadLabel(p)})},
     ntemp: {z: 10, min: 10, src: 'ntemp', url: `${SVC.norwest}/2/query`, fields: 'objectid,s1_93_11', where: 's1_93_11 > -50', off: 0.0001,
       props: p => { const c = Number(p.s1_93_11); return Number.isFinite(c) && c > -50 ? {tf: Math.round((c * 1.8 + 32) * 10) / 10} : null; }},
     slope: {z: 11, min: 11, src: 'slope', url: `${SVC.hr}/3/query`, fields: 'OBJECTID,slope', where: 'slope >= 0 AND (gnis_name IS NOT NULL OR streamorde >= 3)', off: 0.00005,
@@ -3789,30 +3845,6 @@ function start() {
     }
   }
 
-  // ---------- Forest Service road rules for today (MVUM) ----------
-  const isOpenVal = v => /open|^y(es)?$/i.test(String(v == null ? '' : v).trim());
-  function ranges(s) {
-    const out = [], re = /(\d{1,2})\s*\/\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\/\s*(\d{1,2})/g;
-    let m;
-    while ((m = re.exec(String(s || '')))) out.push([doy(+m[1], +m[2]), doy(+m[3], +m[4])]);
-    return out;
-  }
-  const inRange = (d, [a, b]) => a <= b ? d >= a && d <= b : d >= a || d <= b;
-  const openToday = (v, dates) => { if (!isOpenVal(v)) return false; const r = ranges(dates); return !r.length || r.some(x => inRange(TODAY_DOY, x)); };
-  const VEH = [['passengervehicle', 'cars'], ['highclearancevehicle', 'high-clearance vehicles'], ['atv', 'ATVs'], ['motorcycle', 'motorcycles']];
-  function roadClass(p) {
-    if (!VEH.some(([f]) => String(p[f] == null ? '' : p[f]).trim())) return 'unk';
-    if (openToday(p.passengervehicle, p.passengervehicle_datesopen)) return 'car';
-    if (openToday(p.highclearancevehicle, p.highclearancevehicle_datesopen)) return 'hc';
-    if (openToday(p.atv, p.atv_datesopen) || openToday(p.motorcycle, p.motorcycle_datesopen)) return 'ohv';
-    return 'closed';
-  }
-  function roadName(p) {
-    const nm = capsFix(p.name), id = String(p.id == null ? '' : p.id).trim();
-    if (!nm) return id ? `Forest road ${id}` : '';
-    return id && !nm.includes(id) ? `${nm} (${id})` : nm;
-  }
-  const datesTxt = s => ranges(s).map(([a, b]) => (a === 1 && b === 365) ? 'all year' : `${doyTxt(a)}–${doyTxt(b)}`).join(', ');
   function syncUI() {
     for (const sec of $$('[data-grp]')) {
       const g = sec.dataset.grp, n = Object.keys(LAY).filter(k => LAY[k].g === g && st.l[k]).length, cb = $('[data-g]', sec);
@@ -4073,7 +4105,7 @@ function start() {
       live: () => landSplit() ? '' : "TopoTrout's copy didn't load, so the map shows BLM's and CPW's own pictures. They use the agencies' colors, include land that is closed to the public, and can't be switched one kind at a time."},
     mvum: {what: "Forest Service roads and the vehicles allowed on each one today, from Motor Vehicle Use Map (MVUM) data. The map applies today's date to each road's seasonal open dates.",
       src: [['Forest Service Motor Vehicle Use Maps', 'https://www.fs.usda.gov/r02/maps-guides/motor-vehicle-use-maps']], feeds: [['USFS MVUM map service', SVC.mvum]],
-      upd: 'The Forest Service updates MVUMs about once a year.', note: "Roads that aren't on the MVUM are closed to public motor vehicles. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
+      upd: 'Each forest updates its own maps, some yearly and some less often.', note: "Only Forest Service roads are shown. County roads, highways and BLM roads aren't drawn and may be open. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
     rec: {what: 'Trailheads, day-use and parking areas, fishing sites, boat launches and campgrounds from the Forest Service recreation database, campgrounds from the CPW Fishing Atlas, and more trailheads from the Forest Service site inventory and the USGS National Map, which lists those of BLM, the Park Service, the Fish and Wildlife Service and others.',
       src: [ATLAS, ['USGS National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map']], feeds: [['USFS recreation sites service', SVC.rec], ['USFS recreation site inventory', `${SVC.fsth}/0`], ['The National Map trailheads', `${SVC.usth}/61`], ['CPW campgrounds service', SVC.base]],
       upd: 'Status and seasons are as each agency publishes them. TopoTrout refreshes its copy daily.', note: "Open or closed status can lag behind what's on the ground. A trailhead marked \"Listed by USGS\" isn't run by USGS; its list doesn't say who runs it.",
@@ -4814,7 +4846,7 @@ function start() {
   function inspect(ll, feat, hits) {
     const t = ++tok;
     lastLL = ll;
-    cardOf = feat && feat.layer ? feat.layer.id : '';
+    cardOf = feat && feat.layer ? cardId(feat.layer.id) : '';
     map.getSource('pin').setData(fc([{type: 'Feature', geometry: {type: 'Point', coordinates: [ll.lng, ll.lat]}, properties: {}}]));
     hlStream = []; hlTrail = []; setHL();
     $('#insp').hidden = false;
@@ -5050,6 +5082,37 @@ function start() {
     else if (owner[id] === 'closures') closureCard(hits || [f]);
     else if (id === 'ans') ansCard(ansPts[p.i]);
     else if (id === 'ans-wash') washCard(washes[p.i]);
+    else if (isRoad(f)) roadCard(p);
+  }
+  // A Forest Service road: its open dates and what they say about today, in the map's terms (see RD.roadOn). A road's class moves it from one
+  // style layer to another as the dates pass, so a link names them all by the first (cardId)
+  const ROADLAY = ['mvum', 'mvum-ohv', 'mvum-closed'], isRoad = f => ROADLAY.includes(f.layer.id), cardId = id => ROADLAY.includes(id) ? 'mvum' : id;
+  const roadDay = (m, d) => m === 2 && d === 29 ? 'end of Feb' : `${MON[m - 1]} ${d}`;
+  const roadWhen = v => v.when.length ? v.when.map(([a, b, c, d]) => a === 1 && b === 1 && c === 12 && d === 31 ? 'all year' : `${roadDay(a, b)}–${roadDay(c, d)}`).join(', ')
+    : v.state === 'open' ? 'all year' : '';
+  const ROADSTATE = {open: 'open by date today', closed: 'closed by date today', nodates: 'dates not listed'};
+  function roadCard(p) {
+    const R = RD.roadOn(p, TODAY_MD), row = (...t) => h('div', {class: 's'}, ...t), rows = [];
+    const says = (who, v) => [who, roadWhen(v)].filter(Boolean).join(' ') + ` · ${ROADSTATE[v.state]}`;
+    const [one, two] = R.street, whens = R.street.map(roadWhen), agree = !two || whens[0] === whens[1];
+    if (!one) rows.push(row(R.atv || R.moto ? 'Not listed as open to cars or trucks' : "The Forest Service doesn't list which vehicles can use this road, or when."));
+    else if (agree) rows.push(row(says(R.car || R.lent ? 'Open to vehicles' : 'Open to high-clearance vehicles', one)));
+    else {
+      // dates that disagree: the road is open only when both are
+      const st = ['closed', 'nodates', 'open'].find(x => R.street.some(v => v.state === x)), names = R.lent ? ['ATVs', 'motorcycles'] : ['cars', 'high-clearance vehicles'];
+      rows.push(row(`Open to ${R.street.map((v, i) => `${names[i]} ${roadWhen(v) || '(no dates)'}`).join(', ')} · ${ROADSTATE[st]}`),
+        row('The Forest Service lists two sets of dates here. TopoTrout counts the road as open only when both are.'));
+    }
+    if (R.lent) rows.push(row('This road is open to all vehicles, but the Forest Service lists dates only for ATVs and motorcycles.'));
+    else {
+      const other = v => v && !(one && agree && roadWhen(v) === whens[0]);
+      if (other(R.atv) && other(R.moto) && roadWhen(R.atv) === roadWhen(R.moto)) rows.push(row(says('ATVs and motorcycles', R.atv)));
+      else rows.push(...[['ATVs', R.atv], ['Motorcycles', R.moto]].filter(([, v]) => other(v)).map(([n, v]) => row(says(n, v))));
+    }
+    const txt = v => String(v == null ? '' : v).trim(), forest = txt(p.forestname), page = RD.FORESTPAGES[forest], [tone, badge] = ROADBADGE[R.c];
+    const suits = txt(p.sbs_symbol_name) || txt(p.operationalmaintlevel).replace(/^\d+\s*-\s*/, ''), where = [txt(p.districtname), forest].filter(Boolean).join(', ');
+    featBox(h('span', {class: `b ${tone}`}, badge), h('h2', {}, RD.roadLabel(p) || 'Forest road'), rows, suits ? row(`Listed as: ${suits}`) : null, where ? row(where) : null,
+      row('Snow, gates and washouts can differ.'), page ? infoLink(["The forest's current conditions page", page]) : null);
   }
   // the temporary closure under a click, then the seasonal ones, up to three. A lake's or property's temporary closure is a single point, so
   // one inside the closed shape counts as the same spot
@@ -5385,7 +5448,7 @@ function start() {
     const t = tok, until = Date.now() + 30000;
     const timer = setInterval(() => {
       if (t !== tok || Date.now() > until) { clearInterval(timer); return; }
-      const hits = hitsAt(map.project([ll.lng, ll.lat])), f = hits.find(x => x.layer.id === id);
+      const hits = hitsAt(map.project([ll.lng, ll.lat])), f = hits.find(x => cardId(x.layer.id) === id);
       if (!f && !(REGLAY[id] && regsPicture())) return;
       clearInterval(timer);
       if (!f) { regsAsk(ll, hits); return; }
@@ -5393,14 +5456,17 @@ function start() {
       renderFeature(f, hits);
     }, 400);
   }
-  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'clos-fill', ...Object.keys(REGLAY), 'gold', 'gold-case', 'goldlake'];
+  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'clos-fill', ...Object.keys(REGLAY), 'gold', 'gold-case', 'goldlake', ...ROADLAY];
   // the features within a click's reach, the ones whose card comes first at the front
   const CLICK_PX = 6;
   function hitsAt(p) {
     const ids = CLICKABLE.filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+    // roads come last, whichever style layer they are in, the nearest one first: an open road can meet a closed one
+    const away = new Map(), rank = f => CLICKABLE.indexOf(cardId(f.layer.id));
+    const roadAway = f => { if (!away.has(f)) { const ll = map.unproject(p); away.set(f, geomDist([ll.lng, ll.lat], f.geometry)); } return away.get(f); };
     if (!ids.length) return [];
     return map.queryRenderedFeatures([[p.x - CLICK_PX, p.y - CLICK_PX], [p.x + CLICK_PX, p.y + CLICK_PX]], {layers: ids})
-      .sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
+      .sort((a, b) => rank(a) - rank(b) || (isRoad(a) ? roadAway(a) - roadAway(b) : 0));
   }
   map.on('click', e => {
     const hits = hitsAt(e.point);
@@ -5408,7 +5474,7 @@ function start() {
     if (f && f.geometry && f.geometry.type === 'Point' && !inCO(...f.geometry.coordinates)) f = null;
     const pt = f && f.geometry && f.geometry.type === 'Point' ? {lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1]} : {lng: e.lngLat.lng, lat: e.lngLat.lat};
     inspect(pt, f, hits);
-    if (regsPicture() && (!f || isGold(f))) regsAsk(pt, hits);
+    if (regsPicture() && (!f || isGold(f) || isRoad(f))) regsAsk(pt, hits);
   });
   // layers overlap (a stream through a lake), so the pointer stays until the cursor has left them all
   const under = new Set();
