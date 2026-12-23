@@ -153,7 +153,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
   await test('panel: property lines and owners are gone, and the access section keeps its other layers', async () => {
     ok(!(await page.$('[data-l="parcels"]')) && !(await page.$('[data-key="parcels"]')) && !(await page.$('button[aria-controls="about-parcels"]')), 'parcel layer still in the panel');
     const access = await page.$$eval('#gb-access [data-l]', l => l.map(x => x.dataset.l));
-    ok(access.join(',') === 'closures,land,cpw,mvum,usfs,nps,other,rec', access.join(','));
+    ok(access.join(',') === 'closures,land,cpw,mvum,trails,rec', access.join(','));
     const style = await page.evaluate(() => [Object.keys(window.__map.style.sources).filter(k => /parcel/.test(k)), window.__map.style.layers.map(l => l.id).filter(k => /parcel/.test(k))]);
     ok(!style[0].length && !style[1].length, 'parcels in the map style: ' + JSON.stringify(style));
     ok(!/county assessors/i.test(await text(page, '.src')), 'footer still credits county assessors');
