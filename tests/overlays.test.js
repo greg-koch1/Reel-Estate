@@ -11,6 +11,7 @@
 // - Without tiles.json, everything falls back to the server pictures.
 // SITE defaults to the repository root; TIPPECANOE to tippecanoe on the PATH.
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync} = require('child_process');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -112,7 +113,7 @@ async function open(browser, dir, manifest, opt = {}) {
 async function settle(page) {
   await page.waitForTimeout(800);
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000});
-  await page.waitForTimeout(800);
+  await idle(page);
 }
 const drawn = (page, layer, prop) => page.evaluate(([l, k]) => window.__map.getLayer(l) ? [...new Set(window.__map.queryRenderedFeatures({layers: [l]}).map(f => f.properties[k]))].map(String).sort() : null, [layer, prop]);
 const count = (page, layer) => page.evaluate(l => window.__map.getLayer(l) ? window.__map.queryRenderedFeatures({layers: [l]}).length : -1, layer);

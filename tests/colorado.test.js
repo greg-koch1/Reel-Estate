@@ -3,6 +3,7 @@
 // for a phone outside the state. Serves the site folder at https://reel.test/ with the stand-in base map tiles from make-fixtures.py.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle} = require('./fixtures/idle.js');
 const lands = require('./fixtures/lands.js'), fedland = require('./fixtures/fedland.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
@@ -49,14 +50,15 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
   await page.goto('https://reel.test/');
   await page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000});
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded(), null, {timeout: 90000});
-  await page.waitForTimeout(500);
+  await idle(page);
   const bounds = () => page.evaluate(() => { const b = window.__map.getBounds(); return {w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth(), z: window.__map.getZoom()}; });
   const within = (b, tol = 0.01) => b.w >= VIEW.w - tol && b.e <= VIEW.e + tol && b.s >= VIEW.s - tol && b.n <= VIEW.n + tol;
   const settle = () => page.waitForFunction(() => !window.__map.isMoving(), null, {timeout: 15000});
   // click a place on the map: center the map there and click the middle of the canvas
   async function clickAt(lng, lat, zoom = 9) {
     await page.evaluate(([lng, lat, zoom]) => window.__map.jumpTo({center: [lng, lat], zoom}), [lng, lat, zoom]);
-    await settle();
+    // the page gives its map tiles and services a few seconds each, so a click waits until the browser has caught up with the drawing
+    await idle(page);
     const pt = await page.evaluate(([lng, lat]) => { const p = window.__map.project([lng, lat]), r = window.__map.getCanvas().getBoundingClientRect(); return {x: r.left + p.x, y: r.top + p.y}; }, [lng, lat]);
     await page.mouse.click(pt.x, pt.y);
     await page.waitForFunction(() => !document.querySelector('#insp').hidden, null, {timeout: 10000});
@@ -84,6 +86,7 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
       return {right, west: m.project([-109.06, 39]).x, east: m.project([-102.04, 39]).x, width: r.width};
     });
     ok(fit.right > 100 && fit.west > fit.right && fit.east <= fit.width, `state beside the panel ${JSON.stringify(fit)}`);
+    await idle(page);
     await page.screenshot({path: path.join(__dirname, 'colorado-statewide.png')});
   });
   await test("the map can't be dragged or sent far away", async () => {
@@ -93,11 +96,12 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
     ok(within(b), `jumped to Oklahoma: ${JSON.stringify(b)}`);
     await page.evaluate(() => window.__map.jumpTo({center: [-105.5, 39.5], zoom: 7}));
     await settle();
-    const box = await page.evaluate(() => { const r = window.__map.getCanvas().getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; });
-    await page.mouse.move(box.x, box.y); await page.mouse.down();
-    await page.mouse.move(box.x + 900, box.y - 500, {steps: 12}); await page.mouse.up();
+    // from beside the panel to the far corner, further than the map can go. The mouse stays inside the window: a button let go outside it
+    // never reaches the page, and the drag would go on
+    await page.mouse.move(400, 700); await page.mouse.down();
+    await page.mouse.move(1240, 200, {steps: 12}); await page.mouse.up();
     // the drag's coast can take a moment on a software renderer
-    await page.waitForTimeout(2500);
+    await page.waitForFunction(() => { const c = window.__map.getCenter(); return (Math.abs(c.lng + 105.5) > 0.01 || Math.abs(c.lat - 39.5) > 0.01) && !window.__map.isMoving(); }, null, {timeout: 90000});
     b = await bounds();
     ok(within(b), `dragged: ${JSON.stringify(b)}`);
   });
@@ -169,15 +173,16 @@ const CO = {w: -109.06, e: -102.04, s: 36.99, n: 41.01}, VIEW = {w: -112.3, e: -
     ok(Math.abs(c[0] + 105.8045) < 0.01 && Math.abs(c[1] - 40.6281) < 0.01, `center ${c}`);
   });
   await test('the locate button, outside Colorado, says so once and leaves the map in the state', async () => {
-    const b0 = await bounds();
+    // the notice goes away after 6 s, which a busy computer can take to get from one line here to the next, so each one is noted as it shows
+    await page.evaluate(() => { window.__notices = []; new MutationObserver(l => { for (const m of l) for (const n of m.addedNodes) if (n.classList && n.classList.contains('toast')) window.__notices.push(n.innerText); }).observe(document.body, {childList: true}); });
     await page.click('.maplibregl-ctrl-geolocate');
-    await page.waitForSelector('.toast', {timeout: 10000});
-    ok(/You're outside Colorado\. TopoTrout maps Colorado only\./.test(await page.$eval('.toast', e => e.innerText)), 'toast text');
+    await page.waitForFunction(() => window.__notices.length, null, {timeout: 30000});
     await page.waitForTimeout(600);
-    ok(within(await bounds()), 'map left Colorado');
-    ok((await page.$$('.toast')).length === 1, 'more than one notice');
     await page.screenshot({path: path.join(__dirname, 'colorado-only.png')});
-    void b0;
+    ok(within(await bounds()), 'map left Colorado');
+    const said = await page.evaluate(() => window.__notices);
+    ok(said.length === 1, `${said.length} notices: ${JSON.stringify(said)}`);
+    ok(/You're outside Colorado\. TopoTrout maps Colorado only\./.test(said[0]), 'toast text ' + said[0]);
   });
   await test('no page errors', async () => ok(!errors.length, errors.join(' | ')));
   await browser.close();

@@ -5,6 +5,7 @@
 // fallbacks: the page served without its vendor folder, and the lone file opened from disk.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -85,7 +86,7 @@ async function open(browser, opts = {}) {
 async function settle(page) {
   await page.waitForTimeout(400);
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000});
-  await page.waitForTimeout(700);
+  await idle(page);
 }
 // share of pixels in a box around a point that are close to a color, and that are near white. The hatching's white edges are about a
 // pixel wide, so they blend with the map under them: the cutoff is 160, still above anything on the stand-in satellite tiles
@@ -114,6 +115,9 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
 async function pick(page, sp, ids, drop = []) {
   await page.click(`[data-l="${sp}"]`);
   for (const id of [...ids, ...drop]) await page.click(`[data-wv="${id}"]`);
+  // each layer's areas are asked for as it is picked, and the map can be idle before they arrive: wait until every picked one is on it
+  await page.waitForFunction(() => { const d = window.__map.getStyle().sources.wild.data, got = new Set((d && d.features || []).map(f => f.properties.v));
+    return [...document.querySelectorAll('[data-wv]')].filter(x => x.checked).every(x => got.has(+x.dataset.wv)); }, null, {timeout: 60000});
 }
 const shot = (page, name) => page.screenshot({path: path.join(__dirname, name)});
 

@@ -5,6 +5,7 @@
 // and draws the fish; the panel still lays out as before.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -48,7 +49,7 @@ async function open(browser, opts = {}) {
   });
   await page.goto('https://reel.test/');
   await page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000});
-  await page.waitForTimeout(600);
+  await idle(page);
   return {ctx, page, errors, reqs};
 }
 // draw an image (by URL) on a canvas and report how much of it is ink, and the average ink color
