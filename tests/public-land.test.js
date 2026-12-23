@@ -154,7 +154,7 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
 
   const A = await open(browser, dir, manifest), a = A.page;
   await test('one checkbox where Public land was, and none for CPW properties; off at first', async () => {
-    same(await a.$$eval('#gb-access [data-l]', l => l.map(x => x.dataset.l)), ['closures', 'land', 'mvum', 'trails', 'rec']);
+    same(await a.$$eval('#gb-access [data-l]', l => l.map(x => x.dataset.l)), ['land', 'mvum', 'trails', 'rec']);
     ok(!/CPW wildlife areas/.test(await a.$eval('#panel', e => e.innerText)), 'the old name');
     const p = await panel(a);
     ok(!p.on && !p.mixed && !p.open && p.count === '' && p.section === '', JSON.stringify(p));

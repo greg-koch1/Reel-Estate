@@ -203,6 +203,15 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
       await T.ctx.close();
     }
   });
+  await test('a link copied while closures were under Access still turns them on, in Fishery', async () => {
+    const old = await open(browser, BIG + '&on=hydro,hill,gauges,closures,land');
+    const s = await state(old.page), n = await old.page.$$eval('[data-grp="fish"] .gcount, [data-grp="access"] .gcount', l => l.map(x => x.textContent));
+    ok(s.on === 'closures,gauges,hill,hydro,land', s.on);
+    ok(n.every(x => /1 on/.test(x)) && await old.page.evaluate(() => window.__map.getLayoutProperty('clos-pt', 'visibility')) === 'visible', n.join());
+    ok(/[=,]closures[,&]/.test(await copy(old.page)), 'a new link leaves them out');
+    ok(!old.errors.length, old.errors.join());
+    await old.ctx.close();
+  });
   await test('plain links, odd links and later links', async () => {
     const P = await open(browser, BIG), s = await state(P.page);
     ok(s.on === 'hill,hydro' && s.z === 12.5 && s.base === 'topo', 'a plain link changed: ' + JSON.stringify(s));

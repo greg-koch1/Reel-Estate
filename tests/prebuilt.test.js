@@ -140,8 +140,10 @@ async function notes(page) {
   return out;
 }
 const rightNow = t => (/Right now: (.*?)(?:\n|Keep in mind|$)/.exec(t) || [])[1] || '';
+// the seasonal closures' sentence came after the page before, and only the build can make them, so they are in seasonal.test.js
 // since December 2026 a gauge counts as current for 6 hours, not a day; the fixtures' readings are all fresher or older than both
-const noCopy = t => t.replace(/ TopoTrout updated its copy [^.]+\./g, '').replace('reported in the last day', 'reported in the last 6 hours');
+const noCopy = t => t.replace(/ TopoTrout updated its copy [^.]+\./g, '').replace('reported in the last day', 'reported in the last 6 hours')
+  .replace(/ (?:\d+ waters? closed for the season today|Seasonal closures couldn't be loaded)\./, '');
 // ages such as "14 min ago" depend on the second each run happens to start, so cards are compared without them
 const noAge = t => t.replace(/\b\d+ (min|h) ago\b/g, '# ago');
 
