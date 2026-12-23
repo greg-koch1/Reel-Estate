@@ -16,3 +16,10 @@ exports.idle = (page, ms = 180000) => page.evaluate(ms => new Promise((res, rej)
   });
   m.triggerRepaint();
 }), ms);
+// Gives the page's own time limits ten times as long. Chromium's software WebGL can hold the whole page still for 20 s while it draws the
+// first frame, and the page's limits (10 s for tiles.json, 15 s for the contours) run on meanwhile: the page then gives up on an answer
+// it already has and goes on without its map tiles. Only for suites that don't test those limits. Waits under 8 s stay as they are.
+exports.unhurried = page => page.addInitScript(() => {
+  const set = window.setTimeout;
+  window.setTimeout = (f, ms, ...a) => set.call(window, f, ms >= 8000 ? ms * 10 : ms, ...a);
+});

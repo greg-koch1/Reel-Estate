@@ -3,7 +3,7 @@
 // make-fixtures.py and the stand-in services in fixtures/services.js. Everything in the link sits after the #, so no server sees it.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const {idle} = require('./fixtures/idle.js');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path');
 const {make} = require('./fixtures/services.js');
 const SITE = process.env.SITE || path.join(__dirname, '..'), FIX = path.join(__dirname, 'fixtures');
@@ -25,6 +25,7 @@ async function open(browser, hash = '', o = {}) {
   // whether this page was opened with a link that has layers, noted before MapLibre shortens the address
   await page.addInitScript(() => { window.__linkOn = /&on=/.test(location.hash); });
   page.on('pageerror', e => errors.push(String(e)));
+  await unhurried(page);
   await page.route('**/*', async route => {
     const url = route.request().url(), u = new URL(url), p = decodeURIComponent(u.pathname);
     if (/^(data|blob):/.test(url)) return route.continue();

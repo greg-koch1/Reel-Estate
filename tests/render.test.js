@@ -5,7 +5,7 @@
 // fallbacks: the page served without its vendor folder, and the lone file opened from disk.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const {idle} = require('./fixtures/idle.js');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -46,6 +46,7 @@ async function open(browser, opts = {}) {
   const reqs = [], errors = [], geom = opts.geom || ELK;
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const url = route.request().url();
     if (url.startsWith('file:')) return route.continue();

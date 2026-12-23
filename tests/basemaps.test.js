@@ -2,7 +2,7 @@
 // Satellite: road labels and landform names as one picture of the view, towns drawn by the map one label each, and a switch that turns the names off), no Esri tiles anywhere, and a visitor who last used the old Esri street map gets Topo. Serves the site folder at https://reel.test/ with the stand-in base map tiles from make-fixtures.py.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const {idle} = require('./fixtures/idle.js');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -38,6 +38,7 @@ async function open(browser, saved, names, holdNames = false) {
   let roadsAsked; const roads = new Promise(r => { roadsAsked = r; });
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url()), p = decodeURIComponent(u.pathname);
     reqs.push(decodeURIComponent(u.href));
@@ -67,7 +68,7 @@ async function open(browser, saved, names, holdNames = false) {
   times.mapLoaded = await page.evaluate(() => Date.now());
   return {ctx, page, errors, reqs, times};
 }
-const settle = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => !window.__map.isMoving() && window.__map.areTilesLoaded(), null, {timeout: 30000}); await idle(page); };
+const settle = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => !window.__map.isMoving() && window.__map.areTilesLoaded(), null, {timeout: 90000}); await idle(page); };
 const visible = page => page.evaluate(() => Object.fromEntries(['b-topo', 'b-sat', 'b-roads', 'b-lbl', 'b-rlbl'].map(id => [id, window.__map.getLayoutProperty(id, 'visibility')])));
 const since = (reqs, n, re) => reqs.slice(n).filter(r => re.test(r));
 const NAMES = /geonames\/MapServer\/export\?/, PLACEQ = /geonames\/MapServer\/[123]\/query\?.*state_alpha='CO'.*f=geojson/, RLBL = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
@@ -177,8 +178,8 @@ const bboxOf = r => (r.match(/bbox=([-\d.,]+)/) || [])[1];
   await test('no page errors', async () => ok(!A.errors.length, A.errors.join(' | ')));
   await A.ctx.close();
 
-  // the copy is held back until the road labels are asked for, as on a slow connection. The page gives up on the copy after 10 s, so what
-  // it draws from the copy is checked on a second page, where nothing is held
+  // the copy is held back until the road labels are asked for, as on a slow connection. The page gives up on a copy that is too
+  // late, so what it draws from the copy is checked on a second page, where nothing is held
   const SAT = {base: 'sat', open: {}, view: {c: [-106.37, 39.63], z: 12.5}, names: true};
   const H = await open(browser, SAT, NAMESJSON, true);
   await test('a visitor on Satellite: the names start loading with the page, and the road labels don\'t wait for them', async () => {

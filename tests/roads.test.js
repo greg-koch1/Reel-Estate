@@ -4,7 +4,7 @@
 // zoom, that USGS's picture is no longer asked for, the names switch and Topo, and the fallbacks to USGS's picture: no roads archive in
 // tiles.json, and no tiles.json at all. SITE defaults to the repository root; TIPPECANOE to tippecanoe on the PATH.
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const {idle} = require('./fixtures/idle.js');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync} = require('child_process');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -55,6 +55,7 @@ async function open(browser, dir, manifest, opt = {}) {
   const page = await ctx.newPage(), reqs = [], errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const url = route.request().url(), u = new URL(url), p = decodeURIComponent(u.pathname);
     reqs.push({host: u.host, path: p, search: decodeURIComponent(u.search), range: route.request().headers().range});
