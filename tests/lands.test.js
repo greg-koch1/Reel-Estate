@@ -631,7 +631,9 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
         await document.fonts.load(`${cs.fontWeight} ${cs.fontSize} "Public Sans"`); await document.fonts.ready;
         s.textContent = q.placeholder; s.style.cssText = `position:fixed;white-space:nowrap;font:${cs.font}`; document.body.append(s);
         const b = q.getBoundingClientRect(), w = s.getBoundingClientRect().width; s.remove();
-        return {text: q.placeholder, font: [...document.fonts].some(f => /Public Sans/.test(f.family) && f.status === 'loaded'), w, room: q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), clip: {x: b.x + 4, y: b.y + 4, width: parseFloat(cs.paddingLeft) + w, height: b.height - 8}};
+        // not clientWidth: Chrome 159 leaves an input's padding out of it, and older ones count it
+        const room = b.width - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'].reduce((t, k) => t + parseFloat(cs[k]), 0);
+        return {text: q.placeholder, font: [...document.fonts].some(f => /Public Sans/.test(f.family) && f.status === 'loaded'), w, room, clip: {x: b.x + 4, y: b.y + 4, width: parseFloat(cs.paddingLeft) + w, height: b.height - 8}};
       });
       ok(m.text === 'Water, land, place or coordinates' && m.font && m.w > 100 && m.w <= m.room, `${phone || 'laptop'}: ${JSON.stringify(m)}`);
       // the browser may keep part of that room for its clear button, so the text is also compared with how it looks in a wider box
