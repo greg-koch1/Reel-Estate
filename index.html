@@ -246,6 +246,7 @@ body.nomap>:not(.fatal){display:none!important}
 .b.bad{background:#fde2e1;border-color:#f1a7a3;color:#8a1c14}
 .b.fire{background:#fde8dc;border-color:#f2b38f;color:#7a2e0b}
 .chip i.band{height:8px;opacity:.7}
+.chip i.area{height:10px;background:color-mix(in srgb,var(--c) 22%,transparent);border:1.5px solid var(--c)}
 .b.cut{background:#fde4ec;border-color:#f3a5bf;color:#8c1941}
 .fchart{position:relative;margin-top:8px}
 .fchart svg{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}
@@ -395,6 +396,11 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <label class="it"><input type="checkbox" data-l="gold"><i class="mk gold"></i><span>Gold Medal waters</span><em data-note="gold"></em></label>
         <label class="it"><input type="checkbox" data-l="spots"><i class="mk spot"></i><span>CPW fishing spots</span><em data-note="spots"></em></label>
         <label class="it"><input type="checkbox" data-l="regs"><i class="mk regs"></i><span>Special fishing regulations</span><em data-note="regs"></em></label>
+        <label class="it"><input type="checkbox" data-l="closures"><i class="mk clos"></i><span>Fishing closures and salvages</span><em data-note="closures"></em></label>
+        <div data-key="closures" hidden>
+          <div class="key" id="closkey"></div>
+          <p class="cap">Temporary closures, and waters closed today for the season, from CPW. Waters closed all year, and closures covering part of a water, are on the Special fishing regulations layer. Posted signs apply, so check the CPW notice before you go.</p>
+        </div>
         <label class="it"><input type="checkbox" data-l="cutt"><i class="mk cutt"></i><span>Native cutthroat waters</span><em data-note="cutt"></em></label>
         <div data-key="cutt" hidden>
           <div class="key"><span class="chip"><i class="band" style="--c:#c2255c"></i>Cutthroat crucial habitat</span><span class="chip"><i class="band" style="--c:#f06595"></i>Other native fish waters</span></div>
@@ -423,11 +429,6 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
         <input class="tog" type="checkbox" data-g="access" aria-label="Show the Access layers">
       </div>
       <div class="gb" id="gb-access">
-        <label class="it"><input type="checkbox" data-l="closures"><i class="mk clos"></i><span>Fishing closures and salvages</span><em data-note="closures"></em></label>
-        <div data-key="closures" hidden>
-          <div class="key" id="closkey"></div>
-          <p class="cap">From the CPW Fishing Atlas. Closures past their end date are hidden. Check the CPW notice before you go.</p>
-        </div>
         <label class="it"><input type="checkbox" data-l="land"><i class="mk land"></i><span>Public land<small class="cnt" id="landcount"></small></span><em data-note="land"></em></label>
         <div data-key="land" hidden>
           <div id="landrows"></div>
@@ -504,8 +505,8 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
 <script>window.mlcontour || document.write('<script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"><\/script>');</script>
 <script id="reel-data">
 // ReelData: how Reel Estate fetches and shapes its statewide data (gauges, fishing closures, CPW spots, Gold Medal waters, SNOTEL,
-// trailheads and campgrounds, burn scars, cutthroat habitat dots, invasive species, special fishing regulations, place names, and the public
-// lands and CPW's list of waters search finds, with the matching search uses).
+// trailheads and campgrounds, burn scars, cutthroat habitat dots, invasive species, special fishing regulations and the seasonal closures among
+// them, place names, and the public lands and CPW's list of waters search finds, with the matching search uses).
 // The site's build (build/build.mjs) runs this script in Node every hour and publishes the results in data/; the page reads those files first and calls these same functions
 // itself when a file is missing or too old. Nothing here touches the page or the map.
 var ReelData = (function () {
@@ -1119,8 +1120,9 @@ var ReelData = (function () {
       }
     };
     take(sal, 's'); take(pts, ''); take(lines, '');
+    const report = correct('closures', recs, () => got < 3);
     const edit = meta.status === 'fulfilled' ? Math.max(0, ...((meta.value && meta.value.layers) || []).map(L => Number((L.editingInfo || {}).dataLastEditDate || (L.editingInfo || {}).lastEditDate) || 0)) : null;
-    return {edit, partial: got < 3, recs: table(recs, ['c', 'g', 'water', 'loc', 'dates', 'reason', 'url', 'end', 'geom'])};
+    return {edit, partial: got < 3, recs: table(recs, ['c', 'g', 'water', 'loc', 'dates', 'reason', 'url', 'end', 'geom']), report};
   }
   // invasive species: CPW's known locations merged to one place each, with the first year each species was recorded there, and its cleaning stations
   async function ans(io) {
@@ -1150,6 +1152,23 @@ var ReelData = (function () {
     let edit = null;
     if (meta.status === 'fulfilled') { const e = (meta.value && meta.value.editingInfo) || {}; edit = Number(e.dataLastEditDate || e.lastEditDate); }
     return {edit: Number.isFinite(edit) ? edit : null, partial: w.status !== 'fulfilled', places, washes: table(washes.map(flat), ['name', 'boat', 'addr', 'url', 'who', 'lng', 'lat'])};
+  }
+
+  // ---------- corrections to an agency's own records (fixes, in each state's entry) ----------
+  // Each names a record (at), what the agency sends there now and what to show instead. It is used only while the agency still sends that
+  // (from, null for nothing, or a rule list with none like lacks), so the agency's own fix wins by itself. The build and the page both run
+  // these, so a copy saved before a correction was added is corrected too, and a second run changes nothing. Returns a line for each
+  // correction that no longer applies, for the build summary; unread says a record may only be missing because it didn't load
+  function correct(set, recs, unread = () => false) {
+    const report = [];
+    for (const S of Object.values(STATES)) for (const f of S.fixes || []) {
+      if (f.set !== set) continue;
+      const at = recs.filter(r => Object.keys(f.at).every(k => r[k] === f.at[k]));
+      const hit = at.filter(r => f.lacks ? !(r[f.field] || []).some(q => f.lacks.test(q)) : f.from instanceof RegExp ? f.from.test(r[f.field] || '') : (r[f.field] || null) === f.from);
+      for (const r of hit) r[f.field] = f.lacks ? [...(r[f.field] || []), f.add] : f.to;
+      if (!hit.length && !(!at.length && unread(f))) report.push(`Correction no longer applies: ${f.at.key ? `${f.at.key} ` : ''}${f.at.water}, ${f.field} (${at.length ? `${S.short} changed it` : `${S.short} no longer lists it`})`);
+    }
+    return report;
   }
 
   // ---------- special fishing regulations: the rules behind each stretch, lake and property on the map ----------
@@ -1184,16 +1203,40 @@ var ReelData = (function () {
     {id: 'blm', name: 'Bureau of Land Management', color: '#f7c600', types: ['BLM']},
     {id: 'nps', name: 'National Park Service', color: '#8a4513', types: ['NPS']},
     {id: 'fed', name: 'Other federal land', color: '#16c5cf', types: ['FWS', 'USFW', 'USBR', 'BOR', 'OTHFE']}]};
+  // CPW's own list of fishing closures and salvages
+  const CPWSHEET = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQv8-zuZoYsA6jhM2l76icNnlVKK6NR36qeamBg_6s2f0POK6-nA0s66Nt_TcanQeClTXBvBvZGJls9/pubhtml';
   // What belongs to one state's agency sits under that state's key, so another state is another entry here. ring is the state's border
   // (Colorado's surveyed lines run within a few hundred feet of these corners): stateAt says which state a point is in by it
   const STATES = {
-    co: {name: 'Colorado', agency: 'Colorado Parks and Wildlife', short: 'CPW', atlas: {name: 'Fishing Atlas', url: 'https://ndismaps.nrel.colostate.edu/fishingatlas/'},
+    co: {name: 'Colorado', agency: 'Colorado Parks and Wildlife', short: 'CPW', tz: 'America/Denver', atlas: {name: 'Fishing Atlas', url: 'https://ndismaps.nrel.colostate.edu/fishingatlas/'},
       ring: [[-109.0502, 41.0006], [-102.0518, 41.0024], [-102.0517, 40.0031], [-102.0420, 36.9930], [-103.0022, 36.9933], [-109.0452, 36.9990], [-109.0502, 41.0006]],
       // src starts the state's keys in regs.json ("cpw:300"); field is the number on each map feature; layers are the map's own layers,
       // each with the service layer it comes from; lookup and parse get a number's rules
       regs: {src: 'cpw', field: 'LOC_ID', page: ['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'],
         layers: {'regs-line': `${SVC.nd}/5`, 'regs-lake': `${SVC.nd}/12`, 'regs-prop': `${SVC.nd}/13`, 'regs-end': `${SVC.fish}/19`},
         lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules},
+      // the agency's own list of closures and salvages, linked from the closures' (i) note and from cards without a notice of their own
+      closures: {sheet: ["CPW's closures sheet", CPWSHEET]},
+      // seasonal closures (see seasonal): the lakes and properties with an area whose shape covers just the closed part (whole), so they can be
+      // drawn; the ones whose shape is the whole lake though only the inlets close, which have entries of their own (skip); and the rules
+      // with dates that cover part of a water, or apply only as posted, whose entries stay on the regulations card (part)
+      season: {whole: [248, 481], skip: [157, 177], part: [
+        [[57, 59, 341], 'Fishing is prohibited from the dam and within 100 feet of the dam or walleye spawning operation nets, from March 1 through April 15, or until walleye spawning operations are completed.'],
+        [[98], 'Fishing is prohibited from the dam and within 100 feet of the dam from September 15 through November 15.'],
+        [[219], 'Fishing is prohibited in the inlet area as posted from March 15 through May 31.'],
+        [[406], 'Some portions may be closed to fishing as posted from September 15 to December 31 for kokanee salmon spawning operations.'],
+        [[500], 'Fishing is prohibited in the inlet area as posted from January 1 through July 31.'],
+        [[624], 'Public access, including fishing, is prohibited within 150 feet of any kokanee spawning trap or wing net from October 1-December 1.']]},
+      // corrections to CPW's records (see correct), from the closures check of December 23, 2026
+      fixes: [
+        {set: 'regs', at: {key: 'cpw:188', water: 'Gunnison River'}, field: 'area', from: null, to: 'From Morrow Point Reservoir dam downstream for 130 yards'},
+        {set: 'regs', at: {key: 'cpw:282', water: 'Montgomery Reservoir'}, field: 'rules', lacks: /south side|face of the dam/i,
+          add: 'On the south side of the reservoir and from the west face of the dam, fishing is prohibited, as posted.'},
+        // CPW's link and date are for the salvage that came before the closure
+        {set: 'closures', at: {c: 'm', water: 'Daigre Reservoir'}, field: 'url', from: /07312026/, to: CPWSHEET},
+        {set: 'closures', at: {c: 'm', water: 'Daigre Reservoir'}, field: 'dates', from: '7/31/2026 - current', to: '8/24/2026 - current'},
+        {set: 'closures', at: {c: 'm', water: 'Wahatoya Reservoir'}, field: 'url', from: null, to: CPWSHEET},
+        {set: 'closures', at: {c: 's', water: 'Smith Reservoir'}, field: 'url', from: null, to: 'https://cpw.state.co.us/news/10302026/cpw-enacts-emergency-public-fish-salvage-smith-reservoir'}],
       // the state agency's kinds of public land (see FEDLAND). Which land is open differs from state to state: Colorado's state trust land
       // is closed unless CPW leases it, and Wyoming's is open. note is a sentence for the caption while that kind is on
       land: {key: 'co', where: 'Colorado', arch: 'cpw', layer: 'cpw_land', field: 'PropType', attribution: 'Colorado Parks and Wildlife', kinds: [
@@ -1255,11 +1298,13 @@ var ReelData = (function () {
   const regKey = (st, id) => /^[1-9]\d*$/.test(String(id)) ? `${STATES[st].regs.src}:${id}` : '';
   // Every number's rules, 4 lookups at a time and each failed request sent once more. last is how many entries the previous copy had. The set
   // is partial, with a note saying why, when a list of numbers or more than 5% of the lookups failed, or when it shrank by more than half.
-  // Lookups not started within limitMs count as failed, so an agency that hangs can't hold up the rest of the build
+  // Lookups not started within limitMs count as failed, so an agency that hangs can't hold up the rest of the build. missed lists the ones
+  // that failed, so the seasonal closures made from this know which waters they can't tell about
   async function regs(io, opt) {
     const {last = 0, retryMs = 1000, limitMs = 5 * 6e4} = opt || {}, until = Date.now() + limitMs;
     const twice = async ask => { try { return await ask(); } catch (e) { await new Promise(r => setTimeout(r, retryMs)); return ask(); } };
     const states = Object.keys(STATES).filter(st => STATES[st].regs), jobs = [], found = new Map();
+    const missed = new Set();
     let lists = 0, failed = 0, next = 0;
     for (const st of states) {
       const R = STATES[st].regs, ids = new Set();
@@ -1273,20 +1318,122 @@ var ReelData = (function () {
     await Promise.all(Array.from({length: 4}, async () => {
       while (next < jobs.length) {
         const {st, id, key} = jobs[next++], R = STATES[st].regs;
-        if (Date.now() > until) { failed++; continue; }
+        if (Date.now() > until) { failed++; missed.add(key); continue; }
         try {
           const r = await twice(async () => R.parse(new TextDecoder().decode(await io.bin(R.lookup(id)) || new Uint8Array(0))));
           if (r) found.set(key, Object.assign({st}, r));
-        } catch (e) { failed++; }
+        } catch (e) { failed++; missed.add(key); }
       }
     }));
     if (!found.size) throw new Error('Special regulations did not load');
     const out = {};
     for (const {key} of jobs) if (found.has(key)) out[key] = found.get(key);
+    const report = correctRegs(out, f => lists > 0 || missed.has(f.at.key));
     const short = found.size < last / 2;
     const note = [lists ? `${lists} of the lists of regulation waters did not load` : '', failed ? `${failed} of ${jobs.length} lookups failed` : '',
       short ? `${found.size} entries, down from ${last}` : ''].filter(Boolean).join('; ');
-    return {states, partial: !!lists || failed > jobs.length * 0.05 || short, regs: out, note};
+    return {states, partial: !!lists || failed > jobs.length * 0.05 || short, ...(missed.size ? {missed: [...missed]} : null), regs: out, note, report};
+  }
+  // the corrections for a regs.json's entries, which are named by their key there
+  function correctRegs(regs, unread) {
+    const recs = Object.entries(regs).map(([key, r]) => Object.assign({key}, r)), report = correct('regs', recs, unread);
+    for (const {key, ...r} of recs) regs[key] = r;
+    return report;
+  }
+
+  // ---------- seasonal closures: the waters a regulation closes between the same dates every year ----------
+  // Read from the regulations' own sentences, and only from a rule that is nothing but the closure and its dates: "Fishing is prohibited
+  // from November 1 through April 30.", with "and from DATE through DATE" for a second season. Anything else is left alone, never guessed at
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const MDAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  const SDATE = `(?:(?:${MONTHS.join('|')}) \\d{1,2}|the (?:last day|end) of February)`, SSPAN = `from (${SDATE})(?: (?:through|to) | ?[-–] ?)(${SDATE})`;
+  const SEASON = new RegExp(`^Fishing (?:is|and snagging are) prohibited ${SSPAN}(?: and ${SSPAN})?\\.$`);
+  // a month's name and a word of fishing being closed: a rule like this that SEASON can't read is for a person to look at
+  const DATED = q => new RegExp(`\\b(?:${MONTHS.join('|')}|(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)(?=[. ]))\\b`).test(q) && /\bfishing\b/i.test(q) && /\b(?:prohibited|closed)\b/i.test(q);
+  // the seasons in one rule as [month, day, month, day], first and last day closed; null when it isn't such a rule. The last day of
+  // February is the 29th here, and the 28th in years without one (see shutOn)
+  function seasonRule(q) {
+    const m = SEASON.exec(cleanTxt(q));
+    if (!m) return null;
+    const day = s => { const [n, d] = s.split(' '), i = MONTHS.indexOf(n); return i < 0 ? [2, 29] : +d >= 1 && +d <= MDAYS[i] ? [i + 1, +d] : null; };
+    const ds = m.slice(1).filter(Boolean).map(day);
+    return ds.every(Boolean) ? Array.from({length: ds.length / 2}, (_, i) => [...ds[2 * i], ...ds[2 * i + 1]]) : null;
+  }
+  // today's date in a state, by its own clock
+  function stateDay(st, ms = Date.now()) {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat('en-US', {timeZone: STATES[st].tz, year: 'numeric', month: 'numeric', day: 'numeric'}).formatToParts(new Date(ms))) p[x.type] = +x.value;
+    return {y: p.year, m: p.month, d: p.day};
+  }
+  // whether a {y, m, d} is inside one of the seasons; one that ends before it starts runs over New Year
+  function shutOn(when, {y, m, d}) {
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0), n = (a, b) => a * 100 + (a === 2 && b === 29 && !leap ? 28 : b), t = n(m, d);
+    return when.some(([a, b, c, e]) => { const s = n(a, b), z = n(c, e); return s <= z ? t >= s && t <= z : t >= s || t <= z; });
+  }
+  // a feature's separate pieces, for a marker on each: lines that share an end are one piece, and so is each polygon
+  function pieces(geoms) {
+    const lines = [], polys = [];
+    for (const g of geoms) {
+      if (g.type === 'LineString') lines.push([g.coordinates]);
+      else if (g.type === 'MultiLineString') lines.push(...g.coordinates.map(c => [c]));
+      else if (g.type === 'Polygon') polys.push(g);
+      else if (g.type === 'MultiPolygon') polys.push(...g.coordinates.map(coordinates => ({type: 'Polygon', coordinates})));
+    }
+    const ends = l => l.flatMap(c => [String(c[0]), String(c[c.length - 1])]);
+    for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+      const e = ends(lines[i]);
+      if (ends(lines[j]).some(x => e.includes(x))) { lines[i].push(...lines.splice(j, 1)[0]); j = i; }
+    }
+    return [...lines.map(l => l.length > 1 ? {type: 'MultiLineString', coordinates: l} : {type: 'LineString', coordinates: l[0]}), ...polys];
+  }
+  // {key: {st, water, area, when, shapes}} for every entry of a regs.json (regs) that can be drawn, with its shapes from the layers behind the
+  // regulations. A lake's or property's shape can be the whole water though the rule covers part of it (it has an area), so those are
+  // drawn only when someone has checked the shape (season.whole). report says what was found, and everything a person should look at.
+  // prev is the previous copy: this one is partial when it shrank by more than half, or when a water in it is one the regulations missed
+  async function seasonal(io, opt) {
+    const {regs: src, prev, retryMs = 1000} = opt || {}, had = Object.keys((prev && prev.seasonal) || {}), last = had.length;
+    if (!src || !src.regs) throw new Error('No regulations to read the dates from');
+    const twice = async ask => { try { return await ask(); } catch (e) { await new Promise(r => setTimeout(r, retryMs)); return ask(); } };
+    const odd = [], skipped = [], want = {}, out = {}, states = [];
+    let dated = 0, parts = 0, failed = 0, asked = 0;
+    for (const [key, r] of Object.entries(read.regs(src))) {
+      const S = STATES[r.st] && STATES[r.st].season;
+      if (!S) continue;
+      const id = Number(key.split(':')[1]), when = [], part = S.part.find(([ids]) => ids.includes(id));
+      for (const q of r.rules) {
+        const w = seasonRule(q);
+        if (w) when.push(...w);
+        else if (DATED(q)) { if (part && part[1] === q) parts++; else odd.push(`${key} ${r.water}: "${q}" has dates that can't be read as a closure of the whole water; not drawn`); }
+      }
+      if (!when.length) continue;
+      dated++;
+      if (part) odd.push(`${key} ${r.water}: now has a closure of the whole water, but is on the list of part-water rules; not drawn`);
+      else if (S.skip.includes(id)) skipped.push(`${key} ${r.water}`);
+      else (want[r.st] = want[r.st] || new Map()).set(id, {key, r, when});
+    }
+    for (const [st, ids] of Object.entries(want)) {
+      const R = STATES[st].regs, S = STATES[st].season, geoms = new Map();
+      states.push(st);
+      let down = 0;
+      const got = await Promise.allSettled(Object.entries(R.layers).filter(([id]) => id !== 'regs-end').map(([, url]) => { asked++; return twice(() =>
+        io.arcAll(`${url}/query?where=${encodeURIComponent(`${R.field} IN (${[...ids.keys()].join(',')})`)}&outFields=${R.field}&returnGeometry=true&outSR=4326&geometryPrecision=5&maxAllowableOffset=0.00005&f=geojson`)); }));
+      for (const g of got) {
+        if (g.status !== 'fulfilled') { down++; failed++; continue; }
+        for (const f of g.value) { const id = Number((f.properties || {})[R.field]); if (f.geometry && ids.has(id)) geoms.set(id, [...(geoms.get(id) || []), f.geometry]); }
+      }
+      for (const [id, {key, r, when}] of ids) {
+        const shapes = pieces(geoms.get(id) || []);
+        if (!shapes.length) { if (!down) odd.push(`${key} ${r.water}: no shape on the map; not drawn`); }
+        else if (r.area && !S.whole.includes(id) && shapes.some(g => g.type === 'Polygon')) odd.push(`${key} ${r.water} (${r.area}): a lake or property with an area whose shape hasn't been checked; not drawn`);
+        else out[key] = Object.assign({st, water: r.water}, r.area ? {area: r.area} : null, {when, shapes});
+      }
+    }
+    const n = Object.keys(out).length;
+    if (!n && failed) throw new Error('The shapes of the seasonal closures did not load');
+    const short = n < last / 2, lost = had.filter(k => (src.missed || []).includes(k));
+    const note = [lost.length ? `the rules for ${lost.join(', ')} did not load` : '', failed ? `${failed} of ${asked} lists of shapes did not load` : '', src.partial ? 'the regulations are incomplete' : '', short ? `${n} entries, down from ${last}` : ''].filter(Boolean).join('; ');
+    return {states, partial: failed > 0 || !!src.partial || short || lost.length > 0, seasonal: out, note,
+      report: [`${n} of ${dated} entries with yearly dates drawn${skipped.length ? `; left out, as only their inlets close: ${skipped.join(', ')}` : ''}; ${parts} part-water rules left to the regulations card; ${odd.length ? `${odd.length} to check` : 'nothing to check'}`, ...odd.map(x => `Check ${x}`)]};
   }
 
   // ---------- place names for Satellite: USGS Geographic Names (GNIS) towns, census places, settlements and landforms ----------
@@ -2022,7 +2169,9 @@ var ReelData = (function () {
     snotel: d => rows(d.stations).map(withLL),
     rec: d => rows(d.sites).map(withLL),
     fires: d => rows(d.fires),
-    closures: d => rows(d.recs),
+    closures: d => { const r = rows(d.recs); correct('closures', r); return r; },
+    regs: d => { const r = (d && d.regs) || {}; correctRegs(r); return r; },
+    seasonal: d => Object.entries((d && d.seasonal) || {}).filter(([, o]) => STATES[o.st] && Array.isArray(o.when) && Array.isArray(o.shapes)).map(([key, o]) => Object.assign({key}, o)),
     washes: d => rows(d.washes).map(withLL),
     lands: d => rows(d.lands).filter(o => o.n && o.k && Array.isArray(o.b) && o.b.length === 4 && o.b.every(Number.isFinite) && Array.isArray(o.u)),
     waters: d => rows(d.waters).filter(o => o.n && (o.k === 'Stream' || o.k === 'Lake') && Array.isArray(o.id) && o.id.length && Array.isArray(o.c)),
@@ -2374,7 +2523,7 @@ var ReelData = (function () {
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, FEDLAND, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
+    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, FEDLAND, STATES, inState, stateAt, regKey, cpwRules, regs, seasonRule, seasonal, stateDay, shutOn, placeList, gnisQ, names,
     PADUS_WHERE, PADUS_SPOT, spotLand, unitsAt, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
@@ -2492,11 +2641,11 @@ function start() {
   const REGS = '11,12,13,15,16,17,19,20,21,22,24,25,26,27,29,30,31,32';
   const DPR = (window.devicePixelRatio || 1) > 1.25 ? 2 : 1;
   // The site's build publishes ready-made copies of the statewide data in data/: gauges and closures about once an hour, the satellite
-  // snow map twice a day, place names, public land names and CPW's list of waters once a week and the rest daily.
+  // snow map twice a day, place names, public land names, CPW's list of waters and seasonal closures once a week and the rest daily.
   // The page reads a copy first and asks the services itself, with the same ReelData code, when a copy is missing, unreadable or too old.
   // A copy of the page opened from disk reads them from the site.
   const DATA = new URL('data/', location.protocol === 'file:' ? 'https://topotrout.com/' : location.href).href;
-  const FRESH_H = {gauges: 3, closures: 3, snow: 26, names: 24 * 15, lands: 24 * 15, waters: 24 * 15, regs: 24 * 8}, dataAt = {}, dataSeen = {}, preReq = {};
+  const FRESH_H = {gauges: 3, closures: 3, snow: 26, names: 24 * 15, lands: 24 * 15, waters: 24 * 15, regs: 24 * 8, seasonal: 24 * 15}, dataAt = {}, dataSeen = {}, preReq = {};
   // when the gauge readings on the map were collected: the saved copy's build time, or when the page asked USGS and DWR itself
   let gaugesAt = 0;
   function prebuilt(name) {
@@ -2590,6 +2739,7 @@ function start() {
       if (s.open && s.open.trails === true) st.open.access = true;
       // Stream character became Fishery in December 2026 (Streams and conditions, open by default, became Conditions, closed by default)
       if (s.open && s.open.char === true) st.open.fish = true;
+      // Fishing closures moved from Access to Fishery later that month; both sections stay as the visitor left them
       if (s.view && Array.isArray(s.view.c) && Number.isFinite(s.view.z)) st.view = s.view;
       if (s.names === false) st.names = false;
     }
@@ -2665,7 +2815,7 @@ function start() {
     ntemp: {g: 'fish', ids: ['ntemp']},
     slope: {g: 'fish', ids: ['slope']},
     burn: {g: 'cond', ids: ['burn-fill', 'burn-line', 'burn-label']},
-    closures: {g: 'access', ids: ['clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
+    closures: {g: 'fish', ids: ['clos-fill', 'clos-edge', 'clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
     // BLM's and CPW's pictures, until the map tiles replace them (see OVL)
     land: {g: 'access', ids: ['land', 'cpw']},
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
@@ -3052,6 +3202,9 @@ function start() {
     {id: 'goldlake', type: 'fill', source: 'goldlake', layout: vis('goldlake'), paint: {'fill-color': '#f2c230', 'fill-opacity': 0.4, 'fill-outline-color': '#8a6400'}},
     {id: 'gold-case', type: 'line', source: 'gold', layout: {...vis('gold-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#3d2e00', 'line-opacity': 0.45, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 11, 7, 15, 11]}},
     {id: 'gold', type: 'line', source: 'gold', layout: {...vis('gold'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#f2c230', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2, 11, 4.5, 15, 7]}},
+    // lakes and properties closed for the season
+    {id: 'clos-fill', type: 'fill', source: 'closures', filter: ['==', ['get', 'g'], 'a'], layout: vis('clos-fill'), paint: {'fill-color': CLOSCOL.m, 'fill-opacity': 0.22}},
+    {id: 'clos-edge', type: 'line', source: 'closures', filter: ['==', ['get', 'g'], 'a'], layout: {...vis('clos-edge'), 'line-join': 'round'}, paint: {'line-color': CLOSCOL.m, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 11, 2, 15, 3]}},
     {id: 'clos-case', type: 'line', source: 'closures', filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-case'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.9, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 4.5, 11, 8, 15, 11.5]}},
     {id: 'clos-line', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['==', ['get', 'c'], 'm']], layout: {...vis('clos-line'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': CLOSCOL.m, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7]}},
     {id: 'clos-vol', type: 'line', source: 'closures', filter: ['all', ['==', ['get', 'g'], 'l'], ['!=', ['get', 'c'], 'm']], layout: {...vis('clos-vol'), 'line-join': 'round'}, paint: {'line-color': CLOSCOL.v, 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 11, 4.6, 15, 7], 'line-dasharray': [1.6, 1]}},
@@ -3896,11 +4049,11 @@ function start() {
       upd: 'CPW adds places as it confirms new finds. TopoTrout refreshes its copy daily.',
       note: 'These species are very hard to get rid of once they reach a water. Mudsnails are tiny and ride on waders, boots and dogs, so clean, drain and dry everything before your next water.',
       live: () => ansState === 'ok' ? ansLive() : ansState === 'failed' ? 'The invasive species service did not answer.' : ''},
-    closures: {what: "Fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage changes the usual fishing rules where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained; CPW's notice says what's allowed. Click one for the details and the notice.",
-      src: [['CPW fishing page', 'https://cpw.state.co.us/fishing'], ATLAS], feeds: [['CPW closures and salvages service', SVC.closures]],
-      upd: 'CPW edits the list by hand as closures and salvages start and end. TopoTrout checks it about once an hour.',
-      note: "A closure can stay listed after it's lifted, or start before it's mapped, so read the notice. Closures whose listed end date has passed are hidden here.",
-      live: () => closState === 'ok' ? closLive() : closState === 'failed' ? 'The closures service did not answer.' : ''},
+    closures: {what: "Temporary fishing closures and emergency fish salvages that Colorado Parks and Wildlife lists on its Fishing Atlas, and waters its regulations close today for the season, on the same dates every year. A mandatory closure means no fishing. A voluntary closure is a request, often from noon to midnight while a river runs low and warm. A salvage changes the usual fishing rules where fish would otherwise be lost, usually because a lake or pond is being drawn down or drained; CPW's notice says what's allowed. Click one for the details.",
+      src: [RD.STATES.co.closures.sheet, ['CPW fishing page', 'https://cpw.state.co.us/fishing'], RD.STATES.co.regs.page, ATLAS], feeds: [['CPW closures and salvages service', SVC.closures], ['CPW regulation waters', SVC.nd]],
+      upd: 'CPW edits the list by hand as closures and salvages start and end. TopoTrout checks it about once an hour, and reads the seasonal dates from the regulations once a week.',
+      note: "Waters closed all year, and closures covering part of a water, are on the Special fishing regulations layer. Posted signs apply. A temporary closure can stay listed after it's lifted, or start before it's mapped, so read the notice. Ones whose listed end date has passed are hidden here.",
+      live: () => [closState === 'ok' ? closLive() : closState === 'failed' ? 'The closures service did not answer.' : '', seasonLive()].filter(Boolean).join(' ')},
     ntemp: {what: 'Modeled average August water temperature from the Forest Service NorWeST project, using its 1993–2011 baseline. The model combines years of stream sensor records with stream and climate data.',
       src: [['USFS NorWeST stream temperatures', 'https://www.fs.usda.gov/rm/boise/AWAE/projects/NorWeST.html']], feeds: [['NorWeST map service', SVC.norwest]],
       upd: 'A fixed historical baseline.', note: "It describes a typical summer, not today's water. Tailwaters below dams and spring-fed creeks can run colder than shown."},
@@ -4074,8 +4227,8 @@ function start() {
     }
     const daily = ['spots', 'gold', 'snotel', 'rec', 'burns', 'cutt', 'ans', 'regs'].map(k => dataSeen[k]).filter(Number.isFinite);
     if (daily.length) out.push(h('p', {}, h('b', {}, 'Daily update: '), `the daily layers (fishing spots, Gold Medal waters, snowpack, burn scars and others) were last saved ${agoOn(Math.max(...daily))}.`));
-    // the weekly copies the page has loaded: place names, and search's public land names and list of waters
-    const weekly = [['names', 'place names'], ['lands', 'public land names'], ['waters', `${RD.STATES.co.short}’s list of waters`]].filter(([k]) => Number.isFinite(dataSeen[k]));
+    // the weekly copies the page has loaded: place names, search's public land names and list of waters, and the seasonal closures
+    const weekly = [['names', 'place names'], ['lands', 'public land names'], ['waters', `${RD.STATES.co.short}’s list of waters`], ['seasonal', 'seasonal closures']].filter(([k]) => Number.isFinite(dataSeen[k]));
     if (weekly.length) {
       const same = weekly.every(([k]) => Math.abs(dataSeen[k] - dataSeen[weekly[0][0]]) < 36e5), list = l => l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}` : l[0];
       out.push(h('p', {}, h('b', {}, 'Weekly update: '), same ? `TopoTrout last saved its copies of the ${list(weekly.map(w => w[1]))} ${agoOn(dataSeen[weekly[0][0]])}.`
@@ -4368,10 +4521,14 @@ function start() {
   }
   const plural = (n, w) => `${fmt(n)} ${w}${n === 1 ? '' : 's'}`;
 
-  // ---------- fishing closures and emergency salvages, as CPW lists them on its Fishing Atlas ----------
-  let closures = [], closEnded = 0, closEdit = NaN, closState = 'idle';
+  // ---------- fishing closures: the temporary ones and emergency salvages CPW lists on its Fishing Atlas, and the seasonal ones its regulations
+  // repeat every year (seasonal.json, made by the build: the page can't ask CPW for the rules itself) ----------
+  // closList is every listing that loaded, and closures the ones not over; seasons is every seasonal closure (null when there's no copy to
+  // use), and shut the ones closed today. What's over or closed goes by the date in the state, not the visitor's, and is worked out again
+  // when that date changes while the page is open
+  let closList = [], closures = [], closEnded = 0, closEdit = NaN, closState = 'idle', seasons = null, seasonState = 'idle', shut = [], closDay = '';
   const ymdKey = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
-  const TODAY_KEY = ymdKey(NOW);
+  const todayKey = () => { const t = RD.stateDay('co'); return t.y * 10000 + t.m * 100 + t.d; };
   // CPW types the dates by hand: "10/2/2025 - current", "7/25/26 - 9/19/26", "6/1/2026 - Current"
   function closDates(s) {
     const ds = [...String(s || '').matchAll(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/g)].map(m => new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2])).filter(d => !isNaN(d));
@@ -4380,7 +4537,7 @@ function start() {
   const dayTxt = d => d.toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'});
   function closWhen(c) {
     const {start, end} = c.d;
-    if (start && ymdKey(start) > TODAY_KEY) return `starts ${dayTxt(start)}${end ? `, ends ${dayTxt(end)}` : ''}`;
+    if (start && ymdKey(start) > todayKey()) return `starts ${dayTxt(start)}${end ? `, ends ${dayTxt(end)}` : ''}`;
     if (start && end) return `${dayTxt(start)} to ${dayTxt(end)}`;
     if (start) return `since ${dayTxt(start)}`;
     return c.dates || 'dates not listed';
@@ -4388,23 +4545,55 @@ function start() {
   // a closure often appears twice, as a point and as the river stretch; count it once
   const closKey = c => `${c.c}|${c.water.toLowerCase()}|${c.loc.toLowerCase()}`;
   async function loadClosures() {
+    const first = seasonState === 'idle';
     closState = 'loading'; busy.closures = true; updateNotes();
-    let d;
-    try { d = await prebuilt('closures') || await RD.closures(IO); } catch (e) { busy.closures = false; closState = 'failed'; errs.closures = 'trouble loading'; updateNotes(); throw e; }
+    if (first) seasonState = 'loading';
+    const [tmp, sea] = await Promise.allSettled([prebuilt('closures').then(d => d || RD.closures(IO)), prebuilt('seasonal')]);
+    const d = tmp.status === 'fulfilled' ? tmp.value : null;
     busy.closures = false;
-    if (d.partial) errs.closures = 'partly loaded'; else delete errs.closures;
-    const out = [], ended = new Set();
-    for (const r of RD.read.closures(d)) {
-      const c = Object.assign(r, {d: closDates(r.dates)});
-      // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
-      if (r.end || (c.d.end && ymdKey(c.d.end) < TODAY_KEY)) { ended.add(closKey(c)); continue; }
-      out.push(c);
+    seasons = sea.status === 'fulfilled' && sea.value ? RD.read.seasonal(sea.value) : null;
+    seasonState = seasons ? 'ok' : 'failed';
+    closState = d ? 'ok' : 'failed';
+    if (!d) errs.closures = 'trouble loading'; else if (d.partial || !seasons) errs.closures = 'partly loaded'; else delete errs.closures;
+    if (d) {
+      closList = RD.read.closures(d).map(r => Object.assign(r, {d: closDates(r.dates)}));
+      if (d.edit != null) closEdit = d.edit;
     }
-    closures = out; closEnded = ended.size; closState = 'ok';
-    if (d.edit != null) closEdit = d.edit;
-    map.getSource('closures').setData(fc(closures.map((c, i) => ({type: 'Feature', geometry: c.geom, properties: {i, g: c.g, c: c.c, n: c.water,
-      lbl: c.c === 'm' ? 'Closed to fishing' : c.c === 's' ? 'Fish salvage' : /noon/i.test(c.reason) ? 'Voluntary closure, noon to midnight' : 'Voluntary fishing closure'}}))));
+    drawClosures();
+    if (first) {
+      const look = () => { if (closDay !== String(todayKey())) drawClosures(); };
+      setInterval(look, 30000);
+      document.addEventListener('visibilitychange', look);
+    }
+    if (!d) throw tmp.reason;
+  }
+  function drawClosures() {
+    const today = todayKey(), ended = new Set();
+    closDay = String(today);
+    // CPW leaves ended closures on the list; skip any whose end date has passed or that CPW flagged as ended
+    closures = closList.filter(c => { const over = c.end || (c.d.end && ymdKey(c.d.end) < today); if (over) ended.add(closKey(c)); return !over; });
+    closEnded = ended.size;
+    shut = (seasons || []).filter(x => RD.shutOn(x.when, RD.stateDay(x.st)));
+    // each piece of a seasonal closure also gets the closed marker, so a short stretch shows when zoomed out
+    const seasonal = shut.flatMap((x, s) => x.shapes.flatMap(g => {
+      const area = g.type === 'Polygon', at = area ? labelPoint(g) : midLine(g), props = {s, c: 'm', n: x.water, lbl: CLOSTAG.m};
+      return [{type: 'Feature', geometry: g, properties: {...props, g: area ? 'a' : 'l'}}, at && {type: 'Feature', geometry: {type: 'Point', coordinates: at}, properties: {...props, g: 'p'}}];
+    }));
+    map.getSource('closures').setData(fc([...closures.map((c, i) => ({type: 'Feature', geometry: c.geom, properties: {i, g: c.g, c: c.c, n: c.water,
+      lbl: c.c === 'm' ? CLOSTAG.m : c.c === 's' ? 'Fish salvage' : /noon/i.test(c.reason) ? 'Voluntary closure, noon to midnight' : 'Voluntary fishing closure'}})), ...seasonal]));
     updateNotes();
+  }
+  // the point halfway along a line, or along the longest line of several
+  function midLine(g) {
+    const len = c => c.slice(1).reduce((n, p, i) => n + hav(c[i], p), 0);
+    const cs = (g.type === 'MultiLineString' ? g.coordinates : [g.coordinates]).reduce((a, b) => len(b) > len(a) ? b : a);
+    let left = len(cs) / 2;
+    for (let i = 1; i < cs.length; i++) {
+      const d = hav(cs[i - 1], cs[i]);
+      if (d > 0 && d >= left) { const t = left / d; return cs[i].map((v, k) => cs[i - 1][k] + (v - cs[i - 1][k]) * t); }
+      left -= d;
+    }
+    return cs[0];
   }
   function closLive() {
     const n = k => new Set(closures.filter(c => c.c === k).map(closKey)).size;
@@ -4412,6 +4601,7 @@ function start() {
       (closEnded ? ` ${plural(closEnded, 'more listing')} ${closEnded === 1 ? 'is' : 'are'} past the end date and hidden.` : '') +
       (closEdit > 0 ? ` CPW last edited the list on ${longDate(closEdit)}.` : '') + copyTxt('closures');
   }
+  const seasonLive = () => seasonState === 'ok' ? `${plural(shut.length, 'water')} closed for the season today.` : seasonState === 'failed' ? "Seasonal closures couldn't be loaded." : '';
   // closures at a clicked spot: a river stretch within the click tolerance, or a lake point within about a mile and a half
   function closNear(P, tol) {
     const best = new Map();
@@ -4448,7 +4638,7 @@ function start() {
   // ---------- special fishing regulations: the rules come only from the build's copy (RD.regs), read when the layer is first switched on ----------
   // how many places the copy has rules for; null until it's asked for, 0 when there's no copy to use
   let regsCount = null;
-  const regRules = async () => { const d = await prebuilt('regs'); return (d && d.regs) || {}; };
+  const regRules = async () => RD.read.regs(await prebuilt('regs'));
   async function loadRegs() { regsCount = Object.keys(await regRules()).length; }
   // the regulations among a click's features, one for each number, in the order of the click list
   function regsOf(hits) {
@@ -4557,7 +4747,8 @@ function start() {
     if (sw && ICONURL['rc-th']) { sw.style.backgroundImage = `url("${ICONURL['rc-th']}")`; sw.classList.add('img'); }
     const img = id => ICONURL[id] ? h('img', {src: ICONURL[id], alt: ''}) : null;
     $('#closkey').replaceChildren(h('span', {class: 'chip'}, h('i', {style: `--c:${CLOSCOL.m}`}), 'Closed stretch'), h('span', {class: 'chip'}, h('i', {class: 'dash', style: `--c:${CLOSCOL.v}`}), 'Voluntary stretch'),
-      h('span', {class: 'chip'}, img('cl-m'), 'Closed'), h('span', {class: 'chip'}, img('cl-v'), 'Voluntary'), h('span', {class: 'chip'}, img('cl-s'), 'Salvage'));
+      h('span', {class: 'chip'}, img('cl-m'), 'Closed'), h('span', {class: 'chip'}, img('cl-v'), 'Voluntary'), h('span', {class: 'chip'}, img('cl-s'), 'Salvage'),
+      h('span', {class: 'chip'}, h('i', {class: 'area', style: `--c:${CLOSCOL.m}`}), 'Closed for the season'));
     $('#anskey').replaceChildren(...ANSORDER.slice(0, 4).map(k => h('span', {class: 'chip'}, h('span', {class: 'dot', style: `background:${ANSSP[k].col};margin:0`}), ANSSP[k].label)),
       h('span', {class: 'chip'}, img('an-wash'), 'Cleaning station'));
   }
@@ -4856,18 +5047,34 @@ function start() {
     else if (id === 'spots') spotCard(p);
     else if (REGLAY[id]) regsCard(hits);
     else if (isGold(f)) featBox(h('span', {class: 'b gold'}, 'Gold Medal water'), h('h2', {}, goldName(f)), p.Gold_Medal_Stretch ? h('div', {class: 's'}, p.Gold_Medal_Stretch) : null);
-    else if (id === 'clos-pt' || id === 'clos-line' || id === 'clos-vol') closureCard(closures[p.i]);
+    else if (owner[id] === 'closures') closureCard(hits || [f]);
     else if (id === 'ans') ansCard(ansPts[p.i]);
     else if (id === 'ans-wash') washCard(washes[p.i]);
   }
-  function closureCard(c) {
-    if (!c) return;
-    // a salvage's reason text is about catch limits; the card stays general and points to the notice instead
-    const when = closWhen(c), why = c.c === 's' ? 'The usual fishing rules are changed here. Check local regulations and CPW\'s notice before you fish.' : notJustCpw(c.reason);
-    featBox(h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSCARD[c.c]), h('h2', {}, c.water), c.loc ? h('div', {class: 's'}, c.loc) : null,
-      h('div', {class: 's'}, when[0].toUpperCase() + when.slice(1)), why ? h('div', {class: 's'}, why) : null,
-      c.url ? h('a', {href: c.url, target: '_blank', rel: 'noopener'}, /cpw\.state\.co\.us/i.test(c.url) ? 'CPW notice' : 'Notice') : null);
+  // the temporary closure under a click, then the seasonal ones, up to three. A lake's or property's temporary closure is a single point, so
+  // one inside the closed shape counts as the same spot
+  function closureCard(hits) {
+    const here = hits.filter(f => owner[f.layer.id] === 'closures').map(f => f.properties);
+    const sea = [...new Set(here.map(p => p.s).filter(s => s != null))].map(s => shut[s]).filter(Boolean);
+    const c = here.map(p => closures[p.i]).find(Boolean) || closures.find(t => t.g === 'p' && sea.some(x => x.shapes.some(g => g.type === 'Polygon' && inPoly(t.geom.coordinates, g))));
+    const kids = [c ? tempKids(c) : null, ...sea.slice(0, 3).map(seasonKids)].filter(Boolean);
+    if (!kids.length) return;
+    const S = sea.length ? RD.STATES[sea[0].st] : null;
+    featBox(kids.length > 1 ? kids.map(k => h('div', {class: 'reg'}, k)) : kids,
+      sea.length > 3 ? h('div', {class: 's'}, 'More waters here are closed for the season. Zoom in to see each one.') : null,
+      S ? [h('div', {class: 's'}, `From ${S.short}'s ${S.atlas.name}. The official regulations govern.`), infoLink(S.regs.page)] : null);
   }
+  function tempKids(c) {
+    // a salvage's reason text is about catch limits; the card stays general and points to the notice instead
+    const when = closWhen(c), why = c.c === 's' ? 'The usual fishing rules are changed here. Check local regulations and CPW\'s notice before you fish.' : notJustCpw(c.reason), sheet = RD.STATES.co.closures.sheet;
+    return [h('span', {class: `b ${CLOSBADGE[c.c]}`}, CLOSCARD[c.c]), h('h2', {}, c.water), c.loc ? h('div', {class: 's'}, c.loc) : null,
+      h('div', {class: 's'}, when[0].toUpperCase() + when.slice(1)), why ? h('div', {class: 's'}, why) : null,
+      c.url ? infoLink(c.url === sheet[1] ? sheet : [/cpw\.state\.co\.us/i.test(c.url) ? 'CPW notice' : 'Notice', c.url]) : null];
+  }
+  const FULLMON = m => new Date(2000, m - 1, 1).toLocaleDateString('en-US', {month: 'long'});
+  const seasonDay = (m, d) => m === 2 && d === 29 ? 'the last day of February' : `${FULLMON(m)} ${d}`;
+  const seasonKids = x => [h('span', {class: 'b bad'}, 'Closed for the season'), h('h2', {}, x.water), x.area ? h('div', {class: 's'}, x.area) : null,
+    h('div', {class: 's'}, `Closed ${x.when.map(([a, b, c, d]) => `${seasonDay(a, b)} to ${seasonDay(c, d)}`).join(' and ')}, every year`)];
   function ansCard(o) {
     if (!o) return;
     featBox(h('span', {class: 'b ans'}, 'Invasive species'), h('h2', {}, o.water),
@@ -5186,7 +5393,7 @@ function start() {
       renderFeature(f, hits);
     }, 400);
   }
-  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', ...Object.keys(REGLAY), 'gold', 'gold-case', 'goldlake'];
+  const CLICKABLE = ['gauges', 'snotel', 'clos-pt', 'ans', 'ans-wash', 'rec', 'spots', 'clos-line', 'clos-vol', 'clos-fill', ...Object.keys(REGLAY), 'gold', 'gold-case', 'goldlake'];
   // the features within a click's reach, the ones whose card comes first at the front
   const CLICK_PX = 6;
   function hitsAt(p) {

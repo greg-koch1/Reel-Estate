@@ -461,7 +461,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(read(out1, 'status').sets.gauges.n === 9 && read(out1, 'flowstats').d === '12-04', 'status, flowstats');
     ok(log.filter(x => !x.url.startsWith('https://site.test/')).every(x => /^ReelEstate-data-build/.test(x.ua)), 'User-Agent on agency requests');
     ok(count(log, 'snotel') === 2 && count(log, 'spots') === 1, 'daily sets fetched');
-    ok(JSON.stringify(WEEKLY) === '["names","lands","waters"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
+    ok(JSON.stringify(WEEKLY) === '["names","lands","waters","seasonal"]' && st.names.state === 'built' && st.names.n === 8 && read(out1, 'names').places.r.length === 8, JSON.stringify(st.names));
     ok(st.lands.state === 'built' && st.lands.n === 40 && JSON.stringify(read(out1, 'status').sets.lands) === JSON.stringify(st.lands) && read(out1, 'lands').lands.r.length === 40, JSON.stringify(st.lands));
     ok(lines.some(s => /^lands +built +40 items/.test(s)) && lines.some(s => /^Public lands by kind: Wilderness 10, /.test(s)), lines.join('\n'));
     // the waters, after the lands, with their land names; the counts in the summary, not the file

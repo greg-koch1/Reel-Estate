@@ -135,10 +135,11 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
     ok(await page.$eval('[data-grp="wild"]', s => s.classList.contains('shut')), 'Wildlife section open on first view');
     ok(/^Wildlife/.test(await text(page, '[data-grp="wild"] .gx')), 'section name');
   });
-  await test('panel: closures lead Access, burn scars close Conditions, Fishery runs from Gold Medal to steepness; the spot card has Land and Weather', async () => {
-    ok(await page.$eval('#gb-access .itr label span', s => s.textContent) === 'Fishing closures and salvages', 'first access layer');
+  await test('panel: Public land leads Access, burn scars close Conditions, Fishery runs from Gold Medal to steepness with closures below the regulations; the spot card has Land and Weather', async () => {
+    const acc = await page.$$eval('#gb-access [data-l]', l => l.map(x => x.dataset.l));
+    ok(acc.join(',') === 'land,mvum,trails,rec', acc.join(','));
     const fish = await page.$$eval('#gb-fish [data-l]', l => l.map(x => x.dataset.l));
-    ok(fish.join(',') === 'gold,spots,regs,cutt,ans,ntemp,slope', fish.join(','));
+    ok(fish.join(',') === 'gold,spots,regs,closures,cutt,ans,ntemp,slope', fish.join(','));
     const cond = await page.$$eval('#gb-cond [data-l]', l => l.map(x => x.dataset.l));
     ok(cond.join(',') === 'gauges,wtemp,snotel,satsnow,burn', cond.join(','));
     const names = await page.$$eval('#panel .gname', g => g.map(x => x.textContent));
@@ -261,7 +262,7 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
   });
 
   await test('closures: ended, flagged and blank listings are dropped; points and lines drawn', async () => {
-    await page.click('[data-grp="access"] .gx');
+    await page.click('[data-grp="fish"] .gx');
     await page.click('[data-l="closures"]');
     await page.waitForFunction(() => (window.__map.src.closures.data || {features: []}).features.length > 0);
     const f = await page.evaluate(() => window.__map.src.closures.data.features.map(x => `${x.properties.g}${x.properties.c}:${x.properties.n}:${x.properties.lbl}`));
@@ -278,7 +279,6 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
     await page.click('button[aria-controls="about-closures"]');
   });
   await test('invasive species: one dot per place, colored by the first species, plus cleaning stations', async () => {
-    await page.click('[data-grp="fish"] .gx');
     await page.click('[data-l="ans"]');
     await page.waitForFunction(() => (window.__map.src.ans.data || {features: []}).features.length > 0);
     const s = await page.evaluate(() => window.__map.src.ans.data.features.map(x => x.properties.s));
@@ -371,6 +371,39 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
   });
   await fresh.ctx.close();
 
+  // fishing closures moved from Access to Fishery on December 23, 2026
+  for (const url of ['https://reel.test/', 'https://reel.test/hunt']) {
+    const where = url.endsWith('hunt') ? '/hunt' : 'the plain page', view = {c: [-105.3, 39.3], z: 10};
+    // a visitor who had Access open for the closures, and Fishery shut
+    const mv = await open(browser, {url, saved: {base: 'topo', open: {cond: false, fish: false, access: true, elev: false}, view}}), p = mv.page;
+    const list = g => p.$$eval(`#gb-${g} [data-l]`, l => l.map(x => x.dataset.l).join()), count = g => text(p, `[data-grp="${g}"] .gcount`);
+    await test(`${where}: closures sit right below the regulations in Fishery, with their legend and caption, and Access keeps the rest`, async () => {
+      ok(await list('fish') === 'gold,spots,regs,closures,cutt,ans,ntemp,slope' && await list('access') === 'land,mvum,trails,rec', `${await list('fish')} | ${await list('access')}`);
+      ok(await p.$eval('#gb-fish [data-key="closures"]', e => !!e.querySelector('#closkey') && !!e.querySelector('.cap')) && await p.$$eval('[data-key="closures"], [data-l="closures"]', l => l.length) === 2, 'legend or caption');
+      const shut = await p.$$eval('[data-grp]', s => s.filter(x => !x.classList.contains('shut')).map(x => x.dataset.grp).join());
+      ok(shut === 'access', 'sections opened or closed by the move: ' + shut);
+    });
+    await test(`${where}: Fishery's switch and count take in the closures; Access's don't`, async () => {
+      await p.click('[data-grp="fish"] .gx');
+      await p.click('[data-l="closures"]'); await p.click('[data-l="land"]');
+      ok(/1 on/.test(await count('fish')) && /1 on/.test(await count('access')), `${await count('fish')} | ${await count('access')}`);
+      const flip = g => p.evaluate(g => document.querySelector(`[data-g="${g}"]`).click(), g);
+      await flip('access');
+      ok(await vis(p, 'clos-pt') === 'visible' && await vis(p, 'clos-fill') === 'visible' && await vis(p, 'land') === 'none', 'the Access switch');
+      await flip('access'); await flip('fish');
+      ok(await vis(p, 'clos-pt') === 'none' && await vis(p, 'clos-fill') === 'none' && await vis(p, 'clos-edge') === 'none' && await vis(p, 'land') === 'visible', 'the Fishery switch');
+      ok(!mv.log.errors.length, mv.log.errors.join(' | '));
+    });
+    await test(`${where}: About the data lists the closures under Fishery, below the regulations`, async () => {
+      await p.click('#menubtn'); await p.click('#menu [data-act="about"]');
+      const t = await p.$$eval('#about h4, #about .lay > b', l => l.map(x => x.tagName === 'H4' ? `# ${x.textContent}` : x.textContent));
+      const from = t.indexOf('# Fishery'), to = t.indexOf('# Access');
+      ok(t.slice(from, to).join('|') === '# Fishery|Gold Medal waters|CPW fishing spots|Special fishing regulations|Fishing closures and salvages|Native cutthroat waters|Invasive species in the water|Summer water temperature|Stream steepness', t.join('|'));
+      ok(t.filter(x => x === 'Fishing closures and salvages').length === 1, 'listed twice');
+    });
+    await mv.ctx.close();
+  }
+
   // services down
   const bad = await open(browser, {fail: {wild: [85], wildQ: true, clos: true}});
   await test('failures: an animal layer and closures each say so', async () => {
@@ -378,7 +411,7 @@ const swatch = (page, id) => page.$eval(`[data-wv="${id}"] ~ .mk`, el => ({borde
     await bad.page.click('[data-l="moose"]');
     await bad.page.waitForFunction(() => document.querySelector('[data-note="moose"]').textContent === 'trouble loading');
     ok(await vis(bad.page, 'wild-fill') === 'visible' && JSON.stringify(await wildData(bad.page)) === '[]', 'nothing drawn');
-    await bad.page.click('[data-grp="access"] .gx');
+    await bad.page.click('[data-grp="fish"] .gx');
     await bad.page.click('[data-l="closures"]');
     await bad.page.waitForFunction(() => document.querySelector('[data-note="closures"]').textContent === 'trouble loading');
     await clickMap(bad.page, P);

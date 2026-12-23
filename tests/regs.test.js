@@ -3,6 +3,8 @@
 //   (fixtures/regs.js).
 // - The page: the card a click opens, with the real, self-hosted MapLibre, a small cpw archive built with tippecanoe and a stand-in
 //   regs.json; then the same without the tiles, where the page asks CPW's service what was clicked.
+// - The seasonal closures among the regulations, on the same real map: what a click on each opens, and how the layer looks. What is drawn
+//   on which day is in seasonal.test.js.
 // SITE defaults to the repository root; TIPPECANOE to tippecanoe on the PATH. Without tippecanoe the checks that need the archive are skipped.
 const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync, spawnSync} = require('child_process');
@@ -187,7 +189,16 @@ function sendFile(route, f, extra) {
   if (extra) body = Buffer.concat([body, Buffer.from(extra)]);
   return route.fulfill({status: 200, contentType: TYPES[path.extname(f)] || 'application/octet-stream', body});
 }
-// opt: manifest (tiles.json; none without it), dir (the archive's folder), age (hours since regs.json was built; none without it), phone, dark, hash
+// seasonal closures in view, closed all year so the test doesn't depend on the day: a stretch, one of 200 feet, a lake, a property, and a pond
+// around the end of the temporary closure (CLOSED)
+const ALWAYS = [[1, 1, 12, 31]];
+const SEASONS = {'cpw:901': {st: 'co', water: 'Season Creek', area: 'Below the bridge', when: ALWAYS, shapes: [line([[0.002, -0.006], [0.018, -0.006]])]},
+  'cpw:902': {st: 'co', water: 'Short Creek', when: ALWAYS, shapes: [line([[-0.008, -0.006], [-0.0073, -0.006]])]},
+  'cpw:903': {st: 'co', water: 'Season Lake', when: ALWAYS, shapes: [box(-0.012, 0.01, 0.0025)]},
+  'cpw:904': {st: 'co', water: 'Season Ranch', when: ALWAYS, shapes: [box(0.002, 0.011, 0.003)]},
+  'cpw:905': {st: 'co', water: 'Closed Pond', when: ALWAYS, shapes: [box(-0.0145, 0, 0.0015)]}};
+const SEASONSPOT = {creek: [0.006, -0.006], short: [-0.0077, -0.006], lake: [-0.0135, 0.0115], ranch: [0.0005, 0.013], pond: [-0.0135, 0.001], both: [-0.0156, 0]};
+// opt: manifest (tiles.json; none without it), dir (the archive's folder), age (hours since regs.json was built; none without it), seasonal, phone, dark, hash
 async function open(browser, opt) {
   const ctx = await browser.newContext({viewport: opt.phone ? {width: 390, height: 844} : {width: 1280, height: 860}, deviceScaleFactor: opt.phone ? 2 : 1, hasTouch: !!opt.phone, timezoneId: 'America/Denver', colorScheme: opt.dark ? 'dark' : 'light'});
   await ctx.addInitScript(s => localStorage.setItem('reel-estate-v1', JSON.stringify(s)), {base: 'topo', open: {}, view: {c: C, z: 13}, names: true});
@@ -201,6 +212,7 @@ async function open(browser, opt) {
     reqs.push({path: p, search: decodeURIComponent(u.search)});
     if (u.host === 'reel.test') {
       if (p === '/data/regs.json' && opt.age != null) return json(route, regsJson(opt.age));
+      if (p === '/data/seasonal.json' && opt.seasonal) return json(route, {v: 1, built: new Date(Date.now() - H).toISOString(), states: ['co'], partial: false, seasonal: opt.seasonal});
       return sendFile(route, path.join(SITE, p === '/' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
     }
     if (u.host === 'greg-koch1.github.io' && p.startsWith('/reel-estate-tiles/') && opt.manifest) {
@@ -394,6 +406,56 @@ async function pages() {
     const b = await open(browser, {age: 5, hash: `#13/${C[1]}/${C[0]}&on=hydro,regs&pin=${at(...SPOT.lake)[1]},${at(...SPOT.lake)[0]}&card=regs-lake`});
     await b.page.waitForFunction(() => document.querySelector('#i-feat .rules'), null, {timeout: 20000});
     same([(await card(b.page)).heads, b.errors], [['Watson Lake'], []]);
+    await b.ctx.close();
+  });
+
+  Object.assign(SPOT, SEASONSPOT);
+  const s = await open(browser, {seasonal: SEASONS, age: 5}), shot = (page, n) => page.screenshot({path: path.join(__dirname, n)});
+  await test('seasonal closures on the map: a stretch, a 200-foot one, a lake and a property each open their card; the regulations stay below them', async () => {
+    await toggle(s.page, 'closures');
+    const gov = "From CPW's Fishing Atlas. The official regulations govern.";
+    for (const [name, head] of [['creek', 'Season Creek'], ['short', 'Short Creek'], ['lake', 'Season Lake'], ['ranch', 'Season Ranch'], ['pond', 'Closed Pond']]) {
+      const c = await click(s.page, name);
+      same([c.badges, c.heads, c.links], [['Closed for the season'], [head], [LINKS[0]]], name);
+      ok(c.text.includes('Closed January 1 to December 31, every year') && c.text.includes(gov) && c.text.includes('Below the bridge') === (name === 'creek'), c.text);
+    }
+    await click(s.page, 'lake');
+    await shot(s.page, 'seasonal-laptop.png');
+    ok(!s.reqs.some(ND), 'asked the service');
+  });
+  await test('seasonal closures on the map: under a temporary one, the seasonal card comes second', async () => {
+    const c = await click(s.page, 'both');
+    same([c.badges, c.heads], [['Mandatory fishing closure', 'Closed for the season'], ['Closed Creek', 'Closed Pond']]);
+    await shot(s.page, 'seasonal-both-laptop.png');
+  });
+  await test('seasonal closures on the map: below the lines, above the land, each piece with its marker at a statewide zoom too', async () => {
+    const ids = await s.page.evaluate(() => window.__map.getStyle().layers.map(l => l.id)), i = k => ids.indexOf(k);
+    ok(i('land') < i('clos-fill') && i('gold') < i('clos-fill') && i('clos-edge') === i('clos-fill') + 1 && i('clos-case') === i('clos-edge') + 1 && i('clos-vol') < i('mvum-case') && i('clos-pt') === i('wtemp') + 1, ids.join());
+    await s.page.evaluate(() => window.__map.jumpTo({zoom: 6.6})); await settle(s.page);
+    const n = await s.page.evaluate(() => [...new Set(window.__map.queryRenderedFeatures({layers: ['clos-pt']}).map(f => f.properties.n))].sort());
+    same(n, ['Closed Pond', 'Season Creek', 'Season Lake', 'Season Ranch', 'Short Creek']);
+    ok(!s.errors.length, s.errors.join(' | '));
+  });
+  await test('the panel, laptop: closures right below the regulations in Fishery', async () => {
+    await s.page.evaluate(() => { document.querySelector('#i-close').click(); document.querySelector('[data-grp="fish"] .gx').click(); document.querySelector('[data-l="regs"]').scrollIntoView({block: 'center'}); });
+    await s.page.waitForTimeout(400);
+    await shot(s.page, 'closures-panel-laptop.png');
+    const [r, c] = await s.page.$$eval('[data-l="regs"], [data-l="closures"]', l => l.map(x => x.getBoundingClientRect().top));
+    ok(c > r && c - r < 60, `${r}, ${c}`);
+  });
+  await s.ctx.close();
+  await test('phone: a temporary and a seasonal closure in one card, and the panel, within the screen', async () => {
+    const b = await open(browser, {seasonal: SEASONS, age: 5, phone: true});
+    const fits = sel => b.page.evaluate(q => [...document.querySelectorAll(`${q}, ${q} *`)].every(e => { const r = e.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth + 0.5); }), sel);
+    await toggle(b.page, 'closures');
+    same((await click(b.page, 'both')).heads, ['Closed Creek', 'Closed Pond']);
+    ok(await fits('#i-feat'), 'the card is wider than the screen');
+    await shot(b.page, 'seasonal-phone.png');
+    await b.page.evaluate(() => { document.querySelector('#i-close').click(); document.querySelector('#ptoggle').click(); document.querySelector('[data-grp="fish"] .gx').click(); document.querySelector('[data-l="regs"]').scrollIntoView(); });
+    await b.page.waitForTimeout(500);
+    ok(await fits('#gb-fish'), 'the panel is wider than the screen');
+    await shot(b.page, 'closures-panel-phone.png');
+    ok(!b.errors.length, b.errors.join(' | '));
     await b.ctx.close();
   });
   await browser.close();
