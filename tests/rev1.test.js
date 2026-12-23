@@ -5,7 +5,7 @@
 // CPW land, PAD-US's names, USGS elevation and the Weather Service; every other request is logged and answered 404.
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const fs = require('fs'), path = require('path');
-const lands = require('./fixtures/lands.js');
+const lands = require('./fixtures/lands.js'), fedland = require('./fixtures/fedland.js');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const PAGE = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
 // the page's own shared code, for the addresses in its table of federal land pages
@@ -29,7 +29,7 @@ const STUB = `window.maplibregl = (() => {
   return {Map, NavigationControl: C, GeolocateControl: C, ScaleControl: C, addProtocol() {}};
 })();`;
 
-// test spots, by longitude: what the BLM land map and CPW's land map say there. PAD-US answers from the records in fixtures/lands.js
+// test spots, by longitude: what the BLM land map and CPW's land map say there. The names come from the records in fixtures/lands.js, in a small fedland archive or from PAD-US itself
 const SPOTS = {
   forest: {lng: -105.80445, lat: 40.62808, sma: 'USFS'},
   priv: {lng: -105.1, lat: 40.5, sma: 'PVT'},
@@ -55,6 +55,9 @@ const SPOTS = {
   undetIn: {lng: -105.62, lat: 40.9, sma: null},
   cpwIn: {lng: -105.42, lat: 40.92, sma: 'USFS', cpw: 'Forest Lakes SWA'}
 };
+// the tile at a point outside every tile the archive has
+const BARE = {lng: -103.2, lat: 40.2, sma: 'BLM'};
+const ARCHIVE = fedland.archive(RD, Object.values(SPOTS).map(s => [s.lng, s.lat]));
 const ON_BLM = "on BLM's land status map";
 const NAMED = "Agency from BLM's land status map, name from USGS.", FOREST = `Public land\nU.S. Forest Service: Comanche Peak Wilderness, Roosevelt National Forest\n${NAMED}`;
 const CPW_RULES = "Some CPW properties allow only walk-in access, only fishing or only certain seasons. Check the property's rules before you go.";
@@ -66,13 +69,15 @@ const ok = (c, m) => { if (!c) throw new Error(m); };
 let failures = 0;
 async function test(name, fn) { try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name + ':', e.message); } }
 
-async function open(browser, ctxOpts = {}) {
+// tiles: the archive's bytes, or null for a tiles site without it
+async function open(browser, ctxOpts = {}, tiles = ARCHIVE) {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 860}, ...ctxOpts});
   // a returning visitor, so the map opens where they left off
   await ctx.addInitScript(() => localStorage.setItem('reel-estate-v1', JSON.stringify({base: 'topo', open: {cond: true, access: true}, view: {c: [-105.6, 40.4], z: 11}})));
   const page = await ctx.newPage();
-  // fed: every question to PAD-US. net.fed changes its answers: a status to fail with, an answer to give, or a promise to wait for first
-  const log = {other: [], nws: [], land: [], fed: [], errors: []}, net = {fed: null};
+  // fed: every question to PAD-US. net.fed changes its answers: a status to fail with, an answer to give, or a promise to wait for first.
+  // tiles: every read of the tiles site; net.tile: a promise its answers wait for, or a status to fail a read of the archive with
+  const log = {other: [], nws: [], land: [], fed: [], tiles: [], errors: []}, net = {fed: null, tile: null};
   page.on('pageerror', e => log.errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) log.errors.push(m.text()); });
   await page.route('**/*', async route => {
@@ -90,6 +95,13 @@ async function open(browser, ctxOpts = {}) {
     if (/LandAccess2025\/MapServer\/0\/query/.test(u)) {
       log.land.push(d);
       return json({type: 'FeatureCollection', features: s && s.cpw ? [{type: 'Feature', geometry: null, properties: {PropName: s.cpw, CPW_URL: s.cpwUrl === undefined ? null : s.cpwUrl}}] : []});
+    }
+    if (/\/reel-estate-tiles\//.test(u)) {
+      log.tiles.push(u.split('/').pop());
+      const how = net.tile;
+      if (how && how.then) await how;
+      if (typeof how === 'number' && /pmtiles$/.test(u)) return json({}, how);
+      return route.fulfill(fedland.serve(tiles, u, route.request().headers())).catch(() => {});
     }
     if (/Manager_Name_PADUS/.test(u)) {
       const body = route.request().postData(), how = net.fed;
@@ -110,17 +122,18 @@ async function open(browser, ctxOpts = {}) {
   });
   await page.goto('https://reel.test/');
   await page.waitForFunction(() => window.__map && window.__map.imgs.size > 10);
+  page.live = !tiles;
   return {ctx, page, log, net};
 }
 const text = (page, sel) => page.$eval(sel, el => el.innerText.replace(/[ \t]+/g, ' ').trim());
 const click = (page, s) => page.evaluate(l => { window.__map.qrf = []; window.__map.fire('click', {point: {x: 0, y: 0}, lngLat: l}); }, {lng: s.lng, lat: s.lat});
-// the Land row once every service has answered, or before PAD-US has with early
+// the Land row once every service has answered, or before the name has with early. page.live: the names come from PAD-US
 async function clickSpot(page, s, early) {
-  const fed = early ? null : page.waitForResponse(r => /Manager_Name_PADUS/.test(r.url()));
+  const fed = early || !page.live ? null : page.waitForResponse(r => /Manager_Name_PADUS/.test(r.url()));
   await click(page, s);
   await fed;
   await page.waitForFunction(() => !/Checking land status/.test(document.querySelector('#r-land').innerText) && document.querySelector('#i-elev').textContent !== '…');
-  if (!early) await page.waitForTimeout(80);
+  if (!early) await page.waitForTimeout(page.live ? 80 : 200);
   return text(page, '#r-land');
 }
 const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c => d.classList.contains(c)));
@@ -128,6 +141,8 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROME || undefined});
   const {ctx, page, log, net} = await open(browser);
+  // the same page with no fedland archive, so the names come from PAD-US
+  const F = await open(browser, {}, null);
 
   await test('returning visitor: the map opens where they left off, with no spot picked', async () => {
     const o = await page.evaluate(() => ({c: window.__map.opts.center, z: window.__map.opts.zoom, b: window.__map.opts.bounds || null}));
@@ -185,8 +200,16 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     const other = log.other.slice(mark).filter(u => !/elevation-tiles-prod|USGSTopo|USGSHydro|World_|Reference/.test(u));
     ok(!other.length, 'other requests: ' + other.join('\n'));
     ok(!log.nws.length, 'Weather Service asked before the button: ' + log.nws.join());
-    // one question to PAD-US, about the point clicked, as a form and without shapes
-    ok(log.land.length === 2 && log.fed.length === 1, `${log.land.length} land maps, ${log.fed.length} PAD-US`);
+    // the name comes from the map tiles: the list of archives, the archive's first bytes and one tile, and PAD-US isn't asked
+    ok(log.land.length === 2 && !log.fed.length, `${log.land.length} land maps, ${log.fed.length} PAD-US`);
+    ok(log.tiles.length === 3 && log.tiles[0] === 'tiles.json' && log.tiles.slice(1).every(f => /^fedland-/.test(f)), log.tiles.join());
+    // the same spot again reads nothing more
+    ok(await clickSpot(page, SPOTS.forest) === FOREST && log.tiles.length === 3 && !log.fed.length, log.tiles.join());
+  });
+  await test('Land: without the archive, PAD-US is asked once per click, about the point clicked, as a form and without shapes', async () => {
+    const {page, log} = F;
+    ok(await clickSpot(page, SPOTS.forest) === FOREST && log.fed.length === 1, `${log.fed.length} PAD-US, ${await text(page, '#r-land')}`);
+    ok(!log.tiles.some(f => /pmtiles/.test(f)), log.tiles.join());
     const {url, method, q} = log.fed[0], g = JSON.parse(q.get('geometry'));
     ok(method === 'POST' && /\/Manager_Name_PADUS\/FeatureServer\/0\/query$/.test(url), `${method} ${url}`);
     ok(g.x === -105.80445 && g.y === 40.62808 && q.get('geometryType') === 'esriGeometryPoint' && q.get('spatialRel') === 'esriSpatialRelIntersects' && q.get('returnGeometry') === 'false' && q.get('outFields') === 'FeatClass,Mang_Name,Des_Tp,Unit_Nm', q.toString());
@@ -220,7 +243,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(t === `Public access\nColorado Parks and Wildlife\n${CPW_RULES}`, 'CPW property with no name: ' + JSON.stringify(t));
     ok(!(await page.$('#r-land b, #r-land i, #r-land a')), 'markup in the land row');
   });
-  await test('Land: federal land is named from PAD-US, with BLM still deciding the agency', async () => {
+  await test('Land: federal land is named from the map tiles, with BLM still deciding the agency and no question to PAD-US', async () => {
     const is = async (s, want, d) => { const t = await clickSpot(page, SPOTS[s]); ok(t === want && await dot(page) === d, `${s}: ${JSON.stringify(t)} ${await dot(page)}`); };
     await is('forest', FOREST, 'ok');
     await is('park', `Public land\nNational Park Service: Rocky Mountain National Park\n${NAMED}`, 'ok');
@@ -232,9 +255,49 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     await is('undetIn', `Private land\nNo public agency ${ON_BLM}, so treat it as private.`, 'bad');
     await is('stateIn', `Public land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, 'warn');
     await is('cpwIn', `Public access\nColorado Parks and Wildlife: Forest Lakes SWA\n${CPW_RULES}`, 'ok');
+    // no unit in the tile, and no tile at all, both mean no name
+    const n = log.tiles.length;
+    await is('blm', `Public land\nBureau of Land Management, ${ON_BLM}`, 'ok');
+    SPOTS.bare = BARE;
+    await is('bare', `Public land\nBureau of Land Management, ${ON_BLM}`, 'ok');
+    ok(!log.fed.length && log.tiles.length === n, `${log.fed.length} PAD-US, ${log.tiles.slice(n)}`);
+  });
+  await test('Land: an archive that opens but can\'t be read asks PAD-US once, and the next click reads the tiles again', async () => {
+    const A = await open(browser);
+    await clickSpot(A.page, SPOTS.park);
+    ok(!A.log.fed.length, 'asked PAD-US');
+    A.net.tile = 503;
+    const asked = A.page.waitForResponse(r => /Manager_Name_PADUS/.test(r.url()));
+    await click(A.page, SPOTS.forest); await asked;
+    await A.page.waitForFunction(() => /Comanche Peak Wilderness/.test(document.querySelector('#r-land').innerText));
+    ok(await text(A.page, '#r-land') === FOREST && A.log.fed.length === 1, `${A.log.fed.length}: ${await text(A.page, '#r-land')}`);
+    A.net.tile = null;
+    ok(await clickSpot(A.page, SPOTS.forest) === FOREST && A.log.fed.length === 1, `${A.log.fed.length} PAD-US`);
+    await A.ctx.close();
+  });
+  await test('Land: with the archive slow the agency shows first, and of two quick clicks only the second spot is named', async () => {
+    const A = await open(browser), {page, net, log} = A;
+    let go; net.tile = new Promise(r => { go = r; });
+    ok(await clickSpot(page, SPOTS.forest, true) === `Public land\nU.S. Forest Service, ${ON_BLM}`, 'waited for the name: ' + await text(page, '#r-land'));
+    await click(page, SPOTS.park);
+    await page.waitForFunction(() => /National Park Service/.test(document.querySelector('#r-land').innerText));
+    go(); net.tile = null;
+    const PARK = `Public land\nNational Park Service: Rocky Mountain National Park\n${NAMED}`;
+    await page.waitForFunction(() => /Rocky Mountain/.test(document.querySelector('#r-land').innerText));
+    await page.waitForTimeout(200);
+    ok(await text(page, '#r-land') === PARK && !log.fed.length, `${log.fed.length} PAD-US, ${await text(page, '#r-land')}`);
+    // a first spot whose tile fails after the second click doesn't ask PAD-US for a card that's gone
+    net.tile = new Promise(r => { go = () => r(); });
+    await clickSpot(page, SPOTS.office, true);
+    const held = log.tiles.length;
+    ok(held > 0, 'nothing held');
+    await clickSpot(page, SPOTS.blm, true);
+    go(); net.tile = null; await page.waitForTimeout(200);
+    ok(await text(page, '#r-land') === `Public land\nBureau of Land Management, ${ON_BLM}` && !log.fed.length, await text(page, '#r-land'));
+    await A.ctx.close();
   });
   // every link in the Land row: its text, address, where it opens and what it's allowed
-  const landLinks = () => page.$$eval('#r-land a', l => l.map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel]));
+  const landLinks = (p = page) => p.$$eval('#r-land a', l => l.map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel]));
   const linkTo = (n, u) => [n, u, '_blank', 'noopener'];
   await test('Land: each federal name with a page is a link of its own, and one without a page is plain', async () => {
     const has = n => { const u = RD.landUrl('co', n); ok(/^https:\/\//.test(u || ''), `${n}: ${u}`); return linkTo(n, u); };
@@ -247,10 +310,11 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(await page.$eval('#r-land .names', e => [...e.childNodes].map(n => n.nodeType === 3 ? n.data : `[${n.textContent}]`).join('')) === 'U.S. Forest Service: [Comanche Peak Wilderness], [Roosevelt National Forest]', 'where the links start and end');
     await is('park', has('Rocky Mountain National Park'));
     await is('office', has('Colorado River Valley Field Office'));
-    net.fed = {features: ['Roosevelt National Forest', 'Made Up National Forest'].map(Unit_Nm => ({properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm}}))};
-    await is('forest', has('Roosevelt National Forest'));
-    net.fed = null;
-    ok(await text(page, '#r-land') === `Public land\nU.S. Forest Service: Made Up National Forest, Roosevelt National Forest\n${NAMED}`, await text(page, '#r-land'));
+    // a name with no page, which only PAD-US's stand-in can give
+    F.net.fed = {features: ['Roosevelt National Forest', 'Made Up National Forest'].map(Unit_Nm => ({properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm}}))};
+    const t = await clickSpot(F.page, SPOTS.forest), got = await landLinks(F.page);
+    F.net.fed = null;
+    ok(t === `Public land\nU.S. Forest Service: Made Up National Forest, Roosevelt National Forest\n${NAMED}` && JSON.stringify(got) === JSON.stringify([has('Roosevelt National Forest')]), `${t} ${JSON.stringify(got)}`);
   });
   await test("Land: a CPW property links to CPW's page, and is plain when the address is missing, blank or not a web address", async () => {
     await clickSpot(page, SPOTS.easement);
@@ -278,13 +342,15 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     const hosts = Object.values(RD.STATES.co.landLinks).map(u => new URL(u).host).concat('cpw.state.co.us');
     ok(!log.other.some(u => hosts.includes(new URL(u).host)), 'asked before a click: ' + log.other.filter(u => hosts.includes(new URL(u).host)).join());
   });
-  await test('Land: a name from PAD-US goes in as text, never as markup', async () => {
+  await test('Land: a name goes in as text, never as markup', async () => {
+    const {page, net} = F;
     net.fed = {features: [{properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm: '<b>Bold</b> <img src=x> National Forest'}}]};
     const t = await clickSpot(page, SPOTS.forest);
     net.fed = null;
     ok(!(await page.$('#r-land b, #r-land img')) && /U\.S\. Forest Service: .*National Forest\n/.test(t), JSON.stringify(t));
   });
   await test("Land: with PAD-US down, busy or empty the row is BLM's alone, with no error shown and no second try", async () => {
+    const {page, net, log} = F;
     for (const [how, v] of [['HTTP 500', 500], ['HTTP 429', 429], ['429 in the answer', {error: {code: 429, message: 'Too many large geometry requests'}}], ['nothing there', {type: 'FeatureCollection', features: []}], ['no list', {}]]) {
       const n = log.fed.length;
       net.fed = v;
@@ -293,7 +359,8 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
       ok(t === `Public land\nU.S. Forest Service, ${ON_BLM}` && await dot(page) === 'ok' && log.fed.length === n + 1, `${how}: ${JSON.stringify(t)}, ${log.fed.length - n} calls`);
     }
   });
-  await test('Land: the agency shows before a slow name arrives, and a late name is dropped after a second click', async () => {
+  await test('Land: the agency shows before a slow name arrives from PAD-US, and a late name is dropped after a second click', async () => {
+    const {page, net} = F;
     let go; net.fed = new Promise(r => { go = r; });
     ok(await clickSpot(page, SPOTS.forest, true) === `Public land\nU.S. Forest Service, ${ON_BLM}`, 'waited for the name: ' + await text(page, '#r-land'));
     go(); net.fed = null;
@@ -309,6 +376,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(await text(page, '#r-land') === want, 'the first spot’s name landed on the second: ' + await text(page, '#r-land'));
   });
   await test('Land: the page gives up on PAD-US after 8 seconds and leaves the row as it was', async () => {
+    const {page, net, log} = F;
     let go; net.fed = new Promise(r => { go = r; });
     const n = log.fed.length, t = Date.now(), gone = page.waitForEvent('requestfailed', {predicate: r => /Manager_Name_PADUS/.test(r.url()), timeout: 20000});
     await clickSpot(page, SPOTS.forest, true);
@@ -398,7 +466,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
   await linked.close();
 
   // phone, dark
-  const ph = await open(browser, {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, colorScheme: 'dark'});
+  const ph = await open(browser, {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, colorScheme: 'dark'}, null);
   await test('phone: the menu and the spot card fit the screen, with the CPW reminder', async () => {
     await ph.page.click('#menubtn');
     ok(!(await ph.page.$eval('#menu', m => m.hidden)), 'menu');

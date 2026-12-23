@@ -258,6 +258,30 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     for (const n of ['Fort Carson', 'Tabeguache Wilderness', 'Carson National Forest', 'Made Up Wilderness', '', null]) ok(RD.landUrl('co', n) === null, String(n));
     for (const st of ['wy', '', null, undefined]) ok(RD.landUrl(st, 'Roosevelt National Forest') === null, String(st));
   });
+  await test('spot card: the records at a point come out of a fedland tile, with holes, islands, far parts and overlapping units right', async () => {
+    const fed = require('./fixtures/fedland.js'), {decode, spot, covers} = RD.pm, ll = [-105.80445, 40.62808], at = spot(...ll, 13);
+    ok(at.z === 13 && at.x === 1688 && at.y === 3082 && at.u > 0 && at.u < 1 && at.v > 0 && at.v < 1, JSON.stringify(at));
+    ok(JSON.stringify(spot(0, 0, 1)) === '{"z":1,"x":1,"y":1,"u":0,"v":0}', JSON.stringify(spot(0, 0, 1)));
+    const P = (FeatClass, Mang_Name, Des_Tp, Unit_Nm) => ({FeatClass, Mang_Name, Des_Tp, Unit_Nm});
+    const FOREST = P('Fee', 'USFS', 'NF', 'Roosevelt National Forest'), WILD = P('Designation', 'USFS', 'WA', 'Comanche Peak  Wilderness Area');
+    const sq = (dx, dy, r) => [[ll[0] + dx - r, ll[1] + dy - r], [ll[0] + dx + r, ll[1] + dy - r], [ll[0] + dx + r, ll[1] + dy + r], [ll[0] + dx - r, ll[1] + dy + r], [ll[0] + dx - r, ll[1] + dy - r]];
+    const buf = fed.tile(RD, [
+      // a hole west of the point with an island in it, and a second part east of the first
+      {properties: FOREST, geometry: {type: 'MultiPolygon', coordinates: [[sq(0, 0, 0.008), sq(-0.005, 0, 0.002)], [sq(-0.005, 0, 0.0005)], [sq(0.012, 0, 0.002)]]}},
+      {properties: WILD, geometry: {type: 'Polygon', coordinates: [sq(0, 0, 0.001)]}},
+      {properties: P('Fee', 'BLM', 'PUB', 'Far Field Office'), geometry: {type: 'Polygon', coordinates: [sq(0.1, 0.1, 0.01)]}}], at);
+    const names = (dx, dy = 0) => { const s = {...spot(ll[0] + dx, ll[1] + dy, 13)}; return RD.unitsAt(buf, {...s, u: s.x + s.u - at.x, v: s.y + s.v - at.y}).map(p => p.Unit_Nm).join('|'); };
+    ok(JSON.stringify(RD.unitsAt(buf, at)) === JSON.stringify([FOREST, WILD]), JSON.stringify(RD.unitsAt(buf, at)));
+    ok(names(-0.004) === '' && names(-0.005) === FOREST.Unit_Nm && names(0.012) === FOREST.Unit_Nm && names(0.009) === '' && names(0, 0.005) === FOREST.Unit_Nm, [names(-0.004), names(-0.005), names(0.012), names(0.009), names(0, 0.005)].join(' / '));
+    ok(RD.spotLand('USFS', RD.unitsAt(buf, at)).join() === 'Comanche Peak Wilderness,Roosevelt National Forest', RD.spotLand('USFS', RD.unitsAt(buf, at)).join());
+    // a tile wholly inside a unit; a tile without the layer; no tile; and a tile that can't be read, which is not the same as no unit
+    const inside = fed.tile(RD, [{properties: FOREST, geometry: {type: 'Polygon', coordinates: [sq(0, 0, 0.5)]}}], at);
+    ok([0.001, 0.5, 0.999].every(u => RD.unitsAt(inside, {...at, u, v: 1 - u}).length === 1), 'inside');
+    ok(!RD.unitsAt(RD.pm.encode([{name: 'other', features: []}]), at).length && !RD.unitsAt(null, at).length, 'no layer, no tile');
+    let err = ''; try { RD.unitsAt(new Uint8Array([26, 5, 7, 7]), at); } catch (e) { err = String(e.message || e); }
+    ok(err, 'a broken tile read as empty');
+    ok(decode(buf, 'fedland')[0].features.length === 3 && covers([9, 0, 0, 26, 20, 0, 0, 20, 19, 0, 15], 5, 5) && !covers([9, 0, 0, 26, 20, 0, 0, 20, 19, 0, 15], 15, 5), 'a 10 by 10 square');
+  });
   await test('spot card: its PAD-US question is what search asks for plus field offices, fish hatcheries and military bases', async () => {
     const {answer, PADUS} = require('./fixtures/lands.js');
     const names = where => new Set(answer(`${RD.url.SVC.padus}/0/query`, new URLSearchParams({where, outFields: 'Unit_Nm', returnGeometry: 'false', f: 'geojson'}).toString()).body.features.map(f => f.properties.Unit_Nm));

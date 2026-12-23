@@ -2,7 +2,7 @@
 // opens the cut-down spot card, and the menu works, with no page errors. Serves the site folder at https://reel.test/ with the stand-in
 // base map tiles from make-fixtures.py. SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
-const lands = require('./fixtures/lands.js');
+const lands = require('./fixtures/lands.js'), fedland = require('./fixtures/fedland.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -28,9 +28,11 @@ const send = (route, f, extra) => {
   const page = await ctx.newPage(), errors = [], reqs = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  const RD = fedland.reelData(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8')), ARCHIVE = fedland.archive(RD, [[-105.80445, 40.62808]]);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url()), p = decodeURIComponent(u.pathname);
     reqs.push(u.host + p);
+    if (/\/reel-estate-tiles\//.test(p)) return route.fulfill(fedland.serve(ARCHIVE, u.href, route.request().headers()));
     if (u.host === 'reel.test') return send(route, path.join(SITE, p === '/' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
     if (/USGSTopo|World_Street_Map/.test(p)) return send(route, path.join(FIX, 'topo.png'));
     if (/USGSHydroCached/.test(p)) return send(route, path.join(FIX, 'hydro.png'));
