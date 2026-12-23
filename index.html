@@ -46,6 +46,8 @@ body{font:15px/1.45 "Public Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans
 button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--water);outline-offset:2px}
 a{color:var(--water);font-weight:600}
+/* the linked names on the spot card's Land row: room for a finger on each line */
+@media (pointer:coarse){#r-land .names{line-height:26px}#r-land .names a{padding:5px 0}}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .card{position:absolute;z-index:3;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.14),0 8px 24px rgba(0,0,0,.1)}
 #panel{top:12px;left:12px;width:340px;max-height:calc(100% - 24px);display:flex;flex-direction:column}
@@ -1103,6 +1105,12 @@ var ReelData = (function () {
     const area = recs.map(r => r.area).find(Boolean);
     return Object.assign({water: recs[0].water}, area ? {area} : null, {rules: [...new Set(recs.map(r => r.rule))]});
   }
+  // a table of pages by land name, from rows of [start of the address, end of each name, end of the address, names]. A name is followed by
+  // "=" and the middle of its address, or stands alone when that is the name in lower case with hyphens; a whole address is kept as it is
+  const linkTable = rows => Object.fromEntries(rows.flatMap(([base, nameEnd, urlEnd, names]) => names.split('; ').map(x => {
+    const i = x.indexOf('='), n = i < 0 ? x : x.slice(0, i), p = i < 0 ? n.toLowerCase().replace(/ /g, '-') : x.slice(i + 1);
+    return [n + nameEnd, p.startsWith('https://') ? p : base + p + urlEnd];
+  })));
   // What belongs to one state's agency sits under that state's key, so another state is another entry here. ring is the state's border
   // (Colorado's surveyed lines run within a few hundred feet of these corners): stateAt says which state a point is in by it
   const STATES = {
@@ -1112,7 +1120,46 @@ var ReelData = (function () {
       // each with the service layer it comes from; lookup and parse get a number's rules
       regs: {src: 'cpw', field: 'LOC_ID', page: ['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'],
         layers: {'regs-line': `${SVC.nd}/5`, 'regs-lake': `${SVC.nd}/12`, 'regs-prop': `${SVC.nd}/13`, 'regs-end': `${SVC.fish}/19`},
-        lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules}}
+        lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules},
+      // the page of each federal land the spot card can name, by the name it shows. They sit with the state because some names repeat in others
+      landLinks: linkTable([
+        ['https://wilderness.net/visit-wilderness/?ID=', ' Wilderness', '', 'Black Canyon of the Gunnison=53; Black Ridge Canyons=58; Buffalo Peaks=86; Byers Peak=89; Cache La Poudre=92; Collegiate Peaks=131; ' +
+          'Comanche Peak=133; Dominguez Canyon=723; Eagles Nest=168; Flat Tops=186; Fossil Ridge=191; Great Sand Dunes=221; Greenhorn Mountain=223; ' +
+          'Gunnison Gorge=227; Hermosa Creek=760; Holy Cross=248; Hunter-Fryingpan=252; Indian Peaks=261; James Peak=272; La Garita=303; Lizard Head=329; ' +
+          'Lost Creek=331; Maroon Bells-Snowmass=344; Mesa Verde=352; Mount Evans=373; Mount Massive=377; Mount Sneffels=384; Mount Zirkel=391; Neota=405; ' +
+          'Never Summer=406; Platte River=465; Powderhorn=473; Ptarmigan Peak=476; Raggeds=479; Rawah=485; Rocky Mountain National Park=745; ' +
+          'Sangre de Cristo=529; Sarvis Creek=534; South San Juan=568; Spanish Peaks=572; Uncompahgre=618; Vasquez Peak=624; Weminuche=637; West Elk=641'],
+        ['https://www.fs.usda.gov/', '', '', 'Arapaho National Forest=r02/arp; Roosevelt National Forest=r02/arp; Pike National Forest=r02/psicc; San Isabel National Forest=r02/psicc; ' +
+          'White River National Forest=r02/whiteriver; Grand Mesa National Forest=r02/gmug; Uncompahgre National Forest=r02/gmug; ' +
+          'Gunnison National Forest=r02/gmug; San Juan National Forest=r02/sanjuan; Rio Grande National Forest=r02/riogrande; Routt National Forest=r02/mbrtb; ' +
+          'Manti-La Sal National Forest=r04/manti-lasal; Pawnee National Grassland=r02/arp/recreation/pawnee-national-grassland; ' +
+          'Comanche National Grassland=r02/psicc/recreation/comanche-national-grassland-0; ' +
+          'Arapaho National Recreation Area=r02/arp/recreation/arapaho-national-recreation-area; ' +
+          'Chimney Rock National Monument=r02/sanjuan/recreation/chimney-rock-national-monument; ' +
+          'Camp Hale - Continental Divide National Monument=r02/whiteriver/recreation/camp-hale-continental-divide-national-monument; ' +
+          'Cache La Poudre Wild and Scenic River=r02/arp/recreation/cache-la-poudre-river'],
+        ['https://www.nps.gov/', '', '/', 'Rocky Mountain National Park=romo; Black Canyon of the Gunnison National Park=blca; Great Sand Dunes National Park=grsa; ' +
+          'Great Sand Dunes National Preserve=grsa; Mesa Verde National Park=meve; Colorado National Monument=colm; Dinosaur National Monument=dino; ' +
+          'Florissant Fossil Beds National Monument=flfo; Hovenweep National Monument=hove; Yucca House National Monument=yuho; ' +
+          "Bent's Old Fort National Historic Site=beol; Sand Creek Massacre National Historic Site=sand; Curecanti National Recreation Area=cure"],
+        ['https://www.fws.gov/locations/', ' National Wildlife Refuge', '-national-wildlife-refuge', 'Alamosa; Arapaho; Baca; Browns Park; Monte Vista; Rocky Flats; Rocky Mountain Arsenal; Two Ponds'],
+        ['https://www.fws.gov/locations/', '', '', 'Leadville National Fish Hatchery; Hotchkiss National Fish Hatchery; ' +
+          'National Black-Footed Ferret Conservation Center=national-black-footed-ferret-conservation-center-conservation-office'],
+        ['https://www.blm.gov/office/', ' Field Office', '-field-office', 'Colorado River Valley; Grand Junction; Gunnison; Kremmling; Little Snake; Royal Gorge; San Luis Valley; Tres Rios; Uncompahgre; White River; ' +
+          'Farmington; Moab; Monticello; Rawlins; Rock Springs; Taos; Vernal'],
+        ['https://www.blm.gov/programs/national-conservation-lands/colorado/', ' Wilderness Study Area', '-wsa', 'Adobe Badlands; Ant Hills; Beaver Creek; Bill Hare Gulch; Black Canyon; Black Mountain; Black Ridge Canyons; Browns Canyon; Bull Canyon; Bull Gulch; ' +
+          'Cahone Canyon; Camel Back; Castle Peak; Chew Winter Camp; Cross Canyon; Cross Mountain; Diamond Breaks; Dolores River Canyon; Eagle Mountain; ' +
+          'Hack Lake; Handies Peak; High Mesa Grassland; Little Book Cliffs; Lower Grape Creek; McIntyre Hills; McKenna Peak; Menefee Mountain; Needle Rock; ' +
+          'Papa Keal; Peterson Draw; Platte River Contiguous; Powderhorn; Red Cloud Peak; San Luis Hills; Skull Creek; Troublesome; Upper Grape Creek; ' +
+          'Weber Mountain; Weminuche Contiguous; Whitehead Gulch; Willow Creek; Windy Gulch; Demaree Canyon=demaree; Dominguez=dominguez-canyon; ' +
+          'North Sand Hills Natural Area=north-sand-hills; Oil Springs Mountain=spring-mountain; The Palisade=palisade; ' +
+          'Rare Lizard & Snake Natural Area=rare-lizard-and-snake; Sewemup Mesa=sewemup; Squaw Papoose Canyon=sego-lily; Vale of Tears=vale-tears; ' +
+          'West Cold Springs=west-cold-spring; American Flats=https://www.blm.gov/programs/national/conservation-lands/colorado/american-flats-wsa; ' +
+          'Westwater Canyon=https://www.blm.gov/programs/national-conservation-lands/utah/westwater-canyon-wsa'],
+        ['https://www.blm.gov/programs/national-conservation-lands/colorado/', '', '', 'Browns Canyon National Monument=browns-canyon; Canyons of the Ancients National Monument=canyons-of-the-ancients; ' +
+          'Dominguez-Escalante National Conservation Area=dominguez-escalante-nca; Gunnison Gorge National Conservation Area=gunnison-gorge-nca; ' +
+          'McInnis Canyons National Conservation Area=mcinnis-canyons']
+      ])}
   };
   // whether a point is inside a state's border, and the key of the state it's in (null outside every one)
   function inState(st, lng, lat) {
@@ -1251,13 +1298,13 @@ var ReelData = (function () {
   const PADUS_SPOT = `(${PADUS_WHERE}) OR (FeatClass='Fee' AND ((Mang_Name='BLM' AND Des_Tp='PUB') OR (Mang_Name='FWS' AND Des_Tp='FOTH'))) OR (FeatClass='Proclamation' AND Mang_Name='DOD' AND Des_Tp='MIL')`;
   // the federal agencies whose land PAD-US can name, by the codes BLM's land status map and PAD-US use for them
   const FEDCODE = {USFS: 'USFS', BLM: 'BLM', NPS: 'NPS', FWS: 'FWS', USFW: 'FWS', BOR: 'USBR', USBR: 'USBR', DOD: 'DOD'};
-  // The name of the federal land at a spot, '' for none: code is the agency BLM's map gives, recs PAD-US's records there (their properties).
+  // The names of the federal land at a spot, a list that is empty for none: code is the agency BLM's map gives, recs PAD-US's records there (their properties).
   // Only units that agency manages count, so a forest's name can't land on Reclamation land inside its boundary. The most specific comes
   // first. A field office shows only when there is nothing better, a river's corridor only when it is alone, and a name that only adds
   // words to another one shown is dropped ("Rocky Mountain National Park Wilderness" beside "Rocky Mountain National Park")
   function spotLand(code, recs) {
     const by = FEDCODE[code];
-    if (!by) return '';
+    if (!by) return [];
     let us = (recs || []).filter(p => p && FEDCODE[p.Mang_Name] === by)
       .map(p => { const n = landName(p.Unit_Nm); return {n, q: landNorm(n), f: p.FeatClass, d: p.Des_Tp}; }).filter(u => u.q);
     const some = keep => { const l = us.filter(keep); if (l.length) us = l; };
@@ -1265,7 +1312,15 @@ var ReelData = (function () {
     some(u => u.d !== 'PUB');
     us.sort((a, b) => landRank(a) - landRank(b) || (a.q < b.q ? -1 : a.q > b.q ? 1 : 0));
     us = us.filter((u, i) => us.findIndex(o => o.q === u.q) === i);
-    return us.filter(u => !us.some(o => u.q.startsWith(`${o.q} `))).map(u => u.n).join(', ');
+    return us.filter(u => !us.some(o => u.q.startsWith(`${o.q} `))).map(u => u.n);
+  }
+  // the page of a federal land in a state (its key in STATES), null when the state's table has none
+  const linkMaps = new Map();
+  function landUrl(st, name) {
+    const S = STATES[st];
+    if (!S || !S.landLinks) return null;
+    if (!linkMaps.has(st)) linkMaps.set(st, new Map(Object.entries(S.landLinks).map(([n, u]) => [landNorm(n), u])));
+    return linkMaps.get(st).get(landNorm(name)) || null;
   }
   // Units under an acre in Colorado are mapping slivers. So are forests, grasslands, conservation areas and BLM or Forest Service
   // monuments and recreation areas under 1,000 acres: the edges of units in New Mexico, Utah, Wyoming and Kansas
@@ -2103,7 +2158,7 @@ var ReelData = (function () {
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
     gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
-    PADUS_WHERE, PADUS_SPOT, spotLand, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
+    PADUS_WHERE, PADUS_SPOT, spotLand, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
     landRec, landId, landIndex, fedUnit, cpwUnit, nameLand, waterPoints, unitFinder, WATERLISTS, waterList, packParts, unpackParts, waters,
@@ -3553,11 +3608,11 @@ function start() {
       src: [['National Interagency Fire Center open data', 'https://data-nifc.opendata.arcgis.com/']], feeds: [['Fire history service', FIRE_HIST], ['WFIGS perimeter service', FIRE_NEW]],
       upd: 'Current perimeters update during fire season. TopoTrout refreshes its copy daily.', note: 'For a few years after a fire, heavy rain on the burn can flush ash and debris into streams.',
       live: () => burns.length ? `${burns.length} fires on the map.${copyTxt('burns')}` : ''},
-    land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank. When you click federal land, the spot card adds its name, such as the national forest or wilderness, from USGS's PAD-US. Some federal land has no name listed.",
+    land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank. When you click federal land, the spot card adds its name, such as the national forest or wilderness, from USGS's PAD-US. Some federal land has no name listed. The name links to the land's page where there is one.",
       src: [['BLM national SMA dataset', 'https://gbp-blm-egis.hub.arcgis.com/datasets/BLM-EGIS::blm-national-sma-surface-management-agency-area-polygons'], ['USGS PAD-US (names)', 'https://doi.org/10.5066/P96WBCHS']],
       feeds: [['BLM SMA map service', SVC.sma], ['PAD-US service (names)', SVC.padus]],
       upd: 'Updated by BLM as land records change.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
-    cpw: {what: 'Colorado Parks and Wildlife properties open to the public: state wildlife areas, state parks, CPW fishing access areas and state trust land that CPW leases for access.',
+    cpw: {what: 'Colorado Parks and Wildlife properties open to the public: state wildlife areas, state parks, CPW fishing access areas and state trust land that CPW leases for access. When you click one, its name on the spot card links to its page where there is one.',
       src: [ATLAS], feeds: [['CPW land access map service', SVC.land]], upd: 'Updated by CPW as properties change.',
       note: "Each property has its own rules, and some close seasonally or need a license or pass."},
     mvum: {what: "Forest Service roads and the vehicles allowed on each one today, from Motor Vehicle Use Map (MVUM) data. The map applies today's date to each road's seasonal open dates.",
@@ -3781,7 +3836,7 @@ function start() {
         h('li', {}, `${HUNT ? 'Fishing, access and wildlife layers' : 'Fishing and access layers'}: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.`),
         h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
         h('li', {}, 'Land status: BLM Surface Management Agency data.'),
-        h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS')),
+        h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS'), '. On the spot card, a name links to the land’s page where there is one. Links for wilderness go to wilderness.net.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
         h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
@@ -4299,23 +4354,25 @@ function start() {
       inSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: 'FeatClass,Mang_Name,Des_Tp,Unit_Nm', returnGeometry: 'false', f: 'geojson'}).then(j => (j.features || []).map(f => f.properties), () => []);
     Promise.allSettled([
       arc(qUrl(`${SVC.sma}/1`, ll, 0, 'ADMIN_AGENCY_CODE', false)),
-      arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName', false))
+      arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName,CPW_URL', false))
     ]).then(([a, b]) => {
       const code = t === tok && renderLand(a, b);
-      if (code) units.then(recs => { if (t === tok) nameLandRow(code, recs); });
+      if (code) units.then(recs => { if (t === tok) nameLandRow(code, recs, RD.stateAt(ll.lng, ll.lat)); });
     });
   }
   // public or private, and for public land the agency, always worded as what the agencies' maps show rather than a ruling. A CPW property
   // (a state wildlife area, a state park, a fishing easement or lease on private land, leased state trust land) is open to the public
   // under CPW's rules for that property, so it reads as public access with the property's name and a reminder to check its rules.
-  // Returns the agency's code when BLM's map says public land, for nameLandRow; nothing for the other rows.
+  // The name links to CPW's page for the property when CPW gives one. Returns the agency's code when BLM's map says public land, for nameLandRow; nothing for the other rows.
   const ON_BLM = "on BLM's land status map";
+  // a land row's line of names: who runs the land, then each [name, address], linked when there is an address
+  const namesLine = (who, list) => h('div', {class: 's names'}, `${who}: `, ...list.map(([n, u], i) => [i ? ', ' : '', u ? aLink(n, u) : n]));
   function renderLand(a, b) {
-    const el = $('#r-land'), line = (tone, label, ...notes) => [h('div', {class: 't'}, h('span', {class: `dot ${tone}`}), label), ...notes.filter(Boolean).map(n => h('div', {class: 's'}, n))];
+    const el = $('#r-land'), line = (tone, label, ...notes) => [h('div', {class: 't'}, h('span', {class: `dot ${tone}`}), label), ...notes.filter(Boolean).map(n => typeof n === 'string' ? h('div', {class: 's'}, n) : n)];
     const cpw = b.status === 'fulfilled' ? (b.value.features || [])[0] : null;
     if (cpw) {
-      const name = String((cpw.properties || {}).PropName || '').trim();
-      el.replaceChildren(...line('ok', 'Public access', name ? `Colorado Parks and Wildlife: ${name}` : 'Colorado Parks and Wildlife',
+      const p = cpw.properties || {}, name = String(p.PropName || '').trim();
+      el.replaceChildren(...line('ok', 'Public access', name ? namesLine('Colorado Parks and Wildlife', [[name, RD.util.safeUrl(p.CPW_URL)]]) : 'Colorado Parks and Wildlife',
         "Some CPW properties allow only walk-in access, only fishing or only certain seasons. Check the property's rules before you go."));
       return;
     }
@@ -4329,10 +4386,11 @@ function start() {
     el.replaceChildren(...line(tone, 'Public land', `${agency}, ${ON_BLM}`, code === 'ST' || code === 'STATE' ? 'Most state trust land is closed to the public unless CPW leases it.' : ''));
     return code;
   }
-  // the unit's name on a federal land row, once PAD-US has answered. Only the line under the heading changes
-  function nameLandRow(code, recs) {
-    const n = RD.spotLand(code, recs), s = n && $('#r-land .s');
-    if (s) s.replaceWith(h('div', {class: 's'}, `${AG[code][0]}: ${n}`), h('div', {class: 's'}, "Agency from BLM's land status map, name from USGS."));
+  // the units' names on a federal land row, once PAD-US has answered, each linked to its page if the state's table has one. Only the line
+  // under the heading changes
+  function nameLandRow(code, recs, state) {
+    const names = RD.spotLand(code, recs), s = names.length && $('#r-land .s');
+    if (s) s.replaceWith(namesLine(AG[code][0], names.map(n => [n, RD.landUrl(state, n)])), h('div', {class: 's'}, "Agency from BLM's land status map, name from USGS."));
   }
   const CLOSBADGE = {m: 'bad', v: 'vol', s: 'ok'};
   const notJustCpw = s => s && !/^cpw fishing closure\.?$/i.test(s) ? s : '';

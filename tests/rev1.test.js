@@ -8,6 +8,8 @@ const fs = require('fs'), path = require('path');
 const lands = require('./fixtures/lands.js');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const PAGE = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
+// the page's own shared code, for the addresses in its table of federal land pages
+const RD = new Function(/<script id="reel-data">([\s\S]*?)<\/script>/.exec(PAGE)[1] + '\n;return ReelData;')();
 const STUB = `window.maplibregl = (() => {
   class Map {
     constructor(o) { this.h = {}; this.opts = o; this.z = o.zoom; this.src = {}; this.imgs = new Set(); this.qrf = []; this.style = o.style;
@@ -33,7 +35,11 @@ const SPOTS = {
   priv: {lng: -105.1, lat: 40.5, sma: 'PVT'},
   nothing: {lng: -105.12, lat: 40.5, sma: null},
   undet: {lng: -105.11, lat: 40.5, sma: 'UND'},
-  easement: {lng: -105.2, lat: 40.5, sma: 'PVT', cpw: 'Poudre River SWA (Fishing Easement)'},
+  easement: {lng: -105.2, lat: 40.5, sma: 'PVT', cpw: 'Poudre River SWA (Fishing Easement)', cpwUrl: ' https://cpw.state.co.us/state-wildlife-areas/poudre-river-swa\t'},
+  cpwNoUrl: {lng: -105.21, lat: 40.5, sma: 'PVT', cpw: 'Some SWA'},
+  cpwBlank: {lng: -105.22, lat: 40.5, sma: 'PVT', cpw: 'Some SWA', cpwUrl: '  '},
+  cpwBad: {lng: -105.23, lat: 40.5, sma: 'PVT', cpw: 'Some SWA', cpwUrl: 'javascript:alert(1)'},
+  base: {lng: -104.8, lat: 38.74, sma: 'DOD'},
   cpwNoName: {lng: -105.25, lat: 40.5, sma: null, cpw: ' '},
   trust: {lng: -105.3, lat: 40.5, sma: 'ST'},
   tribal: {lng: -107.9, lat: 37.1, sma: 'BIA'},
@@ -83,7 +89,7 @@ async function open(browser, ctxOpts = {}) {
     }
     if (/LandAccess2025\/MapServer\/0\/query/.test(u)) {
       log.land.push(d);
-      return json({type: 'FeatureCollection', features: s && s.cpw ? [{type: 'Feature', geometry: null, properties: {PropName: s.cpw}}] : []});
+      return json({type: 'FeatureCollection', features: s && s.cpw ? [{type: 'Feature', geometry: null, properties: {PropName: s.cpw, CPW_URL: s.cpwUrl === undefined ? null : s.cpwUrl}}] : []});
     }
     if (/Manager_Name_PADUS/.test(u)) {
       const body = route.request().postData(), how = net.fed;
@@ -212,7 +218,6 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(await dot(page) === 'ok', 'green dot');
     t = await clickSpot(page, SPOTS.cpwNoName);
     ok(t === `Public access\nColorado Parks and Wildlife\n${CPW_RULES}`, 'CPW property with no name: ' + JSON.stringify(t));
-    // the name goes in as text, never as markup
     ok(!(await page.$('#r-land b, #r-land i, #r-land a')), 'markup in the land row');
   });
   await test('Land: federal land is named from PAD-US, with BLM still deciding the agency', async () => {
@@ -227,6 +232,51 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     await is('undetIn', `Private land\nNo public agency ${ON_BLM}, so treat it as private.`, 'bad');
     await is('stateIn', `Public land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, 'warn');
     await is('cpwIn', `Public access\nColorado Parks and Wildlife: Forest Lakes SWA\n${CPW_RULES}`, 'ok');
+  });
+  // every link in the Land row: its text, address, where it opens and what it's allowed
+  const landLinks = () => page.$$eval('#r-land a', l => l.map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel]));
+  const linkTo = (n, u) => [n, u, '_blank', 'noopener'];
+  await test('Land: each federal name with a page is a link of its own, and one without a page is plain', async () => {
+    const has = n => { const u = RD.landUrl('co', n); ok(/^https:\/\//.test(u || ''), `${n}: ${u}`); return linkTo(n, u); };
+    const is = async (s, ...want) => { await clickSpot(page, SPOTS[s]); const got = await landLinks(); ok(JSON.stringify(got) === JSON.stringify(want), `${s}: ${JSON.stringify(got)}`); };
+    await is('base');
+    ok(await text(page, '#r-land') === `Public land\nDepartment of Defense: Fort Carson\n${NAMED}`, await text(page, '#r-land'));
+    await is('borIn'); await is('privIn'); await is('stateIn'); await is('blm');
+    await is('forest', has('Comanche Peak Wilderness'), has('Roosevelt National Forest'));
+    // the agency and the comma stay outside the links
+    ok(await page.$eval('#r-land .names', e => [...e.childNodes].map(n => n.nodeType === 3 ? n.data : `[${n.textContent}]`).join('')) === 'U.S. Forest Service: [Comanche Peak Wilderness], [Roosevelt National Forest]', 'where the links start and end');
+    await is('park', has('Rocky Mountain National Park'));
+    await is('office', has('Colorado River Valley Field Office'));
+    net.fed = {features: ['Roosevelt National Forest', 'Made Up National Forest'].map(Unit_Nm => ({properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm}}))};
+    await is('forest', has('Roosevelt National Forest'));
+    net.fed = null;
+    ok(await text(page, '#r-land') === `Public land\nU.S. Forest Service: Made Up National Forest, Roosevelt National Forest\n${NAMED}`, await text(page, '#r-land'));
+  });
+  await test("Land: a CPW property links to CPW's page, and is plain when the address is missing, blank or not a web address", async () => {
+    await clickSpot(page, SPOTS.easement);
+    ok(JSON.stringify(await landLinks()) === JSON.stringify([linkTo('Poudre River SWA (Fishing Easement)', 'https://cpw.state.co.us/state-wildlife-areas/poudre-river-swa')]), JSON.stringify(await landLinks()));
+    ok(/outFields=PropName,CPW_URL&/.test(log.land.filter(x => /LandAccess/.test(x)).at(-1)), 'fields asked for');
+    for (const s of ['cpwNoUrl', 'cpwBlank', 'cpwBad', 'cpwNoName']) {
+      const t = await clickSpot(page, SPOTS[s]);
+      ok(!(await landLinks()).length && t === `Public access\nColorado Parks and Wildlife${s === 'cpwNoName' ? '' : ': Some SWA'}\n${CPW_RULES}`, `${s}: ${JSON.stringify(t)} ${JSON.stringify(await landLinks())}`);
+    }
+  });
+  await test('Land: links show keyboard focus and stand out in light and dark, and nothing is asked of their sites before a click', async () => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({colorScheme});
+      await clickSpot(page, SPOTS.easement);
+      await page.keyboard.press('Tab');
+      await page.focus('#r-land a');
+      const c = await page.$eval('#r-land a', a => {
+        const lum = s => { const v = s.match(/[\d.]+/g).slice(0, 3).map(x => x / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+        const s = getComputedStyle(a), l = [lum(s.color), lum(getComputedStyle(document.querySelector('#insp')).backgroundColor)].sort((x, y) => y - x);
+        return {ratio: (l[0] + 0.05) / (l[1] + 0.05), line: s.textDecorationLine, focus: a.matches(':focus-visible') && s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 2};
+      });
+      ok(c.ratio >= 4.5 && c.line === 'underline' && c.focus, `${colorScheme}: ${JSON.stringify(c)}`);
+    }
+    await page.emulateMedia({colorScheme: 'light'});
+    const hosts = Object.values(RD.STATES.co.landLinks).map(u => new URL(u).host).concat('cpw.state.co.us');
+    ok(!log.other.some(u => hosts.includes(new URL(u).host)), 'asked before a click: ' + log.other.filter(u => hosts.includes(new URL(u).host)).join());
   });
   await test('Land: a name from PAD-US goes in as text, never as markup', async () => {
     net.fed = {features: [{properties: {FeatClass: 'Fee', Mang_Name: 'USFS', Des_Tp: 'NF', Unit_Nm: '<b>Bold</b> <img src=x> National Forest'}}]};
@@ -369,6 +419,10 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
       ok(t === `Public land\nBureau of Land Management: Black Ridge Canyons Wilderness, Canyons of the Ancients National Monument, McInnis Canyons National Conservation Area\n${NAMED}`, JSON.stringify(t));
       const m = await ph.page.evaluate(() => { const c = document.querySelector('#insp'), s = document.querySelector('#r-land .s'), r = document.createRange(); r.selectNodeContents(s); return {over: c.scrollWidth - c.clientWidth, lines: new Set([...r.getClientRects()].map(b => Math.round(b.top))).size, right: Math.max(...[...r.getClientRects()].map(b => b.right)), edge: c.getBoundingClientRect().right}; });
       ok(m.over <= 1 && m.lines > 1 && m.right <= m.edge, `${width}: ${JSON.stringify(m)}`);
+      // each link's lines are at least 24 px tall to a finger, and no two links' lines overlap
+      const tap = await ph.page.evaluate(() => [...document.querySelectorAll('#r-land a')].map(a => [...a.getClientRects()].map(r => [r.left, r.top, r.right, r.bottom])));
+      const rs = tap.flatMap((l, i) => l.map(r => [i, ...r]));
+      ok(tap.length === 3 && rs.every(r => r[4] - r[2] >= 24) && rs.every(a => rs.every(b => a[0] === b[0] || a[3] <= b[1] + 0.5 || b[3] <= a[1] + 0.5 || a[4] <= b[2] + 0.5 || b[4] <= a[2] + 0.5)), `${width}: ${JSON.stringify(tap)}`);
       await ph.page.screenshot({path: path.join(__dirname, `rev1-land-phone-${width}.png`)});
     }
     ph.net.fed = null;
