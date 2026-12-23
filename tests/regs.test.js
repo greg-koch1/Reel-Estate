@@ -4,6 +4,7 @@
 // - The page: the card a click opens, with the real, self-hosted MapLibre, a small cpw archive built with tippecanoe and a stand-in
 //   regs.json; then the same without the tiles, where the page asks CPW's service what was clicked.
 // SITE defaults to the repository root; TIPPECANOE to tippecanoe on the PATH. Without tippecanoe the checks that need the archive are skipped.
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os'), {execFileSync, spawnSync} = require('child_process');
 const {make, service} = require('./fixtures/services.js');
 const SITE = process.env.SITE || path.join(__dirname, '..');
@@ -194,6 +195,7 @@ async function open(browser, opt) {
   const json = (route, body) => route.fulfill({contentType: 'application/json', body: JSON.stringify(body)});
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if ((m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) || (opt.manifest && /^map tiles/.test(m.text()))) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url()), p = decodeURIComponent(u.pathname);
     reqs.push({path: p, search: decodeURIComponent(u.search)});
@@ -225,7 +227,7 @@ async function open(browser, opt) {
 async function settle(page) {
   await page.waitForTimeout(800);
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000});
-  await page.waitForTimeout(800);
+  await idle(page);
 }
 const toggle = async (page, k) => { await page.evaluate(key => document.querySelector(`[data-l="${key}"]`).click(), k); await settle(page); };
 const spotPx = (page, [dx, dy]) => page.evaluate(ll => { const p = window.__map.project(ll); return [p.x, p.y]; }, at(dx, dy));

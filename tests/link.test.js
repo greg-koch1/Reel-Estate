@@ -3,6 +3,7 @@
 // make-fixtures.py and the stand-in services in fixtures/services.js. Everything in the link sits after the #, so no server sees it.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path');
 const {make} = require('./fixtures/services.js');
 const SITE = process.env.SITE || path.join(__dirname, '..'), FIX = path.join(__dirname, 'fixtures');
@@ -21,7 +22,10 @@ async function open(browser, hash = '', o = {}) {
   // the clipboard, kept in the page; noCopy stands for a browser that refuses
   await page.addInitScript(no => { window.__clip = null; Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async t => { if (no) throw new Error('not allowed'); window.__clip = t; }}}); }, !!o.noCopy);
   if (o.saved) await page.addInitScript(s => { if (!localStorage.getItem('reel-estate-v1')) localStorage.setItem('reel-estate-v1', s); }, JSON.stringify(o.saved));
+  // whether this page was opened with a link that has layers, noted before MapLibre shortens the address
+  await page.addInitScript(() => { window.__linkOn = /&on=/.test(location.hash); });
   page.on('pageerror', e => errors.push(String(e)));
+  await unhurried(page);
   await page.route('**/*', async route => {
     const url = route.request().url(), u = new URL(url), p = decodeURIComponent(u.pathname);
     if (/^(data|blob):/.test(url)) return route.continue();
@@ -43,8 +47,14 @@ async function open(browser, hash = '', o = {}) {
   await page.goto('https://topotrout.com/' + hash, o.lands ? {waitUntil: 'commit'} : undefined);
   if (o.lands) await page.waitForURL(o.lands, {timeout: 30000});
   await page.waitForFunction(() => window.__map && window.__map.loaded !== undefined && window.__map.isStyleLoaded(), null, {timeout: 90000});
-  await page.waitForTimeout(1600);
+  await started(page);
   return {ctx, page, errors, reqs};
+}
+// The page turns a link's layers on once MapLibre says it has loaded, or 5 s after the style if it never does, and asks for the gauges
+// then too. 0.9 s later it puts the whole link back in the address, which MapLibre had shortened to the view.
+async function started(page) {
+  await page.waitForFunction(() => { const s = window.__map.getStyle().sources.gauges.data; return s && s.features && s.features.length > 3; }, null, {timeout: 60000});
+  if (await page.evaluate(() => window.__linkOn)) await page.waitForFunction(() => /&on=/.test(location.hash), null, {timeout: 30000});
 }
 const state = page => page.evaluate(() => { const m = window.__map, c = m.getCenter(); return {z: +m.getZoom().toFixed(2), lat: +c.lat.toFixed(4), lng: +c.lng.toFixed(4), turn: +m.getBearing().toFixed(1), tilt: Math.round(m.getPitch()),
   on: [...document.querySelectorAll('[data-l]')].filter(x => x.checked).map(x => x.dataset.l).sort().join(), wild: [...document.querySelectorAll('[data-wv]')].filter(x => x.checked).map(x => +x.dataset.wv).sort((a, b) => a - b).join(),
@@ -61,6 +71,7 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
   const A = await open(browser, BIG);
   await test('the corner button is labeled, and copies the view with the layers that are on', async () => {
     ok(await A.page.$eval('.copyview', b => b.textContent === 'Copy link' && /with its layers/.test(b.title) && b.type === 'button'), 'label');
+    await idle(A.page);
     const u = await copy(A.page);
     ok(u === 'https://topotrout.com/#12.5/40.6281/-105.8045&on=hill,hydro', u);
     const s = await state(A.page);
@@ -93,7 +104,7 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
   });
   await test('a reload keeps the layers; moving the map shortens the address again', async () => {
     const B = await open(browser, hashOf(full));
-    await B.page.reload(); await B.page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000}); await B.page.waitForTimeout(1600);
+    await B.page.reload(); await B.page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000}); await started(B.page);
     ok((await state(B.page)).on === 'elk,gauges,hill,hydro,land', 'after a reload');
     await B.page.evaluate(() => window.__map.panBy([60, 0], {duration: 0})); await B.page.waitForTimeout(700);
     ok(!/&on=/.test((await state(B.page)).hash), (await state(B.page)).hash);
@@ -137,13 +148,14 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     const C = await open(browser, BIG);
     await tick(C.page, 'gauges');
     at = await C.page.waitForFunction(() => { const s = window.__map.getStyle().sources.gauges.data, f = s && s.features && s.features.find(x => x.properties.fresh); return f && f.geometry.coordinates; }, null, {timeout: 30000}).then(x => x.jsonValue());
-    await C.page.evaluate(c => window.__map.jumpTo({center: c, zoom: 13}), at); await C.page.waitForTimeout(1500);
+    await C.page.evaluate(c => window.__map.jumpTo({center: c, zoom: 13}), at); await idle(C.page);
     const p = await C.page.evaluate(c => { const q = window.__map.project(c); return [q.x, q.y]; }, at);
     await C.page.mouse.click(p[0], p[1]); await C.page.waitForFunction(() => document.querySelector('#i-feat h2'));
     const name = await C.page.$eval('#i-feat h2', e => e.textContent);
     gaugeUrl = await copy(C.page, '#i-link');
     ok(/&pin=[\d.]+,-[\d.]+&card=gauges$/.test(gaugeUrl), gaugeUrl);
     ok(/this spot marked/.test((await state(C.page)).toast), 'toast');
+    await idle(C.page);
     await C.page.screenshot({path: path.join(__dirname, 'link-card-laptop.png')});
     const D = await open(browser, hashOf(gaugeUrl));
     await D.page.waitForFunction(() => document.querySelector('#i-feat h2'), null, {timeout: 20000});
@@ -164,12 +176,14 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     ok(r.y > 72 && r.y < r.top && r.x > 0 && r.x < 390 && !r.over, JSON.stringify(r));
     ok(await P.page.isVisible('#i-link') && !(await P.page.isVisible('.copyview')), 'buttons with the card open');
     ok(await P.page.evaluate(() => { const b = document.querySelector('#i-link').getBoundingClientRect(), c = document.querySelector('#i-copy').getBoundingClientRect(); return b.bottom < innerHeight && Math.abs(b.top - c.top) < 2; }), 'the card link should sit by the coordinates, in view without scrolling');
+    await idle(P.page);
     await P.page.screenshot({path: path.join(__dirname, 'link-card-phone.png')});
     await P.page.click('#i-close');
     ok(await P.page.isVisible('.copyview'), 'corner button');
     const b = await P.page.$eval('.copyview', e => { const q = e.getBoundingClientRect(); return [q.width, q.height, q.right, q.bottom]; });
     ok(b[0] >= 29 && b[1] >= 29 && b[2] <= 390 && b[3] < 844, b.join());
     const u = await copy(P.page); ok(!/pin=/.test(u), 'closed card still in the link: ' + u);
+    await idle(P.page);
     await P.page.screenshot({path: path.join(__dirname, 'link-phone.png')});
     await P.ctx.close();
   });
@@ -189,12 +203,13 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     const N = await open(browser, '#12/40.6/-105.8&on=none'); ok((await state(N.page)).on === '', 'none'); await N.ctx.close();
     // pasted into a page that is already open: only the part after the # changes
     await P.page.evaluate(() => { window.__old = 1; location.hash = '#11/39.5/-106.5&on=hydro,snotel'; });
-    await P.page.waitForFunction(() => !window.__old && window.__map && window.__map.isStyleLoaded(), null, {timeout: 60000}); await P.page.waitForTimeout(1600);
+    await P.page.waitForFunction(() => !window.__old && window.__map && window.__map.isStyleLoaded(), null, {timeout: 60000}); await started(P.page);
     const q = await state(P.page); ok(q.on === 'hydro,snotel' && q.z === 11 && q.lat === 39.5, JSON.stringify(q));
     ok(!P.errors.length, P.errors.join()); await P.ctx.close(); await O.ctx.close();
   });
   await test("when the browser won't copy, the link is shown, selected, to copy by hand", async () => {
     const X = await open(browser, BIG, {noCopy: true});
+    await idle(X.page);
     await X.page.click('.copyview'); await X.page.waitForSelector('.toast input');
     const r = await X.page.evaluate(() => { const i = document.querySelector('.toast input'); return [i.value, document.activeElement === i, i.selectionEnd - i.selectionStart === i.value.length, document.querySelector('.toast').innerText]; });
     ok(r[0].startsWith('https://topotrout.com/#12.5/') && r[1] && r[2] && /Copy this link/.test(r[3]), JSON.stringify(r));

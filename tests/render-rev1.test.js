@@ -2,6 +2,7 @@
 // opens the cut-down spot card, and the menu works, with no page errors. Serves the site folder at https://reel.test/ with the stand-in
 // base map tiles from make-fixtures.py. SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const lands = require('./fixtures/lands.js'), fedland = require('./fixtures/fedland.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
@@ -29,6 +30,7 @@ const send = (route, f, extra) => {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
   const RD = fedland.reelData(fs.readFileSync(path.join(SITE, 'index.html'), 'utf8')), ARCHIVE = fedland.archive(RD, [[-105.80445, 40.62808]]);
+  await unhurried(page);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url()), p = decodeURIComponent(u.pathname);
     reqs.push(u.host + p);
@@ -45,7 +47,7 @@ const send = (route, f, extra) => {
   await page.goto('https://reel.test/');
   await page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000});
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded(), null, {timeout: 90000});
-  await page.waitForTimeout(800);
+  await idle(page);
 
   await test('real MapLibre: the style loads with no parcel source or layers, and the map draws from vendor/', async () => {
     const st = await page.evaluate(() => ({src: Object.keys(window.__map.getStyle().sources), lay: window.__map.getStyle().layers.map(l => l.id)}));
