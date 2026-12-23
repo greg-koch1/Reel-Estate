@@ -110,7 +110,7 @@ async function openAbout(page) {
         for (const a of ['aria-label', 'title', 'alt', 'placeholder', 'content']) if (e.getAttribute(a)) out.push(e.getAttribute(a));
       return {all: out.join('\n'), notes: document.querySelectorAll('#panel .ib[aria-controls^="about-"]').length};
     });
-    ok(seen.notes > 20, `${seen.notes} notes`);
+    ok(seen.notes === 20, `${seen.notes} notes`);
     const hit = /Reel[\s-]?Estate/i.exec(seen.all);
     ok(!hit, 'still says ' + (hit && seen.all.slice(Math.max(0, hit.index - 80), hit.index + 40)));
     ok(/TopoTrout updated its copy/.test(seen.all) && /TopoTrout collects the latest readings about once an hour/.test(seen.all), 'notes lack the new name');

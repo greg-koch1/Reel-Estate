@@ -9,7 +9,7 @@ The tests aren't part of the published site. The workflow only copies `index.htm
 - Node 22 or later (the workflow builds with Node 24).
 - Playwright and its Chromium: `cd tests && npm install && npx playwright install chromium`.
 - Python 3 with Pillow and NumPy (`pip install pillow numpy pyyaml`). `make-fixtures.py` makes the stand-in map tiles the first time a browser test needs them, `snow.test.js` uses Pillow to check PNGs independently, and `data.test.js` reads the workflow with PyYAML.
-- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays`, `tiles` and the map checks in `regs`. The first three, and that part of `regs`, print SKIP without it. To build it (with a C++ compiler and the SQLite and zlib headers): `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
+- tippecanoe 2.79.0 on the PATH, for `roads`, `overlays`, `public-land`, `tiles` and the map checks in `regs`. The first four, and that part of `regs`, print SKIP without it. To build it (with a C++ compiler and the SQLite and zlib headers): `git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe && cd tippecanoe && make tippecanoe tippecanoe-decode`.
 
 ## Running
 
@@ -49,7 +49,8 @@ Optional environment variables:
 | `prebuilt` | the page with and without the prebuilt data files gives the same map and cards; stale or bad files are ignored |
 | `snow` | the satellite snow map: shared decoding, the build's composite (checked against Pillow) and the page |
 | `colorado`, `basemaps`, `logo`, `render`, `render-rev1` | the real, self-hosted MapLibre in headless Chromium (software WebGL) with stand-in base map tiles |
-| `roads`, `overlays`, `tiles` | road labels, rivers, CPW land, regulations, the one Trails layer (three sources, names on winding trails, and the live sources when the tiles can't be read) and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
+| `roads`, `overlays`, `tiles` | road labels, rivers, public land, regulations, the one Trails layer (three sources, names on winding trails, and the live sources when the tiles can't be read) and the other per-tile layers drawn from small PMTiles archives built with tippecanoe |
+| `public-land` | the one Public land layer, federal land from the `land` archive and CPW's properties from the `cpw` archive: seven kinds in one style with only the color differing, what is never drawn, a checkbox for each kind (the mixed state, "5 of 7", the picks kept or reset, the caption, the keyboard, phone rows), `&land=` in links and old links with `cpw`, and BLM's and CPW's own pictures together when either archive can't be read |
 | `regs` | special fishing regulations: the parser for CPW's XML, the build's daily `regs` set (retries, the 5% and half-size limits, the kept copy), and the card a click opens, drawn from a small archive and without the tiles; see `docs/special-regulations.md` |
 | `gauge-cards` | replays real gauge cards captured by the audit; needs the `gauge-audit` branch's `audit/results` (set `AUDIT`), and prints SKIP without it |
 | `link` | Copy link: the view, its layers, base map and spot card go into the link, and opening it brings them back (real MapLibre); wildlife links stay on `/hunt`, and older ones are sent there; links to the three trail layers there used to be turn on Trails |

@@ -1,12 +1,12 @@
-// Rivers, CPW properties, special regulations and other trails drawn from Reel Estate's map tiles, with the real, self-hosted
-// MapLibre. Small streams, cpw and trails archives are built here with tippecanoe around Big South trailhead and served with byte
+// Rivers, public land, special regulations and trails drawn from Reel Estate's map tiles, with the real, self-hosted
+// MapLibre. Small streams, land, cpw and trails archives are built here with tippecanoe around Big South trailhead and served with byte
 // ranges, as the tiles site serves them.
 // - Rivers: on Topo the streams come from the archive with no names (Topo prints its own, so USGS's rivers picture printed every
 //   name twice); on Satellite with names off, from the archive instead of the NHD service's nameless drawing; on Satellite with names
 //   on, the USGS rivers and their names as before. Intermittent streams are dashed, pipelines left out, nothing from the archive below
 //   zoom 9 (where the panel says "zoom in").
-// - CPW properties, special regulations and other trails: vector layers from the archives in the services' own colors, the server
-//   pictures never asked for; the special regulation end markers from zoom 11, rotated by ANGLE.
+// - Public land (more in public-land.test.js), special regulations and trails: vector layers from the archives, the server pictures never
+//   asked for; the special regulation end markers from zoom 11, rotated by ANGLE.
 // - "zoom in" hints from where each layer really starts.
 // - Without tiles.json, everything falls back to the server pictures.
 // SITE defaults to the repository root; TIPPECANOE to tippecanoe on the PATH.
@@ -37,6 +37,7 @@ const ARCH = {
     line([[-0.03, -0.02], [-0.01, -0.025]], {gnis_name: 'Joe Wright Creek', fcode: 46006, slope: 0.03, qama: 12, streamorde: 3}),
     line([[-0.05, 0.02], [0.05, 0.022]], {fcode: 42801, streamorde: 1}),
     line([[-0.05, -0.01], [0.05, -0.012]], {gnis_name: 'Larimer County Canal', fcode: 33600, streamorde: 1})]}},
+  land: {z: [5, 13], layers: {sma: [box(0.02, 0.02, 0.01, {ADMIN_AGENCY_CODE: 'USFS'}), box(-0.02, 0.03, 0.006, {ADMIN_AGENCY_CODE: 'ST'})]}},
   cpw: {z: [6, 14], layers: {
     cpw_land: [box(-0.03, 0.012, 0.008, {PropName: 'Big South SWA', PropType: 'SWA', CPW_URL: 'https://cpw.state.co.us/swa/big-south'}),
       box(0.03, -0.012, 0.006, {PropName: 'Poudre Access', PropType: 'Fishing Access'}),
@@ -126,6 +127,7 @@ const zoomTo = async (page, z) => { await page.evaluate(zz => window.__map.jumpT
 const toggle = (page, k) => page.evaluate(key => document.querySelector(`[data-l="${key}"]`).click(), k);
 const note = (page, k) => page.$eval(`[data-note="${k}"]`, e => e.textContent);
 const HYDRO = r => /USGSHydroCached/.test(r.path), NHD = r => /\/nhd\/MapServer\/export$/.test(r.path);
+const BLMPIC = r => /BLM_Natl_SMA.*\/tile\//.test(r.path);
 const CPWPIC = r => /LandAccess2025\/MapServer\/export$/.test(r.path), REGSPIC = r => /FishingInfo2025\/MapServer\/export$/.test(r.path);
 const TRAILPIC = r => /transportation\/MapServer\/export$/.test(r.path) && /layers=show:37&/.test(r.search);
 const ok = (c, m) => { if (!c) throw new Error(m); };
@@ -186,15 +188,16 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     await settle(a.page);
   });
 
-  await test('CPW properties: SWA, fishing access and state parks (both spellings of the type) in CPW\'s colors from the archive, a type CPW\'s map leaves out left out, and no CPW picture asked for', async () => {
-    await toggle(a.page, 'cpw');
+  // the seven kinds, their style and their rows are in public-land.test.js
+  await test('Public land: BLM\'s federal land and CPW\'s properties from their two archives, and no picture of either asked for', async () => {
+    await toggle(a.page, 'land');
     await settle(a.page);
-    ok(JSON.stringify(await visOf(a.page, ['cpw', 'cpw-fill', 'cpw-line'])) === '["absent","visible","visible"]', JSON.stringify(await visOf(a.page, ['cpw', 'cpw-fill', 'cpw-line'])));
-    ok(JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')) === '["Fishing Access","SWA","State Park"]', JSON.stringify(await drawn(a.page, 'cpw-fill', 'PropType')));
-    const col = await a.page.evaluate(() => { const m = window.__map, f = t => ({properties: {PropType: t}}); return ['SWA', 'Fishing Access', 'SP', 'State Park'].map(t => m.getLayer('cpw-fill').paint.get('fill-color').evaluate(f(t), {}, {}, {zoom: 12}).toString()); });
-    ok(/^rgba\(169,\s*0,\s*230/.test(col[0]) && /^rgba\(180,\s*215,\s*158/.test(col[1]) && /^rgba\(115,\s*223,\s*255/.test(col[2]) && col[3] === col[2], JSON.stringify(col));
-    ok(!a.reqs.some(CPWPIC), 'CPW picture asked for');
-    ok(await note(a.page, 'cpw') === '', 'note ' + await note(a.page, 'cpw'));
+    const ids = ['land', 'cpw', 'land-fed', 'land-co', 'land-fed-line', 'land-co-line'];
+    ok(JSON.stringify(await visOf(a.page, ids)) === '["absent","absent","visible","visible","visible","visible"]', JSON.stringify(await visOf(a.page, ids)));
+    ok(JSON.stringify(await drawn(a.page, 'land-fed', 'ADMIN_AGENCY_CODE')) === '["USFS"]' && JSON.stringify(await drawn(a.page, 'land-co', 'PropType')) === '["Fishing Access","SWA","State Park"]',
+      JSON.stringify([await drawn(a.page, 'land-fed', 'ADMIN_AGENCY_CODE'), await drawn(a.page, 'land-co', 'PropType')]));
+    ok(!a.reqs.some(CPWPIC) && !a.reqs.some(BLMPIC), 'picture asked for');
+    ok(await note(a.page, 'land') === '', 'note ' + await note(a.page, 'land'));
   });
   await test('special regulations: stretch, lake and property from the archive; end markers from zoom 11, rotated by ANGLE; no CPW picture', async () => {
     await toggle(a.page, 'regs');
@@ -226,26 +229,26 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     ok(!a.reqs.some(TRAILPIC), 'USGS trails picture asked for');
     await a.page.screenshot({path: path.join(__dirname, 'overlays-topo-all.png')});
   });
-  await test('"zoom in" where a layer really starts: regulations below 7, CPW properties below 6, Trails below 9, and not above; other agencies\' trails wait for zoom 12', async () => {
+  await test('"zoom in" where a layer really starts: regulations below 7, Public land below 5, Trails below 9, and not above; other agencies\' trails wait for zoom 12', async () => {
     await zoomTo(a.page, 11.5);
     ok((await count(a.page, 't-tnm')) === 0 && (await count(a.page, 't-usfs')) > 0 && await note(a.page, 'trails') === '', `at 11.5: ${await count(a.page, 't-tnm')} ${await count(a.page, 't-usfs')} ${await note(a.page, 'trails')}`);
     await zoomTo(a.page, 8.5);
-    ok(await note(a.page, 'trails') === 'zoom in' && await note(a.page, 'regs') === '' && await note(a.page, 'cpw') === '', 'at 8.5: ' + JSON.stringify([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'cpw')]));
+    ok(await note(a.page, 'trails') === 'zoom in' && await note(a.page, 'regs') === '' && await note(a.page, 'land') === '', 'at 8.5: ' + JSON.stringify([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'land')]));
     await zoomTo(a.page, 6.5);
-    ok(await note(a.page, 'regs') === 'zoom in' && await note(a.page, 'cpw') === '', 'at 6.5: ' + JSON.stringify([await note(a.page, 'regs'), await note(a.page, 'cpw')]));
-    // the map's Colorado bounds may not let it zoom out past 6 in this window; if so, check the zoom CPW properties start at instead
+    ok(await note(a.page, 'regs') === 'zoom in' && await note(a.page, 'land') === '', 'at 6.5: ' + JSON.stringify([await note(a.page, 'regs'), await note(a.page, 'land')]));
+    // the map's Colorado bounds may not let it zoom out this far in this window
     await zoomTo(a.page, 5.5);
     const z = await a.page.evaluate(() => window.__map.getZoom());
-    if (z < 6) ok(await note(a.page, 'cpw') === 'zoom in', `at ${z}: ` + JSON.stringify(await note(a.page, 'cpw')));
-    else ok(await a.page.evaluate(() => window.__map.getSource('pmo-cpw').minzoom) === 6, `stopped at ${z}; CPW properties start at ` + await a.page.evaluate(() => window.__map.getSource('pmo-cpw').minzoom));
+    if (z >= 5) ok(await note(a.page, 'land') === '', `at ${z}: ` + JSON.stringify(await note(a.page, 'land')));
+    ok(await a.page.evaluate(() => [window.__map.getSource('pmo-land').minzoom, window.__map.getSource('pmo-cpw').minzoom].join()) === '5,6', 'where the archives start');
     await zoomTo(a.page, 12);
-    ok([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'cpw')].every(t => t === ''), 'notes at 12');
+    ok([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'land')].every(t => t === ''), 'notes at 12');
   });
   await test('the archives are read in byte ranges; the section switches hide the new layers; no page errors', async () => {
     const files = a.reqs.filter(r => r.path.endsWith('.pmtiles'));
     ok(files.length >= 3 && files.every(r => /^bytes=\d+-\d+$/.test(r.range || '')), files.map(r => r.range).join());
     await a.page.evaluate(() => document.querySelector('[data-g="access"]').click());
-    ok((await visOf(a.page, ['cpw-fill', 'cpw-line', 't-tnm', 't-usfs', 't-nps-label'])).every(v => v === 'none'), JSON.stringify(await visOf(a.page, ['cpw-fill', 'cpw-line', 't-tnm', 't-usfs', 't-nps-label'])));
+    ok((await visOf(a.page, ['land-fed', 'land-co', 'land-fed-line', 'land-co-line', 't-tnm', 't-usfs', 't-nps-label'])).every(v => v === 'none'), JSON.stringify(await visOf(a.page, ['land-fed', 'land-co', 'land-fed-line', 'land-co-line', 't-tnm', 't-usfs', 't-nps-label'])));
     await a.page.evaluate(() => document.querySelector('[data-g="fish"]').click());
     ok((await visOf(a.page, ['regs-lake', 'regs-prop', 'regs-line', 'regs-end'])).every(v => v === 'none'), 'regulations still shown');
     ok(!a.errors.length, a.errors.join(' | '));
@@ -254,14 +257,14 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
 
   // without tiles.json: the server pictures, as before
   const b = await open(browser, dir, manifest, {noTiles: true});
-  await test('without the tiles: Topo keeps the USGS rivers, and CPW properties, regulations and other agencies\' trails come as server pictures', async () => {
+  await test('without the tiles: Topo keeps the USGS rivers, and public land, regulations and other agencies\' trails come as server pictures', async () => {
     ok(JSON.stringify(await visOf(b.page, ['hydro', 'riv'])) === '["visible","absent"]', JSON.stringify(await visOf(b.page, ['hydro', 'riv'])));
     ok(b.reqs.some(HYDRO), 'no USGS rivers');
-    for (const k of ['cpw', 'regs', 'trails']) await toggle(b.page, k);
+    for (const k of ['land', 'regs', 'trails']) await toggle(b.page, k);
     await settle(b.page);
-    ok(JSON.stringify(await visOf(b.page, ['cpw', 'regs', 't-tnm-pic', 'cpw-fill', 'regs-line'])) === '["visible","visible","visible","absent","absent"]',
-      JSON.stringify(await visOf(b.page, ['cpw', 'regs', 't-tnm-pic', 'cpw-fill', 'regs-line'])));
-    ok(b.reqs.some(CPWPIC) && b.reqs.some(REGSPIC) && b.reqs.some(TRAILPIC), 'pictures not asked for');
+    ok(JSON.stringify(await visOf(b.page, ['land', 'cpw', 'regs', 't-tnm-pic', 'land-fed', 'regs-line'])) === '["visible","visible","visible","visible","absent","absent"]',
+      JSON.stringify(await visOf(b.page, ['land', 'cpw', 'regs', 't-tnm-pic', 'land-fed', 'regs-line'])));
+    ok(b.reqs.some(BLMPIC) && b.reqs.some(CPWPIC) && b.reqs.some(REGSPIC) && b.reqs.some(TRAILPIC), 'pictures not asked for');
     // the same trails as the archive's: not the Forest Service's or Park Service's, and no snow routes
     const defs = b.reqs.filter(TRAILPIC).map(r => JSON.parse(/layerDefs=(\{.*?\})&/.exec(r.search)[1])['37']);
     ok(defs.every(d => /^sourceoriginator NOT IN \('.*Forest Service.*'\) AND trailtype <> 'Snow Trail'$/.test(d) && /National Park Service/.test(d)), defs[0]);
