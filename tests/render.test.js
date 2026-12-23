@@ -5,6 +5,7 @@
 // fallbacks: the page served without its vendor folder, and the lone file opened from disk.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path'), os = require('os');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -45,6 +46,7 @@ async function open(browser, opts = {}) {
   const reqs = [], errors = [], geom = opts.geom || ELK;
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const url = route.request().url();
     if (url.startsWith('file:')) return route.continue();
@@ -85,9 +87,10 @@ async function open(browser, opts = {}) {
 async function settle(page) {
   await page.waitForTimeout(400);
   await page.waitForFunction(() => window.__map.loaded() && window.__map.areTilesLoaded() && !window.__map.isMoving(), null, {timeout: 90000});
-  await page.waitForTimeout(700);
+  await idle(page);
 }
-// share of pixels in a box around a point that are close to a color, and that are near white
+// share of pixels in a box around a point that are close to a color, and that are near white. The hatching's white edges are about a
+// pixel wide, so they blend with the map under them: the cutoff is 160, still above anything on the stand-in satellite tiles
 function sample(page, ll, r, hex) {
   return page.evaluate(([ll, r, hex]) => {
     const m = window.__map, c = m.getCanvas(), k = c.width / c.clientWidth, p = m.project(ll);
@@ -98,12 +101,14 @@ function sample(page, ll, r, hex) {
     let near = 0, white = 0;
     for (let i = 0; i < d.length; i += 4) {
       if (Math.hypot(d[i] - t[0], d[i + 1] - t[1], d[i + 2] - t[2]) < 70) near++;
-      if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] > 200) white++;
+      if (d[i] > 160 && d[i + 1] > 160 && d[i + 2] > 160) white++;
     }
     const n = d.length / 4;
     return {near: near / n, white: white / n};
   }, [ll, r, hex]);
 }
+// the stand-in stream crosses the severe winter sample and covers some of its hatching, so it is hidden while colors are measured
+const streams = async (page, on) => { await page.evaluate(v => { for (const id of ['hydro', 'hydro-nl']) window.__map.setPaintProperty(id, 'raster-opacity', v); }, on ? 1 : 0); await settle(page); };
 const rendered = (page, layer) => page.evaluate(l => window.__map.queryRenderedFeatures({layers: [l]}).length, layer);
 const ok = (c, m) => { if (!c) throw new Error(m); };
 let failures = 0;
@@ -111,6 +116,9 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
 async function pick(page, sp, ids, drop = []) {
   await page.click(`[data-l="${sp}"]`);
   for (const id of [...ids, ...drop]) await page.click(`[data-wv="${id}"]`);
+  // each layer's areas are asked for as it is picked, and the map can be idle before they arrive: wait until every picked one is on it
+  await page.waitForFunction(() => { const d = window.__map.getStyle().sources.wild.data, got = new Set((d && d.features || []).map(f => f.properties.v));
+    return [...document.querySelectorAll('[data-wv]')].filter(x => x.checked).every(x => got.has(+x.dataset.wv)); }, null, {timeout: 60000});
 }
 const shot = (page, name) => page.screenshot({path: path.join(__dirname, name)});
 
@@ -143,7 +151,9 @@ const shot = (page, name) => page.screenshot({path: path.join(__dirname, name)})
     const off = a.reqs.filter(r => /unpkg\.com|demotiles\.maplibre\.org|fonts\.googleapis\.com|fonts\.gstatic\.com/.test(r.host));
     ok(!off.length, 'third-party requests: ' + off.map(r => r.host + r.path).join(', '));
     await shot(a.page, 'map-elk-topo.png');
+    await streams(a.page, false);
     const severe = await sample(a.page, [-105.43, 40.40], 14, COL.elk), summer = await sample(a.page, [-105.86, 40.43], 14, COL.elk), base = await sample(a.page, [-105.27, 40.36], 14, COL.elk);
+    await streams(a.page, true);
     console.log('   elk-colored share: severe winter', severe.near.toFixed(2), '| summer', summer.near.toFixed(2), '| overall range only', base.near.toFixed(2));
     ok(severe.near > 0.2 && severe.near > summer.near && summer.near > base.near && base.near > 0.02, 'hatch density order ' + JSON.stringify({severe, summer, base}));
   });

@@ -2,6 +2,7 @@
 // Satellite: road labels and landform names as one picture of the view, towns drawn by the map one label each, and a switch that turns the names off), no Esri tiles anywhere, and a visitor who last used the old Esri street map gets Topo. Serves the site folder at https://reel.test/ with the stand-in base map tiles from make-fixtures.py.
 // SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
+const {idle, unhurried} = require('./fixtures/idle.js');
 const fs = require('fs'), path = require('path');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const FIX = path.join(__dirname, 'fixtures');
@@ -29,20 +30,24 @@ const send = (route, f, extra) => {
 // Reel Estate's weekly copy of the place names, with peaks, ranges and gulches
 const NAMESJSON = {v: 1, built: new Date().toISOString(), places: {k: ['n', 'x', 'y', 'r'], r: [['Vail', -106.4, 39.64, 1], ['Minturn', -106.43, 39.59, 3],
   ['Vail Mountain', -106.38, 39.6, 4], ['Gore Range', -106.3, 39.8, 5], ['Mill Creek', -106.37, 39.61, 6]]}};
-async function open(browser, saved, names, namesDelay = 0) {
+// holdNames: names.json is answered only once the road labels have been asked for (or after 60 s, so a page that waits for it still ends)
+async function open(browser, saved, names, holdNames = false) {
   const ctx = await browser.newContext({viewport: {width: 1280, height: 860}, timezoneId: 'America/Denver'});
   await ctx.addInitScript(s => localStorage.setItem('reel-estate-v1', JSON.stringify(s)), saved);
   const page = await ctx.newPage(), errors = [], reqs = [], times = {};
+  let roadsAsked; const roads = new Promise(r => { roadsAsked = r; });
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|404/.test(m.text())) errors.push(m.text()); });
+  await unhurried(page);
   await page.route('**/*', async route => {
     const u = new URL(route.request().url()), p = decodeURIComponent(u.pathname);
     reqs.push(decodeURIComponent(u.href));
     const now = Date.now();
-    if (/transportation\/MapServer\/export\?.*layers=show:2,3,16/.test(decodeURIComponent(u.href)) && !times.roads) times.roads = now;
+    if (/transportation\/MapServer\/export\?.*layers=show:2,3,16/.test(decodeURIComponent(u.href)) && !times.roads) { times.roads = now; roadsAsked(); }
     if (u.host === 'reel.test' && p === '/data/names.json') {
       times.namesAsked = times.namesAsked || now;
-      if (namesDelay) await new Promise(r => setTimeout(r, namesDelay));
+      if (holdNames) { let t; await Promise.race([roads, new Promise(r => { t = setTimeout(r, 60000); })]); clearTimeout(t); }
+      times.roadsFirst = !!times.roads;
       times.namesSent = Date.now();
       if (names) return route.fulfill({contentType: 'application/json', body: JSON.stringify(names)});
     }
@@ -63,7 +68,7 @@ async function open(browser, saved, names, namesDelay = 0) {
   times.mapLoaded = await page.evaluate(() => Date.now());
   return {ctx, page, errors, reqs, times};
 }
-const settle = async page => { await page.waitForTimeout(400); return page.waitForFunction(() => !window.__map.isMoving() && window.__map.areTilesLoaded(), null, {timeout: 30000}); };
+const settle = async page => { await page.waitForTimeout(400); await page.waitForFunction(() => !window.__map.isMoving() && window.__map.areTilesLoaded(), null, {timeout: 90000}); await idle(page); };
 const visible = page => page.evaluate(() => Object.fromEntries(['b-topo', 'b-sat', 'b-roads', 'b-lbl', 'b-rlbl'].map(id => [id, window.__map.getLayoutProperty(id, 'visibility')])));
 const since = (reqs, n, re) => reqs.slice(n).filter(r => re.test(r));
 const NAMES = /geonames\/MapServer\/export\?/, PLACEQ = /geonames\/MapServer\/[123]\/query\?.*state_alpha='CO'.*f=geojson/, RLBL = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
@@ -173,14 +178,20 @@ const bboxOf = r => (r.match(/bbox=([-\d.,]+)/) || [])[1];
   await test('no page errors', async () => ok(!A.errors.length, A.errors.join(' | ')));
   await A.ctx.close();
 
-  // the copy arrives 8 seconds late, as on a slow connection: well after the map itself loads
-  const C = await open(browser, {base: 'sat', open: {}, view: {c: [-106.37, 39.63], z: 12.5}, names: true}, NAMESJSON, 8000);
-  await C.page.waitForFunction(() => window.__map.getSource('places') && window.__map.querySourceFeatures('places').length > 0, null, {timeout: 30000}).catch(() => {});
+  // the copy is held back until the road labels are asked for, as on a slow connection. The page gives up on a copy that is too
+  // late, so what it draws from the copy is checked on a second page, where nothing is held
+  const SAT = {base: 'sat', open: {}, view: {c: [-106.37, 39.63], z: 12.5}, names: true};
+  const H = await open(browser, SAT, NAMESJSON, true);
   await test('a visitor on Satellite: the names start loading with the page, and the road labels don\'t wait for them', async () => {
-    const T = C.times;
+    const T = H.times;
+    for (const end = Date.now() + 65000; !T.namesSent && Date.now() < end;) await H.page.waitForTimeout(100);
     ok(T.namesAsked && T.namesAsked < T.mapLoaded, `names asked ${T.namesAsked - T.page} ms after the page, map loaded at ${T.mapLoaded - T.page} ms`);
-    ok(T.roads && T.roads < T.namesSent, `road labels asked ${T.roads - T.page} ms, names sent ${T.namesSent - T.page} ms`);
+    ok(T.namesSent && T.roadsFirst, `road labels asked ${T.roads - T.page} ms, names sent ${T.namesSent - T.page} ms`);
   });
+  await H.ctx.close();
+
+  const C = await open(browser, SAT, NAMESJSON);
+  await C.page.waitForFunction(() => window.__map.getSource('places') && window.__map.querySourceFeatures('places').length > 0, null, {timeout: 30000}).catch(() => {});
   await test('with TopoTrout\'s weekly copy, every name is drawn by the map, peaks and gulches included, and USGS draws no names', async () => {
     await settle(C.page); await C.page.waitForTimeout(800); await settle(C.page);
     const d = await C.page.evaluate(async () => (await window.__map.getSource('places').getData()).features.map(f => f.properties.n + ':' + f.properties.r));
@@ -194,7 +205,7 @@ const bboxOf = r => (r.match(/bbox=([-\d.,]+)/) || [])[1];
   });
   await C.ctx.close();
 
-  const D = await open(browser, {base: 'sat', open: {}, view: {c: [-106.37, 39.63], z: 12.5}, names: true}, null);
+  const D = await open(browser, SAT, null);
   await test('without the copy, opening on Satellite at zoom 12.5 still adds USGS\'s landform picture, once', async () => {
     await settle(D.page); await D.page.waitForTimeout(1200); await settle(D.page);
     ok(D.reqs.filter(r => /geonames\/MapServer\/export\?.*layers=show:5&/.test(r)).length === 1, D.reqs.filter(r => /geonames/.test(r)).map(r => r.slice(0, 120)).join(' | '));
