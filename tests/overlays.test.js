@@ -219,6 +219,7 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     ok(JSON.stringify(await drawn(a.page, 't-tnm', 'label')) === '["County Open Space Trail"]', JSON.stringify(await drawn(a.page, 't-tnm', 'label')));
     ok((await count(a.page, 't-tnm-label')) === 0, 'named below zoom 12.5');
     await zoomTo(a.page, 13);
+    ok(await a.page.evaluate(() => ['tnm', 'nps', 'usfs'].every(k => window.__map.getLayoutProperty(`t-${k}-label`, 'symbol-spacing') === 240)), 'names too far apart to miss an icon');
     ok(JSON.stringify(await drawn(a.page, 't-tnm-label', 'label')) === '["County Open Space Trail"]', 'no name on the winding trail: ' + JSON.stringify(await drawn(a.page, 't-tnm-label', 'label')));
     await a.page.screenshot({path: path.join(__dirname, 'overlays-trail-names.png')});
     await zoomTo(a.page, 12);
