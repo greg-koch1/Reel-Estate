@@ -174,6 +174,41 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     ok(!A.reqs.some(r => /\/export$|\/tile\//.test(r.path) && /BLM_Natl_SMA|LandAccess2025/.test(r.path)) && !A.reqs.some(r => /\/legend$/.test(r.path)), "BLM's or CPW's pictures or keys asked for");
     same(await visOf(a, ['land', 'cpw']), 'absent,absent');
   });
+  await test('zoomed out past zoom 6, as a phone showing the whole state is, both sources are drawn from the zoom 6 tiles and nothing is read from zoom 5', async () => {
+    const P = RD.pm, seen = [], bufs = {};
+    for (const [k, v] of Object.entries(manifest.archives)) bufs[k] = P.archive(async (o, n) => new Uint8Array(fs.readFileSync(path.join(dir, v.file)).subarray(o, o + n)));
+    for (const [z, m] of [[5, 'zoom 5'], [4, 'zoom 4']]) for (const S of [RD.FEDLAND, RD.STATES.co.land]) {
+      const n = 2 ** (6 - z), t = P.spot(...C, z), types = new Set(S.kinds.flatMap(k => k.types)), parts = [];
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) parts.push([await bufs[S.arch].tile(6, t.x * n + c, t.y * n + r), c, r]);
+      const [L] = P.decode(P.join(parts, n, S.layer, p => types.has(p[S.field])));
+      seen.push(...new Set(L.features.map(f => f.props[S.field])));
+      ok(L.features.length && L.features.every(f => types.has(f.props[S.field])), `${m}: ${JSON.stringify(L.features.map(f => f.props))}`);
+    }
+    ok(seen.includes('USFS'), seen.join());
+    // the page itself: the archive's own zoom 5 tile has private land in it, and the joined one doesn't
+    const wide = await open(browser, dir, manifest, {phone: true, z: 5.2}), w = wide.page;
+    await main(w);
+    const got = await w.evaluate(() => ['pmo-land', 'pmo-cpw'].map(s => [window.__map.getSource(s).minzoom, window.__map.querySourceFeatures(s, {sourceLayer: s === 'pmo-land' ? 'sma' : 'cpw_land'}).length > 0]));
+    same(got, [[0, true], [0, true]]);
+    const types = await w.evaluate(() => [...new Set(window.__map.querySourceFeatures('pmo-land', {sourceLayer: 'sma'}).map(f => f.properties.ADMIN_AGENCY_CODE))]);
+    ok(!types.some(t => NOTFED.includes(t)), `private or unleased land in the tiles: ${types}`);
+    same(wide.errors, []);
+    await wide.ctx.close();
+  });
+  await test('tiles joined into one are cut where they meet, keep their holes, and lose neither land nor its owner', async () => {
+    const P = RD.pm, z = n => (n < 0 ? -2 * n - 1 : 2 * n), E = 4096;
+    const geom = rings => { let x = 0, y = 0; return rings.flatMap(r => r.flatMap(([a, b], i) => { const d = [z(a - x), z(b - y)]; x = a; y = b; return i ? (i === 1 ? [(r.length - 1) * 8 + 2, ...d] : d) : [9, ...d]; }).concat(15)); };
+    const sq = (a, b, c, d) => [[a, b], [c, b], [c, d], [a, d]], hole = (...q) => sq(...q).reverse();
+    const tile = (...f) => P.encode([{name: 'sma', extent: E, version: 2, features: f.map(([who, ...r]) => ({type: 3, props: {who}, geom: geom(r)}))}]);
+    // the same forest across the whole of both upper tiles, 80 units into the next each way as the archives' tiles are, with a hole in the left one
+    const left = tile(['USFS', sq(-80, -80, E + 80, E + 80), hole(1000, 1000, 2000, 2000)], ['PVT', sq(0, 0, 500, 500)]), right = tile(['USFS', sq(-80, -80, E + 80, E + 80)], ['BLM', sq(-60, 100, -20, 140)], ['NPS', [[100, 100], [140, 100], [120, 100]]]);
+    const [L] = P.decode(P.join([[left, 0, 0], [right, 1, 0], [null, 0, 1], [null, 1, 1]], 2, 'sma', p => p.who !== 'PVT'));
+    same(L.features.map(f => f.props.who), ['USFS', 'USFS'], 'land past the cut, without area or not wanted');
+    const hits = (x, y) => L.features.filter(f => P.covers(f.geom, x, y)).length;
+    same(L.extent, 2 * E);
+    same([hits(E - 0.5, 600.5), hits(E + 0.5, 600.5), hits(-40.5, 600.5), hits(2 * E + 40.5, 600.5), hits(1500.5, 1500.5), hits(999.5, 999.5), hits(600.5, E + 100.5)], [1, 1, 1, 1, 0, 1, 0]);
+    same(P.join([[null, 0, 0]], 2, 'sma', () => true).length, 0);
+  });
   await test('a fishing easement on land BLM calls private is drawn', async () => {
     const hit = await a.evaluate(([ll, ids]) => window.__map.queryRenderedFeatures(window.__map.project(ll), {layers: ids}).map(f => [f.layer.id, f.properties.PropType || f.properties.ADMIN_AGENCY_CODE]), [at(...EASE), LAYERS]);
     same(hit, [['land-co', 'Fishing Access']]);
