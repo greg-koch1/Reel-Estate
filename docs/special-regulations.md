@@ -34,9 +34,20 @@ A number without rules gives `<NewDataSet />`; a number that isn't valid gives t
    "rules": ["Fishing is by artificial flies and lures only.", "The bag and possession limit for trout is two fish."]}}}
 ```
 
-`area` is left out when CPW gives none. On December 19, 2026 the set had 583 entries and was 145,505 bytes (about 16 KB compressed), from 590 requests in about 10 seconds.
+`area` is left out when CPW gives none. A `missed` list names the numbers whose lookup failed, when any did. On December 19, 2026 the set had 583 entries and was 145,505 bytes (about 16 KB compressed), from 590 requests in about 10 seconds.
 
 The set is partial when more than 5% of the lookups fail, when one of the four lists doesn't load, or when it has fewer than half the entries of the last copy. As with the other sets, a complete copy less than 50 hours old is then kept instead. The build summary gives the count, and the reason when something failed.
+
+## Corrections
+
+A few of CPW's own records have a detail wrong or missing. `fixes`, in Colorado's entry in `STATES`, lists what to show instead, for this set and for the closures (see [fishing-closures.md](fishing-closures.md)). Each correction names the record, what CPW sends there now, and the replacement:
+
+| Record | CPW sends | Shown instead |
+|---|---|---|
+| `cpw:188`, Gunnison River | no area | "From Morrow Point Reservoir dam downstream for 130 yards" |
+| `cpw:282`, Montgomery Reservoir | no rule about the south side or the dam | the rule "On the south side of the reservoir and from the west face of the dam, fishing is prohibited, as posted." |
+
+A correction is used only while CPW still sends what it expects, so a fix by CPW wins by itself. The build summary then says "Correction no longer applies", and the entry can be deleted. `RD.regs` corrects the set as it is built, and `RD.read.regs` does the same when the page or the build reads a copy, so a copy saved before a correction was added is corrected too.
 
 ## The card
 
@@ -48,4 +59,4 @@ The set is partial when more than 5% of the lookups fail, when one of the four l
 
 ## Another state
 
-What is CPW's own sits under `co` in `STATES`, in the same script: the agency's names, the atlas and regulations links, the prefix of its keys (`cpw:`), its layers, and how to look up and read a number's rules. Another state is another entry with the same fields, plus its layers on the map.
+What is CPW's own sits under `co` in `STATES`, in the same script: the agency's names, the atlas and regulations links, the prefix of its keys (`cpw:`), its layers, how to look up and read a number's rules, its time zone, the corrections, and which seasonal closures can be drawn. Another state is another entry with the same fields, plus its layers on the map.

@@ -5,7 +5,7 @@
 # Optional: SUITES="name search" to run only some, and the variables in README.md (SITE, PLAYWRIGHT, CHROME, TIPPECANOE, AUDIT).
 cd "$(dirname "$0")" || exit 1
 export TZ=America/Denver
-ALL="coords cron data name legal feedback about rev1 search lands weather layers gauges prebuilt snow colorado basemaps logo render render-rev1 roads overlays public-land tiles regs gauge-cards link no-map dev"
+ALL="coords cron data name legal feedback about rev1 search lands weather layers gauges prebuilt snow colorado basemaps logo render render-rev1 roads overlays public-land tiles regs seasonal gauge-cards link no-map dev"
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT TERM
