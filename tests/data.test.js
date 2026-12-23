@@ -79,6 +79,21 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(RD.pm.pick(buf, 'nothing').length === 0 && RD.url.TILES === 'https://greg-koch1.github.io/reel-estate-tiles/', 'a missing layer, the tiles site');
   });
 
+  await test('map tiles: lines for names to follow join a trail\'s pieces and take out its bends; the trail itself is unchanged', async () => {
+    const z = n => (n < 0 ? -2 * n - 1 : 2 * n), geomOf = pts => { let x = 0, y = 0; const d = ([a, b]) => { const g = [z(a - x), z(b - y)]; x = a; y = b; return g; }; return [9, ...d(pts[0]), (pts.length - 1) * 8 + 2, ...pts.slice(1).flatMap(d)]; };
+    const lines = f => { const out = []; let x = 0, y = 0; for (let i = 0; i < f.geom.length;) { const w = f.geom[i++]; if ((w & 7) === 1) out.push([]); for (let k = w >> 3; k--;) { const n = v => (v % 2 ? -(v + 1) / 2 : v / 2); x += n(f.geom[i++]); y += n(f.geom[i++]); out[out.length - 1].push([x, y]); } } return out; };
+    // a zigzag of 60° turns in two pieces, the second stored backwards, and a trail with no name
+    const zig = Array.from({length: 41}, (_, i) => [200 + i * 60, 2000 + (i % 2) * 100]), F = (pts, trail_name) => ({type: 2, props: {trail_name}, geom: geomOf(pts)});
+    const buf = RD.pm.encode([{name: 'nps', extent: 4096, version: 2, features: [F(zig.slice(0, 21), 'Fern Lake'), F(zig.slice(20).reverse(), 'Fern Lake'), F([[0, 0], [900, 900]], '')]}]);
+    const add = p => ({label: p.trail_name}), one = RD.pm.decode(RD.pm.pick(buf, 'nps', add)), two = RD.pm.decode(RD.pm.pick(buf, 'nps', add, 42));
+    ok(one.length === 1 && two.map(L => L.name).join() === 'nps,nps-names' && JSON.stringify(two[0]) === JSON.stringify(one[0]), two.map(L => L.name).join());
+    const n = two[1].features, l = lines(n[0])[0];
+    ok(n.length === 1 && n[0].props.label === 'Fern Lake' && lines(n[0]).length === 1, `${n.length} named, ${lines(n[0]).length} lines`);
+    ok([l[0], l[l.length - 1]].map(p => p.join()).sort().join(' ') === [zig[0], zig[40]].map(p => p.join()).sort().join(' '), 'the ends moved');
+    const turn = l.slice(5, -5).slice(2).map((p, i, a) => i ? Math.abs(Math.atan2(p[1] - a[i - 1][1], p[0] - a[i - 1][0])) * 180 / Math.PI : 0);
+    ok(Math.max(...turn.map(t => Math.min(t, 180 - t))) < 20, `still bends ${Math.max(...turn)}°`);
+  });
+
   await test('gauges: USGS and DWR merged, names, water temperature, normal flows, trends and NOAA points', async () => {
     const log = [], io = RD.io(fakeFetch(make(NOW), null, log));
     const stats = {};
@@ -145,6 +160,51 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(a.places.length === 3 && a.places[0].list.map(x => `${x.c}${x.y}`).join() === 'nzms2018,ewm2021' && RD.read.washes(a)[0].name === 'Deckers Fly Shop' && a.edit === Date.UTC(2026, 10, 12, 21, 29), JSON.stringify(a.places[0]));
     const part = await RD.rec(RD.io(fakeFetch(make(NOW, {down: {camp: true}}), null, [])));
     ok(part.partial && RD.read.rec(part).length === 3, 'campgrounds down: partial');
+  });
+
+  await test('trailheads: names cleaned, agencies named, seasons and trail labels worded', async () => {
+    const is = (fn, pairs) => { for (const [v, want] of pairs) ok(fn(v) === want, `${v}: ${JSON.stringify(fn(v))}, not ${JSON.stringify(want)}`); };
+    is(RD.thName, [['Greyrock Trailhead (#946)/Greyrock Meado', 'Greyrock Trailhead'], ['Hewlett Gulch Trailhead (#954)', 'Hewlett Gulch Trailhead'], ['Molly Lake Trailhead: Granite Ridge (#99', 'Molly Lake Trailhead: Granite Ridge'],
+      ['Glacier Gorge TH', 'Glacier Gorge Trailhead'], ['Endovalley  TH', 'Endovalley Trailhead'], ['SNOWSLIDE TH', 'Snowslide Trailhead'], ['Holzwar TH Historic SiteTH', 'Holzwar TH Historic Site Trailhead'],
+      ['Rapid CreekTrailhead', 'Rapid Creek Trailhead'], ['MAJOR CREEK Trailhead', 'Major Creek Trailhead'], ['BROWNS LAKE', 'Browns Lake'], ['CAMP HALE SOUTH', 'Camp Hale South'], ['BIG NORTH', 'Big North'],
+      ['C.C.C. Trailhead', 'C.C.C. Trailhead'], ['M 59 River Trail', 'M 59 River Trail'], ['Rogers Pass (Riflesight) Trailhead', 'Rogers Pass (Riflesight) Trailhead'], ['No Name Trailhead', 'No Name Trailhead'],
+      ['Trailhead', ''], ['TH', ''], ['Unnamed', ''], ['No Name', ''], [' ', ''], [null, '']]);
+    is(RD.thAgency, [['Department of the Interior, Bureau of Land Management', 'Bureau of Land Management'], ['Department of the Interior, National Park Service, Intermountain Region', 'National Park Service'],
+      ['U.S. Fish and Wildlife Service - Transportation Program', 'U.S. Fish and Wildlife Service'], ['U.S. Geological Survey', 'Listed by USGS'], ['', 'Listed by USGS'], ['Some County', 'Some County']]);
+    is(RD.thSeason, [['Mid-June ', 'from Mid-June'], ['May', 'from May'], ['11/1 ', 'from 11/1'], ['May 21, 2021 ', 'from May 21'], ['Open year-round ', 'year-round'], ['Year round', 'year-round'], ['May to October', 'May to October'], [null, '']]);
+    for (const [n, no, want] of [['BIG SOUTH', '944', 'Big South #944'], ['BIG SOUTH', null, 'Big South'], ['1414', '1414', '#1414'], ['1414', '', '#1414'], ['NO NAME', '12', '#12'], ['NO NAME LAKE', '12', 'No Name Lake #12'], ['', '', ''], [null, null, '']])
+      ok(RD.trailLabel(n, no) === want, `${n} ${no}: ${RD.trailLabel(n, no)}`);
+  });
+
+  await test('trailheads: the two new lists added, each trailhead once, and the current entry kept', async () => {
+    const log = [], d = await RD.rec(RD.io(fakeFetch(make(NOW, {th: true}), null, log))), r = RD.read.rec(d), names = r.map(x => `${x.k}:${x.name}`);
+    ok(!d.partial && d.sites.k.join() === 'k,name,src,lng,lat,act,forest,status,season,url,sites,reserve', JSON.stringify(d.sites.k));
+    ok(JSON.stringify(names) === JSON.stringify(['th:Big South Trailhead', 'camp:Big South Campground', 'fish:Poudre Park Picnic Area', 'camp:Timber Campground', 'th:Peterson Lake Trailhead', 'th:Greyrock Trailhead', 'th:Browns Lake',
+      'th:Bear Lake Trailhead', 'th:Major Creek Trailhead', 'th:M 59 River Trail', 'th:Refuge Loop Trailhead', 'th:Trailhead']), JSON.stringify(names));
+    const by = n => r.find(x => x.name === n), g = by('Greyrock Trailhead');
+    ok(by('Big South Trailhead').url.endsWith('recid=35112') && by('Big South Trailhead').forest, 'the current entry');
+    ok(g.src === 'USFS' && g.status === 'open with reduced services' && g.season === 'from Mid-June' && g.url === 'https://www.fs.usda.gov/r02/arp/recreation/greyrock-trailhead', JSON.stringify(g));
+    ok(by('Browns Lake').url === null && by('Browns Lake').season === 'year-round', JSON.stringify(by('Browns Lake')));
+    ok(['Bear Lake Trailhead', 'Major Creek Trailhead', 'M 59 River Trail', 'Refuge Loop Trailhead'].map(n => by(n).src).join() === 'National Park Service,Bureau of Land Management,Listed by USGS,U.S. Fish and Wildlife Service', 'agencies');
+  });
+  await test('trailheads: duplicates are the same place within 100 m, or within 400 m with the same name', async () => {
+    const o = (name, m, k = 'th') => ({k, name, src: 'USFS', ll: [-105.5, 40.5 + m / 111195]}), left = (have, ...more) => RD.newTrailheads(have, more).map(x => x.name).join();
+    const A = [o('Lost Lake Trailhead', 0)];
+    ok(left(A, o('Other Creek', 95)) === '' && left(A, o('Other Creek', 105)) === 'Other Creek', '100 m, any name');
+    ok(left(A, o('LOST LAKE TH', 390)) === '' && left(A, o('Lost Lake 215', 390)) === '' && left(A, o('Lost Lake', 410)) === 'Lost Lake', '400 m, same name');
+    ok(left(A, o('Lost Lake East Trailhead', 300)) === 'Lost Lake East Trailhead', 'a longer name is another place');
+    ok(left([], o('Pine Trailhead', 0), o('Pine TH', 200), o('Oak', 50)) === 'Pine Trailhead', 'among the new ones');
+    ok(left([], o('', 0), o('', 300), o('Pine', 40)) === 'Pine,Trailhead', 'a named one wins; two nameless ones 300 m apart are two');
+    ok(left([o('Lost Lake Campground', 0, 'camp')], o('Lost Lake Trailhead', 20)) === 'Lost Lake Trailhead' && left([o('Lost Lake Trailhead', 0, 'fish')], o('Lost Lake', 20)) === '', 'a campground beside it; a trailhead filed as a fishing site');
+    // across the edge of a grid cell, in every direction
+    for (const [x, y] of [[0.0011, 0], [-0.0011, 0], [0, 0.0008], [0, -0.0008]]) for (const at of [[-105.6, 40.4], [-105.6005, 40.4005], [-105.5995, 40.3995]]) ok(!RD.newTrailheads([{k: 'th', name: 'A', ll: at}], [{k: 'th', name: 'B', ll: [at[0] + x, at[1] + y]}]).length, `${at} ${x} ${y}`);
+  });
+  await test('trailheads: a new source down leaves the rest and marks the set partial', async () => {
+    const get = async down => { const d = await RD.rec(RD.io(fakeFetch(make(NOW, {th: true, down}), null, []))); return [d.partial, RD.read.rec(d).map(x => x.name)]; };
+    const [p1, a] = await get({fsth: true}), [p2, b] = await get({usth: true}), [p3, c] = await get({fsth: true, usth: true});
+    ok(p1 && a.length === 9 && a.includes('Bear Lake Trailhead') && a.includes('Greyrock Trailhead') && !a.includes('Browns Lake'), JSON.stringify(a));
+    ok(p2 && b.length === 8 && b.includes('Browns Lake') && !b.includes('Bear Lake Trailhead'), JSON.stringify(b));
+    ok(p3 && c.length === 4, JSON.stringify(c));
   });
 
   await test('data day: the daily sets roll over at 5 am Colorado time, winter and summer', async () => {

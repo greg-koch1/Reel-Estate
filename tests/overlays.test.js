@@ -29,6 +29,7 @@ const at = (dx, dy) => [+(C[0] + dx).toFixed(6), +(C[1] + dy).toFixed(6)];
 const line = (pts, p, minzoom) => ({type: 'Feature', properties: p, ...(minzoom ? {tippecanoe: {minzoom}} : {}), geometry: {type: 'LineString', coordinates: pts.map(([x, y]) => at(x, y))}});
 const box = (cx, cy, r, p) => ({type: 'Feature', properties: p, geometry: {type: 'Polygon', coordinates: [[at(cx - r, cy - r), at(cx + r, cy - r), at(cx + r, cy + r), at(cx - r, cy + r), at(cx - r, cy - r)]]}});
 const pt = (dx, dy, p) => ({type: 'Feature', properties: p, geometry: {type: 'Point', coordinates: at(dx, dy)}});
+const zigzag = Array.from({length: 61}, (_, i) => [-0.03 + i * 0.001, -0.006 + (i % 2) * 0.0009]);
 const ARCH = {
   streams: {z: [9, 14], layers: {flowlines: [
     line([[-0.06, 0.004], [-0.02, 0.0], [0.02, 0.002], [0.06, -0.003]], {gnis_name: 'Cache la Poudre River', fcode: 46006, slope: 0.012, qama: 120, streamorde: 5}),
@@ -49,7 +50,9 @@ const ARCH = {
     regs_ends: [pt(-0.02, 0.0, {LOC_ID: 12, ANGLE: 80}), pt(0.02, 0.002, {LOC_ID: 12, ANGLE: 260})]}},
   trails: {z: [9, 14], layers: {
     usfs: [line([[-0.05, -0.03], [-0.04, -0.035]], {trail_name: 'BIG SOUTH', trail_no: '944'})],
-    tnm: [line([[0.0, -0.03], [0.04, 0.03]], {name: 'County Open Space Trail', primarytrailmaintainer: 'County'})]}}
+    nps: [line([[-0.06, 0.03], [-0.05, 0.035]], {TRLNAME: 'Fern Lake Trail'})],
+    // a winding trail in two pieces, the second stored backwards: its bends are too sharp for a name to follow the line itself
+    tnm: [line(zigzag.slice(0, 31), {name: 'County Open Space Trail'}), line(zigzag.slice(30).reverse(), {name: 'County Open Space Trail'})]}}
 };
 const BUILT = '2026-12-11T18:00:00.000Z';
 function makeArchives(dir) {
@@ -124,7 +127,7 @@ const toggle = (page, k) => page.evaluate(key => document.querySelector(`[data-l
 const note = (page, k) => page.$eval(`[data-note="${k}"]`, e => e.textContent);
 const HYDRO = r => /USGSHydroCached/.test(r.path), NHD = r => /\/nhd\/MapServer\/export$/.test(r.path);
 const CPWPIC = r => /LandAccess2025\/MapServer\/export$/.test(r.path), REGSPIC = r => /FishingInfo2025\/MapServer\/export$/.test(r.path);
-const OTHERPIC = r => /transportation\/MapServer\/export$/.test(r.path) && /layers=show:37&/.test(r.search);
+const TRAILPIC = r => /transportation\/MapServer\/export$/.test(r.path) && /layers=show:37&/.test(r.search);
 const ok = (c, m) => { if (!c) throw new Error(m); };
 let failures = 0;
 async function test(name, fn) { try { await fn(); console.log('PASS', name); } catch (e) { failures++; console.log('FAIL', name + ':', e.message); } }
@@ -205,18 +208,29 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     ok(!a.reqs.some(REGSPIC), 'CPW regulations picture asked for');
     await zoomTo(a.page, 12);
   });
-  await test('other trails: the archive\'s National Digital Trails in USGS\'s orange, from zoom 10; no USGS trails picture', async () => {
-    await toggle(a.page, 'other');
+  await test('Trails: one switch draws all three layers of the archive in one style, with a name on a winding local trail; no USGS trails picture', async () => {
+    await toggle(a.page, 'trails');
     await settle(a.page);
-    ok(JSON.stringify(await visOf(a.page, ['other', 'other-line'])) === '["absent","visible"]', JSON.stringify(await visOf(a.page, ['other', 'other-line'])));
-    ok(JSON.stringify(await drawn(a.page, 'other-line', 'name')) === '["County Open Space Trail"]', JSON.stringify(await drawn(a.page, 'other-line', 'name')));
-    ok(await a.page.evaluate(() => window.__map.getPaintProperty('other-line', 'line-color')) === '#e64c00', 'color');
-    ok(!a.reqs.some(OTHERPIC), 'USGS trails picture asked for');
+    ok(await a.page.evaluate(() => document.querySelectorAll('[data-l="trails"]').length === 1 && !document.querySelector('[data-l="usfs"], [data-l="nps"], [data-l="other"]')), 'more than one trails checkbox');
+    const ids = ['tnm', 'nps', 'usfs'].flatMap(k => [`t-${k}-case`, `t-${k}`, `t-${k}-label`]);
+    ok((await visOf(a.page, ids)).every(v => v === 'visible') && (await visOf(a.page, ['t-tnm-pic']))[0] !== 'visible', JSON.stringify(await visOf(a.page, [...ids, 't-tnm-pic'])));
+    const paint = await a.page.evaluate(() => ['tnm', 'nps', 'usfs'].map(k => JSON.stringify([window.__map.getStyle().layers.find(l => l.id === `t-${k}`).paint, window.__map.getStyle().layers.find(l => l.id === `t-${k}-case`).paint])));
+    ok(new Set(paint).size === 1 && /#e8590c/.test(paint[0]) && /line-dasharray/.test(paint[0]), paint.join(' '));
+    ok(JSON.stringify(await drawn(a.page, 't-tnm', 'label')) === '["County Open Space Trail"]', JSON.stringify(await drawn(a.page, 't-tnm', 'label')));
+    ok((await count(a.page, 't-tnm-label')) === 0, 'named below zoom 12.5');
+    await zoomTo(a.page, 13);
+    ok(await a.page.evaluate(() => ['tnm', 'nps', 'usfs'].every(k => window.__map.getLayoutProperty(`t-${k}-label`, 'symbol-spacing') === 240)), 'names too far apart to miss an icon');
+    ok(JSON.stringify(await drawn(a.page, 't-tnm-label', 'label')) === '["County Open Space Trail"]', 'no name on the winding trail: ' + JSON.stringify(await drawn(a.page, 't-tnm-label', 'label')));
+    await a.page.screenshot({path: path.join(__dirname, 'overlays-trail-names.png')});
+    await zoomTo(a.page, 12);
+    ok(!a.reqs.some(TRAILPIC), 'USGS trails picture asked for');
     await a.page.screenshot({path: path.join(__dirname, 'overlays-topo-all.png')});
   });
-  await test('"zoom in" where a layer really starts: regulations below 7, CPW properties below 6, other trails below 10, and not above', async () => {
-    await zoomTo(a.page, 9.5);
-    ok(await note(a.page, 'other') === 'zoom in' && await note(a.page, 'regs') === '' && await note(a.page, 'cpw') === '', 'at 9.5: ' + JSON.stringify([await note(a.page, 'other'), await note(a.page, 'regs'), await note(a.page, 'cpw')]));
+  await test('"zoom in" where a layer really starts: regulations below 7, CPW properties below 6, Trails below 9, and not above; other agencies\' trails wait for zoom 12', async () => {
+    await zoomTo(a.page, 11.5);
+    ok((await count(a.page, 't-tnm')) === 0 && (await count(a.page, 't-usfs')) > 0 && await note(a.page, 'trails') === '', `at 11.5: ${await count(a.page, 't-tnm')} ${await count(a.page, 't-usfs')} ${await note(a.page, 'trails')}`);
+    await zoomTo(a.page, 8.5);
+    ok(await note(a.page, 'trails') === 'zoom in' && await note(a.page, 'regs') === '' && await note(a.page, 'cpw') === '', 'at 8.5: ' + JSON.stringify([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'cpw')]));
     await zoomTo(a.page, 6.5);
     ok(await note(a.page, 'regs') === 'zoom in' && await note(a.page, 'cpw') === '', 'at 6.5: ' + JSON.stringify([await note(a.page, 'regs'), await note(a.page, 'cpw')]));
     // the map's Colorado bounds may not let it zoom out past 6 in this window; if so, check the zoom CPW properties start at instead
@@ -225,13 +239,13 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     if (z < 6) ok(await note(a.page, 'cpw') === 'zoom in', `at ${z}: ` + JSON.stringify(await note(a.page, 'cpw')));
     else ok(await a.page.evaluate(() => window.__map.getSource('pmo-cpw').minzoom) === 6, `stopped at ${z}; CPW properties start at ` + await a.page.evaluate(() => window.__map.getSource('pmo-cpw').minzoom));
     await zoomTo(a.page, 12);
-    ok([await note(a.page, 'other'), await note(a.page, 'regs'), await note(a.page, 'cpw')].every(t => t === ''), 'notes at 12');
+    ok([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'cpw')].every(t => t === ''), 'notes at 12');
   });
   await test('the archives are read in byte ranges; the section switches hide the new layers; no page errors', async () => {
     const files = a.reqs.filter(r => r.path.endsWith('.pmtiles'));
     ok(files.length >= 3 && files.every(r => /^bytes=\d+-\d+$/.test(r.range || '')), files.map(r => r.range).join());
     await a.page.evaluate(() => document.querySelector('[data-g="access"]').click());
-    ok((await visOf(a.page, ['cpw-fill', 'cpw-line', 'other-line'])).every(v => v === 'none'), JSON.stringify(await visOf(a.page, ['cpw-fill', 'cpw-line', 'other-line'])));
+    ok((await visOf(a.page, ['cpw-fill', 'cpw-line', 't-tnm', 't-usfs', 't-nps-label'])).every(v => v === 'none'), JSON.stringify(await visOf(a.page, ['cpw-fill', 'cpw-line', 't-tnm', 't-usfs', 't-nps-label'])));
     await a.page.evaluate(() => document.querySelector('[data-g="fish"]').click());
     ok((await visOf(a.page, ['regs-lake', 'regs-prop', 'regs-line', 'regs-end'])).every(v => v === 'none'), 'regulations still shown');
     ok(!a.errors.length, a.errors.join(' | '));
@@ -240,14 +254,22 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
 
   // without tiles.json: the server pictures, as before
   const b = await open(browser, dir, manifest, {noTiles: true});
-  await test('without the tiles: Topo keeps the USGS rivers, and CPW properties, regulations and other trails come as server pictures', async () => {
+  await test('without the tiles: Topo keeps the USGS rivers, and CPW properties, regulations and other agencies\' trails come as server pictures', async () => {
     ok(JSON.stringify(await visOf(b.page, ['hydro', 'riv'])) === '["visible","absent"]', JSON.stringify(await visOf(b.page, ['hydro', 'riv'])));
     ok(b.reqs.some(HYDRO), 'no USGS rivers');
-    for (const k of ['cpw', 'regs', 'other']) await toggle(b.page, k);
+    for (const k of ['cpw', 'regs', 'trails']) await toggle(b.page, k);
     await settle(b.page);
-    ok(JSON.stringify(await visOf(b.page, ['cpw', 'regs', 'other', 'cpw-fill', 'regs-line', 'other-line'])) === '["visible","visible","visible","absent","absent","absent"]',
-      JSON.stringify(await visOf(b.page, ['cpw', 'regs', 'other', 'cpw-fill', 'regs-line', 'other-line'])));
-    ok(b.reqs.some(CPWPIC) && b.reqs.some(REGSPIC) && b.reqs.some(OTHERPIC), 'pictures not asked for');
+    ok(JSON.stringify(await visOf(b.page, ['cpw', 'regs', 't-tnm-pic', 'cpw-fill', 'regs-line'])) === '["visible","visible","visible","absent","absent"]',
+      JSON.stringify(await visOf(b.page, ['cpw', 'regs', 't-tnm-pic', 'cpw-fill', 'regs-line'])));
+    ok(b.reqs.some(CPWPIC) && b.reqs.some(REGSPIC) && b.reqs.some(TRAILPIC), 'pictures not asked for');
+    // the same trails as the archive's: not the Forest Service's or Park Service's, and no snow routes
+    const defs = b.reqs.filter(TRAILPIC).map(r => JSON.parse(/layerDefs=(\{.*?\})&/.exec(r.search)[1])['37']);
+    ok(defs.every(d => /^sourceoriginator NOT IN \('.*Forest Service.*'\) AND trailtype <> 'Snow Trail'$/.test(d) && /National Park Service/.test(d)), defs[0]);
+    const asked = b.reqs.filter(r => /\/query$/.test(r.path));
+    ok(asked.some(r => /EDW_TrailNFSPublish_01/.test(r.path) && /trail_type='TERRA'/.test(r.search)) && asked.some(r => /National_Park_Service_Trails/.test(r.path)), 'the Forest Service and Park Service lines not asked for');
+    await toggle(b.page, 'trails');
+    ok((await visOf(b.page, ['t-tnm-pic', 't-usfs', 't-nps'])).every(v => v === 'none'), 'still shown when switched off');
+    await toggle(b.page, 'trails');
     await b.page.click('[data-base="sat"]');
     await b.page.click('#names');
     await settle(b.page);

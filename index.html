@@ -145,9 +145,7 @@ dialog.tp{width:min(94vw,560px)}
 .mk.relief{background:linear-gradient(135deg,#fbfbf8 0 35%,#9aa79f 65%,#59665f)}
 .mk.contour{background:repeating-linear-gradient(170deg,transparent 0 3px,#8a5a2b 3px 4px)}
 .mk.tilt{border:0;background:linear-gradient(160deg,#cfe0d6,#6f8f7e);clip-path:polygon(0 100%,35% 20%,55% 58%,72% 32%,100% 100%)}
-.mk.usfs{border:0;background:repeating-linear-gradient(90deg,#e8590c 0 6px,transparent 6px 9px) center/100% 3px no-repeat}
-.mk.nps{border:0;background:repeating-linear-gradient(90deg,#b5179e 0 6px,transparent 6px 9px) center/100% 3px no-repeat}
-.mk.other{border:0;background:repeating-linear-gradient(90deg,#6c757a 0 6px,transparent 6px 9px) center/100% 2px no-repeat}
+.mk.trails{border:0;background:repeating-linear-gradient(90deg,#e8590c 0 6px,transparent 6px 9px) center/100% 3px no-repeat}
 .mk.hydro{border:0;background:linear-gradient(#3d8fd1,#3d8fd1) center/100% 3px no-repeat}
 .mk.gauge{border:0;background:radial-gradient(circle at 18% 50%,#b2182b 0 3px,transparent 3.6px),radial-gradient(circle at 50% 50%,#2f9e44 0 3px,transparent 3.6px),radial-gradient(circle at 82% 50%,#1c3f94 0 3px,transparent 3.6px)}
 .mk.wtemp{border:0;background:none;font:700 11px/14px "Public Sans",system-ui,sans-serif;font-style:normal;color:#2b8a3e;text-align:center}
@@ -436,9 +434,7 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="key"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High-clearance only</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed today</span></div>
           <p class="cap">Forest Service Motor Vehicle Use Map, with today's dates applied.</p>
         </div>
-        <label class="it"><input type="checkbox" data-l="usfs"><i class="mk usfs"></i><span>National Forest trails</span><em data-note="usfs"></em></label>
-        <label class="it"><input type="checkbox" data-l="nps"><i class="mk nps"></i><span>National Park trails</span><em data-note="nps"></em></label>
-        <label class="it"><input type="checkbox" data-l="other"><i class="mk other"></i><span>Other trails (BLM, state, local)</span><em data-note="other"></em></label>
+        <label class="it"><input type="checkbox" data-l="trails"><i class="mk trails"></i><span>Trails</span><em data-note="trails"></em></label>
         <label class="it"><input type="checkbox" data-l="rec"><i class="mk rec"></i><span>Trailheads, parking and campgrounds</span><em data-note="rec"></em></label>
         <div class="key" data-key="rec" id="reckey" hidden></div>
       </div>
@@ -527,6 +523,10 @@ var ReelData = (function () {
     base: 'https://ndismaps.nrel.colostate.edu/arcgis/rest/services/FishingAtlas2025/BaseData2025/MapServer',
     mvum: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MVUM_01/MapServer',
     rec: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecreationOpportunities_01/MapServer',
+    // the Forest Service's own inventory of recreation sites, with the trailheads the list above leaves out, and USGS's trailheads, which the
+    // other agencies send it
+    fsth: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_RecInfraRecreationSites_02/MapServer',
+    usth: 'https://carto.nationalmap.gov/arcgis/rest/services/structures/MapServer',
     norwest: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_NorWeST_StreamTemperatures_01/MapServer',
     hr: 'https://hydro.nationalmap.gov/arcgis/rest/services/NHDPlus_HR/MapServer',
     hph: 'https://services5.arcgis.com/ttNGmDvKQA7oeDQ3/ArcGIS/rest/services/CPWHPHAquaticData/FeatureServer',
@@ -565,6 +565,8 @@ var ReelData = (function () {
   const cleanTxt = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   // hand-typed names sometimes carry a stray capital ("Yampa RIver"); fix those without touching acronyms such as SWA or ATVs
   const fixCase = s => s.replace(/\b([A-Z])([A-Z])([a-z]{2,})\b/g, (m, a, b, c) => a + (b + c).toLowerCase());
+  // a name that only says there isn't one, matched whole: No Name Ridge and Unnamed Creek are real
+  const NONAME = /^(unknown|unnamed|no name)$/i;
   const lc = p => { const o = {}; for (const k in p || {}) o[k.toLowerCase()] = p[k]; return o; };
   const envQ = (w, s, e, n) => `geometry=${encodeURIComponent(JSON.stringify({xmin: w, ymin: s, xmax: e, ymax: n, spatialReference: {wkid: 4326}}))}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects`;
   const CO_ENV = envQ(-109.1, 36.95, -102.0, 41.05);
@@ -972,7 +974,16 @@ var ReelData = (function () {
     if (!out.length) throw new Error('No SNOTEL stations');
     return {stations: table(out.map(flat), ['id', 'name', 'elev', 'lng', 'lat', 'swe', 'med', 'date', 'pct', 'zero', 'wk', 'depth'])};
   }
-  // trailheads, day-use sites, fishing sites, boat launches and campgrounds: Forest Service recreation sites plus CPW campgrounds
+  // what the trails' live services are asked for, the same as the tiles build asks (reel-estate-tiles, build/tiles.mjs): no winter routes, and
+  // from USGS only the trails the Forest Service and Park Service didn't send it, which would be second copies
+  const TRAILWHERE = {usfs: "trail_type='TERRA'", tnm: "sourceoriginator NOT IN ('U.S. Forest Service','National Park Service') AND trailtype <> 'Snow Trail'"};
+  // a Forest Service trail's label: its name in title case and its number. Some have only the number, which is then all their name says too
+  function trailLabel(name, no) {
+    const n = cleanTxt(name), num = cleanTxt(no);
+    return [NONAME.test(n) || /^\d+$/.test(n) && (!num || n === num) ? '' : titleCase(n), num ? `#${num}` : /^\d+$/.test(n) ? `#${n}` : ''].filter(Boolean).join(' ');
+  }
+  // trailheads, day-use sites, fishing sites, boat launches and campgrounds: Forest Service recreation sites plus CPW campgrounds, and the
+  // trailheads those leave out, from the Forest Service's site inventory and USGS's list of the other agencies' trailheads
   function recKind(p) {
     const s = String(p.markeractivity || p.markeractivitygroup || '');
     if (/trailhead/i.test(s)) return 'th';
@@ -983,12 +994,51 @@ var ReelData = (function () {
     return null;
   }
   const seasonTxt = (a, b) => [a, b].map(v => typeof v === 'number' ? new Date(v).toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}) : String(v || '').trim()).filter(Boolean).join('–');
+  // a trailhead's name as the Forest Service and USGS write it. The Forest Service's stops at 40 characters, often inside a trail number or
+  // what follows one ("Greyrock Trailhead (#946)/Greyrock Meado"), so it is cut where the number starts. '' when there is no real name
+  function thName(v) {
+    let n = cleanTxt(cleanTxt(v).replace(/\s*\(#.*$/, '')).replace(/(^|[\s\-/.]|[a-z])T\.?H\.?$/, (m, a) => `${a}${/[a-z]/.test(a) ? ' ' : ''}Trailhead`).replace(/([a-z])Trailhead$/, '$1 Trailhead');
+    const m = /^(.*?)(\s*\bTrail ?head)?$/i.exec(n), own = m[1].trim();
+    // an all-capital name, but not initials ("C.C.C.")
+    if (own === own.toUpperCase() && /[A-Z]{3}/.test(own)) n = titleCase(own) + (m[2] ? ' Trailhead' : '');
+    return !own || NONAME.test(n) ? '' : n;
+  }
+  // who runs a trailhead on USGS's list, from who sent it in. USGS lists some itself, and runs none of them
+  const thAgency = v => {
+    const s = cleanTxt(v), known = [[/geological survey/i, 'Listed by USGS'], [/land management/i, 'Bureau of Land Management'], [/national park service/i, 'National Park Service'],
+      [/fish (and|&) wildlife service/i, 'U.S. Fish and Wildlife Service'], [/bureau of reclamation/i, 'Bureau of Reclamation'], [/army corps/i, 'U.S. Army Corps of Engineers']].find(k => k[0].test(s));
+    return known ? known[1] : s || 'Listed by USGS';
+  };
+  // the Forest Service's open_season is when the season starts ("Mid-June"), or that it never ends
+  const thSeason = v => { const s = cleanTxt(v).replace(/,? \d{4}$/, ''); return !s ? '' : /year.?round/i.test(s) ? 'year-round' : /\b(to|through|thru)\b|[–-] ?\w+ \d|\d ?[–-]/i.test(s) ? s : `from ${s}`; };
+  // Two entries are one trailhead when they are within 100 m, or within 400 m with the same name but for "Trailhead", "TH" and numbers. The
+  // ones already on the list stay, since they have the web page and the season; then the first of the new ones, named before nameless
+  const thKey = n => String(n || '').toLowerCase().replace(/\btrail ?head\b|\bth\b|\d+/g, ' ').replace(/[^a-z]+/g, ' ').trim();
+  function newTrailheads(have, more) {
+    // a grid of cells wider than 400 m, so only the neighboring cells need a look
+    const grid = new Map(), cell = ll => [Math.floor(ll[0] / 0.006), Math.floor(ll[1] / 0.004)], out = [];
+    const put = o => { const k = cell(o.ll).join(); (grid.get(k) || grid.set(k, []).get(k)).push([o.ll, thKey(o.name)]); };
+    // a campground beside a trailhead is another place, but a site filed as one and called a trailhead is the trailhead
+    have.filter(o => o.k === 'th' || /\btrail ?head\b/i.test(o.name)).forEach(put);
+    for (const o of [...more.filter(o => o.name), ...more.filter(o => !o.name)]) {
+      const [x, y] = cell(o.ll), key = thKey(o.name);
+      let dup = false;
+      for (let i = -1; i < 2 && !dup; i++) for (let j = -1; j < 2 && !dup; j++) dup = (grid.get(`${x + i},${y + j}`) || []).some(([ll, k]) => { const d = hav(ll, o.ll); return d <= 100 || (d <= 400 && key && k === key); });
+      if (dup) continue;
+      put(o);
+      out.push({...o, name: o.name || REC_LABEL.th});
+    }
+    return out;
+  }
   async function rec(io) {
     const recQ = f => io.arcAll(`${SVC.rec}/0/query?where=1%3D1&${CO_ENV}&outFields=${f}&returnGeometry=true&outSR=4326&f=geojson`, 6, 40000);
-    const [u, c] = await Promise.allSettled([
+    const thQ = (url, where, f) => io.arcAll(`${url}/query?where=${encodeURIComponent(where)}&${CO_ENV}&outFields=${f}&returnGeometry=true&outSR=4326&f=geojson`, 4, 40000);
+    const got = await Promise.allSettled([
       recQ('recareaname,markeractivity,markeractivitygroup,markertype,recareaurl,openstatus,open_season_start,open_season_end,forestname').catch(() => recQ('*')),
-      io.arcAll(`${SVC.base}/5/query?where=1%3D1&outFields=Name,CGPropertyName,URL1,Type,Manager,CGNumSites,CGReservable,Display&returnGeometry=true&outSR=4326&f=geojson`, 4, 30000)
-    ]);
+      io.arcAll(`${SVC.base}/5/query?where=1%3D1&outFields=Name,CGPropertyName,URL1,Type,Manager,CGNumSites,CGReservable,Display&returnGeometry=true&outSR=4326&f=geojson`, 4, 30000),
+      thQ(`${SVC.fsth}/0`, "site_type='TRAILHEAD'", 'public_site_name,site_name,seasonal_operational_status,open_season,usda_portal_url'),
+      thQ(`${SVC.usth}/61`, "source_originator <> 'USDA, Forest Service'", 'name,source_originator')
+    ]), [u, c, ft, ut] = got;
     if (u.status !== 'fulfilled' && c.status !== 'fulfilled') throw new Error('Recreation sites did not load');
     const out = [], seen = new Set();
     if (u.status === 'fulfilled') for (const f of u.value) {
@@ -1005,7 +1055,17 @@ var ReelData = (function () {
       if (/usfs|forest service/i.test(p.manager || '') || /^(n|no|0|false)$/i.test(String(p.display == null ? '' : p.display).trim())) continue;
       out.push({k: 'camp', name: capsFix(p.name || p.cgpropertyname) || 'Campground', src: p.manager || 'CPW', ll: f.geometry.coordinates.slice(0, 2), act: capsFix(p.cgpropertyname), sites: p.cgnumsites || '', reserve: p.cgreservable || '', url: safeUrl(p.url1)});
     }
-    return {partial: u.status !== 'fulfilled' || c.status !== 'fulfilled', sites: table(out.map(flat), ['k', 'name', 'src', 'lng', 'lat', 'act', 'forest', 'status', 'season', 'url', 'sites', 'reserve'])};
+    const more = [], point = f => f.geometry && f.geometry.type === 'Point';
+    if (ft.status === 'fulfilled') for (const f of ft.value.filter(point)) {
+      const p = lc(f.properties);
+      more.push({k: 'th', name: thName(p.public_site_name) || thName(p.site_name), src: 'USFS', ll: f.geometry.coordinates.slice(0, 2), status: cleanTxt(p.seasonal_operational_status).toLowerCase(), season: thSeason(p.open_season), url: safeUrl(p.usda_portal_url)});
+    }
+    if (ut.status === 'fulfilled') for (const f of ut.value.filter(point)) {
+      const p = lc(f.properties);
+      more.push({k: 'th', name: thName(p.name), src: thAgency(p.source_originator), ll: f.geometry.coordinates.slice(0, 2)});
+    }
+    out.push(...newTrailheads(out, more));
+    return {partial: got.some(r => r.status !== 'fulfilled'), sites: table(out.map(flat), ['k', 'name', 'src', 'lng', 'lat', 'act', 'forest', 'status', 'season', 'url', 'sites', 'reserve'])};
   }
   // wildfires in Colorado since 2010 over 300 acres: the interagency history through 2019, current perimeters (WFIGS) since 2020; one per fire and year
   const fireName = s => { const t = titleCase(String(s || '').replace(/\s+/g, ' ').trim()) || 'Unnamed'; return /\b(fire|complex)$/i.test(t) ? t : `${t} Fire`; };
@@ -2146,7 +2206,60 @@ var ReelData = (function () {
       }
       return new Uint8Array(t.a);
     }
-    function pick(buf, name, add) {
+    // Lines for a layer's names to follow. A mountain trail bends too sharply for its name to fit anywhere along it, and comes in short
+    // pieces. So the pieces with the same label are joined where they meet in the tile, and each line is smoothed: a point every 6 pixels
+    // (a tile is 512 across), each moved to the average of those up to near pixels either side. The ends stay put, and only names use these
+    function nameLines(L, near) {
+      const px = (L.extent || 4096) / 512, step = 6 * px, reach = Math.round(near / 6), by = new Map(), features = [], at = p => p.join();
+      for (const f of L.features) {
+        if (f.type !== 2 || !f.props.label) continue;
+        let x = 0, y = 0, line = null;
+        const lines = by.get(f.props.label) || by.set(f.props.label, []).get(f.props.label);
+        for (let i = 0; i < f.geom.length;) {
+          const w = f.geom[i++], op = w & 7;
+          for (let k = w >> 3; k > 0; k--) { x += zz(f.geom[i++]); y += zz(f.geom[i++]); if (op === 1) lines.push(line = [[x, y]]); else line.push([x, y]); }
+        }
+      }
+      for (const [label, lines] of by) {
+        const ends = new Map(), used = new Set();
+        for (const l of lines) for (const e of [at(l[0]), at(l[l.length - 1])]) (ends.get(e) || ends.set(e, []).get(e)).push(l);
+        const geom = [];
+        let px0 = 0, py0 = 0;
+        const put = (x, y) => { const dx = x - px0, dy = y - py0; px0 = x; py0 = y; geom.push(dx < 0 ? -2 * dx - 1 : 2 * dx, dy < 0 ? -2 * dy - 1 : 2 * dy); };
+        for (const first of lines) {
+          if (used.has(first)) continue;
+          used.add(first);
+          let l = first;
+          for (let turn = 0; turn < 2; turn++) {
+            for (let n; (n = ends.get(at(l[l.length - 1])).find(o => !used.has(o)));) { used.add(n); l = l.concat((at(n[0]) === at(l[l.length - 1]) ? n : n.slice().reverse()).slice(1)); }
+            l = l.slice().reverse();
+          }
+          const dots = [l[0]];
+          let left = step;
+          for (let i = 1; i < l.length; i++) {
+            const [ax, ay] = l[i - 1], [bx, by2] = l[i], d = Math.hypot(bx - ax, by2 - ay);
+            let t = left;
+            for (; t <= d; t += step) dots.push([ax + (bx - ax) * t / d, ay + (by2 - ay) * t / d]);
+            left = t - d;
+          }
+          if (left < step) dots.push(l[l.length - 1]);
+          if (dots.length < 3) continue;
+          const last = dots.length - 1, out = dots.map((_, i) => {
+            const r = Math.min(reach, i, last - i);
+            let sx = 0, sy = 0;
+            for (let j = i - r; j <= i + r; j++) { sx += dots[j][0]; sy += dots[j][1]; }
+            return [Math.round(sx / (2 * r + 1)), Math.round(sy / (2 * r + 1))];
+          }).filter((p, i, a) => !i || at(p) !== at(a[i - 1]));
+          if (out.length < 2) continue;
+          geom.push(9); put(...out[0]);
+          geom.push((out.length - 1) * 8 + 2);
+          for (const p of out.slice(1)) put(...p);
+        }
+        if (geom.length) features.push({type: 2, props: {label}, geom});
+      }
+      return {...L, name: `${L.name}-names`, features};
+    }
+    function pick(buf, name, add, near) {
       const L = decode(buf, name)[0];
       if (!L) return new Uint8Array(0);
       const features = [];
@@ -2154,7 +2267,8 @@ var ReelData = (function () {
         const more = add ? add(f.props) : {};
         if (more) features.push({...f, props: {...f.props, ...more}});
       }
-      return encode([{...L, features}]);
+      const out = {...L, features};
+      return encode(near ? [out, nameLines(out, near)] : [out]);
     }
     // where a point falls: its tile at a zoom, and how far across and down that tile, from 0 to 1
     function spot(lng, lat, z) {
@@ -2186,7 +2300,7 @@ var ReelData = (function () {
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
+    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
     PADUS_WHERE, PADUS_SPOT, spotLand, unitsAt, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
@@ -2332,7 +2446,7 @@ function start() {
   const CO_VIEW = [[-112.3, 36.3], [-100.6, 41.7]];
   const inCO = (lng, lat) => RD.inState('co', lng, lat);
   const OUTSIDE = 'TopoTrout maps Colorado only.';
-  const exportTiles = (svc, layers) => [`${svc}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}&f=image`];
+  const exportTiles = (svc, layers, where) => [`${svc}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=${512 * DPR},${512 * DPR}&dpi=${96 * DPR}&format=png32&transparent=true&layers=show:${layers}${where ? `&layerDefs=${encodeURIComponent(JSON.stringify({[layers]: where}))}` : ''}&f=image`];
   // USGS's free, public-domain base maps (The National Map): Topo, and NAIP aerial imagery with roads and place names drawn on top
   const TNM_BASE = 'https://basemap.nationalmap.gov/arcgis/rest/services';
   const TNM_NAMES = SVC.gnis;
@@ -2387,7 +2501,7 @@ function start() {
   // ---------- saved state: base map, view and which sections are open. Layers start fresh on every visit ----------
   const KEY = 'reel-estate-v1';
   const st = {base: 'topo', g: {top: true, elev: true, cond: true, fish: true, access: true, wild: true},
-    l: {hill: true, contour: false, t3d: false, usfs: false, nps: false, other: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
+    l: {hill: true, contour: false, t3d: false, trails: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
       cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
       // the Wildlife section's animals, on /hunt only (see HUNT)
       ...(HUNT ? {moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false} : {})},
@@ -2413,6 +2527,8 @@ function start() {
   //   &pin=lat,lng  &card=gauges  the open spot card, and the map layer its feature came from
   // All of it sits after the #, which browsers don't send to any server. Unknown names are ignored, so an old link keeps working
   // when a layer is renamed or removed.
+  // the trails were three layers until December 2026
+  const OLDLAYER = {usfs: 'trails', nps: 'trails', other: 'trails'};
   function readLink(hash) {
     const [view, ...rest] = String(hash || '').replace(/^#/, '').split('&');
     if (!rest.length) return null;
@@ -2422,7 +2538,7 @@ function start() {
     const list = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
     const v = nums(view, 3, '/'), pin = nums(q.get('pin'), 2, ',');
     return {view: v && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? {zoom: v[0], center: [v[2], v[1]], bearing: v[3] || 0, pitch: v[4] || 0} : null,
-      on: list(q.get('on')).filter(k => Object.hasOwn(st.l, k)), wild: list(q.get('wild')).map(Number),
+      on: [...new Set(list(q.get('on')).map(k => Object.hasOwn(OLDLAYER, k) ? OLDLAYER[k] : k))].filter(k => Object.hasOwn(st.l, k)), wild: list(q.get('wild')).map(Number),
       base: q.get('base') === 'sat' ? 'sat' : 'topo', names: q.get('names') !== 'off', pin: pin && inCO(pin[1], pin[0]) ? {lat: pin[0], lng: pin[1]} : null, card: q.get('card') || ''};
   }
   const link = readLink(location.hash), linkHash = location.hash;
@@ -2443,13 +2559,14 @@ function start() {
   window.addEventListener('pagehide', () => { if (saveT) try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } });
 
   // ---------- layers ----------
+  // drawn in this order, the last on top. USGS's hold every city path, a tangle around the big cities when zoomed out, so they start later
+  const TRAILS = ['tnm', 'nps', 'usfs'], TNMZOOM = 12;
   const LAY = {
     hill: {g: 'elev', ids: ['hill']},
     contour: {g: 'elev', ids: ['contour-line', 'contour-label']},
     t3d: {g: 'elev', ids: []},
-    usfs: {g: 'access', ids: ['t-usfs-case', 't-usfs', 't-usfs-label']},
-    nps: {g: 'access', ids: ['t-nps-case', 't-nps', 't-nps-label']},
-    other: {g: 'access', ids: ['other']},
+    // one switch for three sources: the Forest Service's trails, the Park Service's, and everyone else's from USGS (tnm)
+    trails: {g: 'access', ids: ['t-tnm-pic', ...['case', '', 'label'].flatMap(x => TRAILS.map(k => ['t', k, x].filter(Boolean).join('-')))]},
     hydro: {g: 'top', ids: ['hydro', 'hydro-nl']},
     gauges: {g: 'cond', ids: ['gauges', 'gauge-trend', 'gauge-label']},
     wtemp: {g: 'cond', ids: ['wtemp']},
@@ -2492,16 +2609,18 @@ function start() {
   let rivState = '';
   const RIV_IDS = ['riv', 'riv-int', 'riv-canal'];
   const rivMode = () => rivState === 'tiles' && (st.base === 'topo' || noNames());
-  // CPW properties, special regulations and other trails wait while their archive opens, so their server pictures aren't asked for too
+  // CPW properties and special regulations wait while their archive opens, so their server pictures aren't asked for too
   const ovlWait = {};
+  // USGS's picture of its trails, for when the trails archive can't be read (see ensureTiles)
+  let trailPic = false;
   const riverShown = id => id === 'hydro' ? !(rivState === 'tiles' && st.base === 'topo') : id === 'hydro-nl' ? noNames() && rivState !== 'tiles' : !RIV_IDS.includes(id) || rivMode();
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
-  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && (owner[id] !== 'hydro' || riverShown(id)) : true;
+  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && (owner[id] !== 'hydro' || riverShown(id)) && (id !== 't-tnm-pic' || trailPic) : true;
   const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
   const CONTOUR = b => b === 'sat' ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
   const HILL = b => b === 'topo' ? 0.2 : 0.45;
   const LANDOP = b => b === 'sat' ? 0.28 : 0.45;
-  const TRAILCOL = {usfs: '#e8590c', nps: '#b5179e'}, TRAILINK = {usfs: '#7a2e00', nps: '#5e0a52'};
+  const TRAILCOL = '#e8590c', TRAILINK = '#7a2e00';
   const FLOWCOL = {mlow: '#b2182b', low: '#f08c00', norm: '#2f9e44', high: '#22b8cf', mhigh: '#1c3f94'};
   const FLOWTXT = {mlow: 'Much below normal', low: 'Below normal', norm: 'Normal', high: 'Above normal', mhigh: 'Much above normal'};
   const tempCol = f => f < 40 ? '#3b5bdb' : f < 50 ? '#1971c2' : f <= 60 ? '#2b8a3e' : f < 68 ? '#d9480f' : '#c92a2a';
@@ -2771,7 +2890,8 @@ function start() {
     regs: {type: 'raster', tiles: exportTiles(SVC.fish, REGS), tileSize: 512, minzoom: 7},
     't-usfs': {type: 'geojson', data: EMPTY, attribution: 'USDA Forest Service'},
     't-nps': {type: 'geojson', data: EMPTY, attribution: 'National Park Service'},
-    other: {type: 'raster', tiles: exportTiles(SVC.tnm, '37'), tileSize: 512, minzoom: 10, attribution: 'USGS National Digital Trails'},
+    't-tnm': {type: 'geojson', data: EMPTY, attribution: 'USGS National Digital Trails'},
+    't-tnm-pic': {type: 'raster', tiles: exportTiles(SVC.tnm, '37', RD.TRAILWHERE.tnm), tileSize: 512, minzoom: TNMZOOM, attribution: 'USGS National Digital Trails'},
     gold: {type: 'geojson', data: EMPTY, attribution: 'CPW Gold Medal Waters'},
     goldlake: {type: 'geojson', data: EMPTY},
     spots: {type: 'geojson', data: EMPTY},
@@ -2781,7 +2901,7 @@ function start() {
     ntemp: {type: 'geojson', data: EMPTY, attribution: 'USFS NorWeST stream temperatures'},
     slope: {type: 'geojson', data: EMPTY, attribution: 'USGS NHDPlus High Resolution'},
     mvum: {type: 'geojson', data: EMPTY, attribution: 'USFS Motor Vehicle Use Map'},
-    rec: {type: 'geojson', data: EMPTY, attribution: 'USFS recreation sites, CPW campgrounds'},
+    rec: {type: 'geojson', data: EMPTY, attribution: 'USFS recreation sites, USGS trailheads, CPW campgrounds'},
     snotel: {type: 'geojson', data: EMPTY, attribution: 'USDA NRCS SNOTEL'},
     cutt: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife'},
     cutt2: {type: 'geojson', data: EMPTY},
@@ -2850,11 +2970,11 @@ function start() {
     {id: 'mvum', type: 'line', source: 'mvum', minzoom: 10, filter: ['match', ['get', 'c'], ['car', 'hc', 'unk'], true, false], layout: {...vis('mvum'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': ['match', ['get', 'c'], 'car', MVUMCOL.car, 'hc', MVUMCOL.hc, MVUMCOL.unk], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6]}},
     {id: 'mvum-ohv', type: 'line', source: 'mvum', minzoom: 10, filter: ['==', ['get', 'c'], 'ohv'], layout: {...vis('mvum-ohv'), 'line-join': 'round'}, paint: {'line-color': MVUMCOL.ohv, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6], 'line-dasharray': [2.4, 1.4]}},
     {id: 'mvum-closed', type: 'line', source: 'mvum', minzoom: 10, filter: ['==', ['get', 'c'], 'closed'], layout: {...vis('mvum-closed'), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': MVUMCOL.closed, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.5, 14, 3, 17, 4.6], 'line-dasharray': [0.1, 2]}},
-    {id: 'other', type: 'raster', source: 'other', layout: vis('other')},
-    ...['usfs', 'nps'].flatMap(k => [
-      {id: `t-${k}-case`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}-case`), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 14, 4.6, 17, 7]}},
-      {id: `t-${k}`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}`), 'line-join': 'round'}, paint: {'line-color': TRAILCOL[k], 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6, 17, 4], 'line-dasharray': [2.2, 1.2]}}
-    ]),
+    {id: 't-tnm-pic', type: 'raster', source: 't-tnm-pic', layout: vis('t-tnm-pic')},
+    ...TRAILS.map(k => (
+      {id: `t-${k}-case`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}-case`), 'line-cap': 'round', 'line-join': 'round'}, paint: {'line-color': '#ffffff', 'line-opacity': 0.8, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 2.4, 14, 4.6, 17, 7]}})),
+    ...TRAILS.map(k => (
+      {id: `t-${k}`, type: 'line', source: `t-${k}`, minzoom: 10, layout: {...vis(`t-${k}`), 'line-join': 'round'}, paint: {'line-color': TRAILCOL, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.3, 14, 2.6, 17, 4], 'line-dasharray': [2.2, 1.2]}})),
     {id: 'b-rlbl', type: 'raster', source: 'b-rlbl', layout: vis('b-rlbl'), paint: {'raster-fade-duration': 0}},
     {id: 'b-lbl', type: 'raster', source: 'b-lbl', layout: vis('b-lbl'), paint: {'raster-fade-duration': 0}},
     {id: 'b-placedot', type: 'circle', source: 'places', minzoom: 7, filter: ['==', ['get', 'r'], 1], layout: vis('b-placedot'),
@@ -2865,7 +2985,8 @@ function start() {
       layout: {...vis(`b-place${r}`), 'text-field': ['get', 'n'], 'text-font': ['Open Sans Semibold'], 'text-size': size, 'text-max-width': 8,
         ...(r === 1 ? {'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.45, 'text-justify': 'auto'} : {})},
       paint: {'text-color': r > 3 ? '#4a3418' : '#1d2622', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
-    ...['usfs', 'nps'].map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 360, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK[k], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
+    // a name every 240 px where there's room: further apart, a trail's only place for one is often under a trailhead's or campground's icon
+    ...TRAILS.map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 240, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK, 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     {id: 'gold-label', type: 'symbol', source: 'gold', minzoom: 9, layout: {...vis('gold-label'), 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Gold Medal', 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': '#4a3700', 'text-halo-color': '#fff3c4', 'text-halo-width': 1.6}},
     {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
     {id: 'wild-label', type: 'symbol', source: 'wild', minzoom: 10, layout: {visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 460, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-max-angle': 30}, paint: {'text-color': ['get', 'tc'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
@@ -2946,7 +3067,7 @@ function start() {
 
   // ---------- notes, errors, legends ----------
   const errs = {}, errN = {}, busy = {};
-  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'cpw', hydro: 'hydro', 'hydro-nl': 'hydro', regs: 'regs', other: 'other', contours: 'contour'};
+  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'cpw', hydro: 'hydro', 'hydro-nl': 'hydro', regs: 'regs', 't-tnm-pic': 'trails', contours: 'contour'};
   map.on('error', e => {
     const k = e && e.sourceId ? SRC2KEY[e.sourceId] : null;
     if (!k) { if (e && e.error) console.warn(e.error.message || e.error); return; }
@@ -2961,7 +3082,7 @@ function start() {
       const L = map.getLayer(id);
       if (!L || map.getLayoutProperty(id, 'visibility') === 'none') continue;
       const S = map.getSource(L.source), v = Object.keys(VEC).find(x => VEC[x].src === L.source);
-      best = Math.min(best, Math.max(L.minzoom || 0, (S && S.minzoom) || 0, v && (!tileState[v] || tileState[v] === 'live') ? VEC[v].min : 0));
+      best = Math.min(best, Math.max(L.minzoom || 0, (S && S.minzoom) || 0, v && VEC[v].url && (!tileState[v] || tileState[v] === 'live') ? VEC[v].min : 0));
     }
     return best === Infinity ? 0 : best;
   }
@@ -2973,7 +3094,7 @@ function start() {
     for (const el of $$('[data-note]')) { const k = el.dataset.note; el.textContent = errs[k] || (isOn(k) ? ((busy[k] ? 'loading…' : '') || hint[k] || '') : ''); }
   }
   const LEG = {land: {svc: SVC.sma, ids: [23, 21, 22, 24, 25, 20, 26, 27, 28, 29], list: true}, cpw: {svc: SVC.land, ids: [0], list: true},
-    regs: {svc: SVC.fish, ids: [30, 31]}, other: {svc: SVC.tnm, ids: [37]}};
+    regs: {svc: SVC.fish, ids: [30, 31]}};
   const legReq = {};
   const cleanLegend = s => String(s || '').replace(/^US /, '').replace(/\s*\((USFS|BLM|NPS|USFW|USBR|DOD|BIA|SP)\)$/, '').replace(/^SWA$/, 'State wildlife area').replace(/^STL.*$/, 'State trust land (hunting access)');
   async function ensureLegend(k) {
@@ -3019,7 +3140,7 @@ function start() {
     if (on) for (const v of Object.keys(TILEKEYS)) if ((VEC[v].lay || v) === k) ensureTiles(v);
     if (on && OVL[k]) ensureOvl(k);
     if (on && k === 'hydro') ensureRivers();
-    if (on && VEC[k]) refreshVec();
+    if (on && Object.keys(VEC).some(v => (VEC[v].lay || v) === k)) refreshVec();
     if (on && LOADERS[k]) ensure(k);
     if (on && k === 'gauges') ensureTrends();
   }
@@ -3027,8 +3148,10 @@ function start() {
   // ---------- vector layers fetched per map tile: trails, forest roads, stream temperature and steepness ----------
   const MVUM_FIELDS = 'objectid,name,id,symbol,mvum_symbol_name,seasonal,passengervehicle,passengervehicle_datesopen,highclearancevehicle,highclearancevehicle_datesopen,atv,atv_datesopen,motorcycle,motorcycle_datesopen';
   const VEC = {
-    usfs: {z: 10, min: 10.5, src: 't-usfs', url: `${SVC.usfs}/0/query`, fields: 'objectid,trail_name,trail_no', off: 0.00004, props: p => { const nm = titleCase(p.trail_name || ''); return {label: p.trail_no ? `${nm} #${p.trail_no}`.trim() : nm}; }},
-    nps: {z: 10, min: 10.5, src: 't-nps', url: `${SVC.nps}/0/query`, fields: 'OBJECTID,TRLNAME', off: 0.00004, props: p => ({label: p.trlname || ''})},
+    usfs: {z: 10, min: 10.5, lay: 'trails', src: 't-usfs', url: `${SVC.usfs}/0/query`, fields: 'objectid,trail_name,trail_no', where: RD.TRAILWHERE.usfs, off: 0.00004, props: p => ({label: RD.trailLabel(p.trail_name, p.trail_no)})},
+    nps: {z: 10, min: 10.5, lay: 'trails', src: 't-nps', url: `${SVC.nps}/0/query`, fields: 'OBJECTID,TRLNAME', off: 0.00004, props: p => ({label: p.trlname || ''})},
+    // no url: drawn from the archive, whose names are already cleaned, or as USGS's picture (t-tnm-pic)
+    tnm: {min: TNMZOOM, lay: 'trails', src: 't-tnm', props: p => ({label: p.name || ''})},
     mvum: {z: 10, min: 10, src: 'mvum', url: `${SVC.mvum}/1/query`, fields: MVUM_FIELDS, off: 0.00004, props: p => ({c: roadClass(p), label: roadName(p)})},
     ntemp: {z: 10, min: 10, src: 'ntemp', url: `${SVC.norwest}/2/query`, fields: 'objectid,s1_93_11', where: 's1_93_11 > -50', off: 0.0001,
       props: p => { const c = Number(p.s1_93_11); return Number.isFinite(c) && c > -50 ? {tf: Math.round((c * 1.8 + 32) * 10) / 10} : null; }},
@@ -3042,12 +3165,13 @@ function start() {
   const tileBox = (x, y, z) => { const n = 2 ** z, lon = i => i / n * 360 - 180, lat = j => Math.atan(Math.sinh(Math.PI * (1 - 2 * j / n))) * 180 / Math.PI; return [lon(x), lat(y + 1), lon(x + 1), lat(y)]; };
   const tileX = (lng, n) => clamp(Math.floor((lng + 180) / 360 * n), 0, n - 1);
   const tileY = (lat, n) => { const r = toRad(clamp(lat, -85, 85)); return clamp(Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n), 0, n - 1); };
+  const vecBad = {};
   let vecTimer = 0;
   function refreshVec() { clearTimeout(vecTimer); vecTimer = setTimeout(loadVec, 250); }
   async function loadVec() {
     const zm = map.getZoom(), b = map.getBounds();
     // a layer drawn from the map tiles (or waiting to hear whether it can be) isn't asked for here
-    await Promise.all(Object.keys(VEC).filter(k => isOn(VEC[k].lay || k) && zm >= VEC[k].min && (!tileState[k] || tileState[k] === 'live')).map(async k => {
+    await Promise.all(Object.keys(VEC).filter(k => VEC[k].url && isOn(VEC[k].lay || k) && zm >= VEC[k].min && (!tileState[k] || tileState[k] === 'live')).map(async k => {
       const S = VEC[k], nk = S.lay || k, n = 2 ** S.z, jobs = [];
       const x0 = tileX(b.getWest(), n), x1 = tileX(b.getEast(), n), y0 = tileY(b.getNorth(), n), y1 = tileY(b.getSouth(), n);
       if ((x1 - x0 + 1) * (y1 - y0 + 1) > 48) return;
@@ -3073,7 +3197,9 @@ function start() {
       busy[nk] = (busy[nk] || 0) + 1; updateNotes();
       const ok = await Promise.all(jobs);
       busy[nk]--;
-      if (ok.some(v => !v)) errs[nk] = 'trouble loading'; else if (errs[nk] === 'trouble loading') delete errs[nk];
+      // a layer drawn from several sources says so while any of them has trouble
+      vecBad[k] = ok.some(v => !v);
+      if (Object.keys(VEC).some(x => vecBad[x] && (VEC[x].lay || x) === nk)) errs[nk] = 'trouble loading'; else if (errs[nk] === 'trouble loading' && !(errN[nk] >= 4)) delete errs[nk];
       drawVec(k, true);
       updateNotes();
     }));
@@ -3090,12 +3216,12 @@ function start() {
   // layer's style layers move to a vector source read a byte range at a time through the reelpm:// protocol, each feature carrying
   // the same properties the live queries give it. Otherwise (no tiles.json, an archive that won't read in ranges, an older browser)
   // the layer keeps loading from the agency's service per map tile, as before.
-  const TILEKEYS = {usfs: ['trails', 'usfs'], nps: ['trails', 'nps'], mvum: ['trails', 'mvum'], ntemp: ['temps', 'temps'], slope: ['streams', 'flowlines'],
+  const TILEKEYS = {usfs: ['trails', 'usfs'], nps: ['trails', 'nps'], tnm: ['trails', 'tnm'], mvum: ['trails', 'mvum'], ntemp: ['temps', 'temps'], slope: ['streams', 'flowlines'],
     cutt: ['cpw', 'cutthroat'], cutt2: ['cpw', 'native']};
   // the live query's filter, where the archive holds more than the layer shows (small unnamed streams, from zoom 13)
   const TILEFILTER = {slope: ['any', ['has', 'gnis_name'], ['>=', ['get', 'streamorde'], 3]]};
   // reelpm:// keys whose tiles go to the map whole, and the archive each reads
-  const RAWTILES = {roads: 'roads', rivers: 'streams', cpwtiles: 'cpw', trailtiles: 'trails'};
+  const RAWTILES = {roads: 'roads', rivers: 'streams', cpwtiles: 'cpw'};
   const PM_OK = typeof maplibregl.addProtocol === 'function' && typeof DecompressionStream === 'function';
   const tileState = {}, pmArch = new Map(), pmTiles = new Map(), pmFresh = new Map();
   let tilesP = null, tilesMeta = null, pmReg = false;
@@ -3154,12 +3280,13 @@ function start() {
     pmReg = true;
     maplibregl.addProtocol('reelpm', async params => {
       const [, k, z, x, y] = /^reelpm:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url) || [];
-      // some archives' tiles go to the map as they are (roads, the rivers, CPW properties and regulations, other trails): the style
+      // some archives' tiles go to the map as they are (roads, the rivers, CPW properties and regulations): the style
       // layers pick the tile layer they draw
       if (RAWTILES[k]) { const raw = await pmTile(RAWTILES[k], +z, +x, +y); return {data: (raw || new Uint8Array(0)).slice().buffer}; }
       if (!TILEKEYS[k]) throw new Error(`no map tiles for ${params.url}`);
       const raw = await pmTile(TILEKEYS[k][0], +z, +x, +y), S = VEC[k];
-      const out = raw ? RD.pm.pick(raw, TILEKEYS[k][1], p => S.props(lc(p))) : new Uint8Array(0);
+      // the names' own lines, from the zoom names start; the deepest tiles are also drawn enlarged, so they are smoothed less
+      const out = raw ? RD.pm.pick(raw, TILEKEYS[k][1], p => S.props(lc(p)), S.lay === 'trails' && +z >= 12 ? (+z >= 14 ? 24 : 42) : 0) : new Uint8Array(0);
       return {data: out.buffer};
     });
   }
@@ -3175,18 +3302,21 @@ function start() {
       if (!L || L.source !== S.src) return;
       const spec = L.serialize(), next = order.slice(i + 1).find(n => map.getLayer(n));
       map.removeLayer(id);
-      map.addLayer({...spec, source: src, 'source-layer': TILEKEYS[k][1], minzoom: Math.max(spec.minzoom || 0, S.min),
+      map.addLayer({...spec, source: src, 'source-layer': TILEKEYS[k][1] + (S.lay === 'trails' && spec.type === 'symbol' ? '-names' : ''), minzoom: Math.max(spec.minzoom || 0, S.min),
         ...(f ? {filter: spec.filter ? ['all', f, spec.filter] : f} : {})}, next);
     });
   }
   function ensureTiles(k) {
-    if (!PM_OK || !TILEKEYS[k] || tileState[k] || typeof map.getLayersOrder !== 'function') return;
+    const live = () => { if (k === 'tnm') { trailPic = true; map.setLayoutProperty('t-tnm-pic', 'visibility', shown('t-tnm-pic') ? 'visible' : 'none'); } };
+    if (!TILEKEYS[k] || tileState[k]) return;
+    if (!PM_OK || typeof map.getLayersOrder !== 'function') { live(); return; }
     tileState[k] = 'pending';
     pmOpen(TILEKEYS[k][0]).then(ar => {
       tileState[k] = 'live';
       if (ar && tilesMeta) {
         try { useTiles(k); tileState[k] = 'tiles'; } catch (e) { console.warn(`map tiles (${k}):`, e); }
       }
+      if (tileState[k] === 'live') live();
       refreshVec(); updateNotes();
     });
   }
@@ -3241,8 +3371,8 @@ function start() {
     });
   }
 
-  // ---------- CPW properties, special regulations and other trails drawn from the map tiles ----------
-  // These were pictures CPW's and USGS's servers drew on request, slow when zoomed out and stuck when a server struggles. With the
+  // ---------- CPW properties and special regulations drawn from the map tiles ----------
+  // These were pictures CPW's servers drew on request, slow when zoomed out and stuck when a server struggles. With the
   // archives they're vector layers in the services' own colors (read from their renderers in December 2026); without them, the
   // pictures stay.
   // CPW's special regulation end marker (FishingInfo2025 layers 19, 24 and 29: 9×19 pt to 12×26 pt, rotated by ANGLE clockwise from north)
@@ -3267,10 +3397,7 @@ function start() {
         {id: 'regs-end', type: 'symbol', 'source-layer': 'regs_ends', minzoom: 11, layout: {'icon-image': 'regs-end', 'icon-rotate': ['coalesce', ['get', 'ANGLE'], 0],
           'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-offset': [0, -7.9],
           'icon-size': ['step', ['zoom'], 1, 13, 1.13, 14, 1.35]}}];
-    }},
-    other: {arch: 'trails', key: 'trailtiles', raster: 'other', attribution: 'USGS National Digital Trails', layers: () => [
-      {id: 'other-line', type: 'line', 'source-layer': 'tnm', minzoom: 10, layout: {'line-cap': 'round', 'line-join': 'round'},
-        paint: {'line-color': '#e64c00', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 14, 1.4, 17, 2.4]}}]}
+    }}
   };
   const ovlState = {};
   const loadImg = url => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
@@ -3647,20 +3774,18 @@ function start() {
     mvum: {what: "Forest Service roads and the vehicles allowed on each one today, from Motor Vehicle Use Map (MVUM) data. The map applies today's date to each road's seasonal open dates.",
       src: [['Forest Service Motor Vehicle Use Maps', 'https://www.fs.usda.gov/r02/maps-guides/motor-vehicle-use-maps']], feeds: [['USFS MVUM map service', SVC.mvum]],
       upd: 'The Forest Service updates MVUMs about once a year.', note: "Roads that aren't on the MVUM are closed to public motor vehicles. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
-    rec: {what: 'Trailheads, day-use and parking areas, fishing sites, boat launches and campgrounds from the Forest Service recreation database, plus campgrounds from the CPW Fishing Atlas.',
-      src: [ATLAS], feeds: [['USFS recreation sites service', SVC.rec], ['CPW campgrounds service', SVC.base]],
-      upd: 'Status and seasons are as each agency publishes them. TopoTrout refreshes its copy daily.', note: "Open or closed status can lag behind what's on the ground.",
+    rec: {what: 'Trailheads, day-use and parking areas, fishing sites, boat launches and campgrounds from the Forest Service recreation database, campgrounds from the CPW Fishing Atlas, and more trailheads from the Forest Service site inventory and the USGS National Map, which lists those of BLM, the Park Service, the Fish and Wildlife Service and others.',
+      src: [ATLAS, ['USGS National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map']], feeds: [['USFS recreation sites service', SVC.rec], ['USFS recreation site inventory', `${SVC.fsth}/0`], ['The National Map trailheads', `${SVC.usth}/61`], ['CPW campgrounds service', SVC.base]],
+      upd: 'Status and seasons are as each agency publishes them. TopoTrout refreshes its copy daily.', note: "Open or closed status can lag behind what's on the ground. A trailhead marked \"Listed by USGS\" isn't run by USGS; its list doesn't say who runs it.",
       live: () => recs.length ? `${fmt(recs.length)} sites on the map.${copyTxt('rec')}` : ''},
     spots: {what: 'About 1,300 fishing spots from the CPW Fishing Atlas, with stocking, access difficulty, fishing pressure and boating rules where CPW lists them.',
       src: [ATLAS], feeds: [['CPW Fishing Atlas spot list', SVC.nd]], upd: "Updated by CPW. Stocking notes describe what CPW generally stocks, not this week's stocking. TopoTrout refreshes its copy daily.",
       note: 'Click a spot for its card and a link to its atlas page.', live: () => spots.length ? `${fmt(spots.length)} spots loaded.${copyTxt('spots')}` : ''},
-    usfs: {what: 'National Forest System trails with names and numbers, from the Forest Service. Shown when you zoom in.',
-      feeds: [['USFS trails map service', SVC.usfs]], upd: "Published from the Forest Service's trail records.", note: "Closures and trail conditions aren't included."},
-    nps: {what: 'Trails in national parks and monuments, such as Rocky Mountain and Black Canyon of the Gunnison, from the National Park Service public trails dataset. Shown when you zoom in.',
-      feeds: [['GeoPlatform copy of the NPS public trails', SVC.nps]], upd: "Published by the Park Service. TopoTrout uses the federal GeoPlatform copy from September 2026, because in December 2026 the Park Service's own service dropped many parks' trails, Rocky Mountain's among them.", note: 'Park rules apply on top of state fishing rules.'},
-    other: {what: 'Trails run by BLM, the state, counties, cities and others, from the USGS National Digital Trails dataset. Shown when you zoom in.',
-      src: [['USGS National Digital Trails', 'https://www.usgs.gov/national-digital-trails/data']], feeds: [['The National Map transportation service', SVC.tnm]],
-      upd: 'USGS refreshes federal trail data every 1–3 years and other sources every 3–5 years.'},
+    trails: {what: 'Trails from three sources, each drawn once: National Forest trails from the Forest Service, National Park trails from the Park Service, and trails run by BLM, states, counties, cities and others from the USGS National Digital Trails, which show once you zoom in closer. Named trails are labeled.',
+      src: [['Forest Service trails', 'https://data.fs.usda.gov/geodata/edw/datasets.php'], ['NPS public trails', 'https://public-nps.opendata.arcgis.com/'], ['USGS National Digital Trails', 'https://www.usgs.gov/national-digital-trails/data']],
+      feeds: [['USFS trails map service', SVC.usfs], ['GeoPlatform copy of the NPS public trails', SVC.nps], ['The National Map transportation service', SVC.tnm]],
+      upd: "The Forest Service and Park Service publish from their own trail records. USGS refreshes federal trail data every 1–3 years and other sources every 3–5 years. TopoTrout refreshes its copy weekly. For park trails it uses the federal GeoPlatform copy from September 2026, because in December 2026 the Park Service's own service dropped many parks' trails.",
+      note: "Winter-only routes are left out. Some trails allow motorcycles or ATVs. Closures and trail conditions aren't included, so check with the agency before you go. In national parks, park rules apply on top of state fishing rules."},
     hill: {what: 'Shading drawn in your browser from elevation tiles, so ridges and valleys stand out.',
       src: [TERRAIN], upd: 'Fixed elevation data.', note: 'In the US the tiles come mainly from USGS 3DEP elevation data.'},
     contour: {what: 'Contour lines drawn in your browser from the same elevation tiles, labeled in feet. The spacing tightens as you zoom in. Shown when you zoom in.',
@@ -3868,7 +3993,7 @@ function start() {
         h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS'), '. The spot card reads them from TopoTrout’s copy on its map tiles site. A name there links to the land’s page where there is one. Links for wilderness go to wilderness.net.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
-        h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
+        h('li', {}, 'Trails and trailheads: USDA Forest Service, National Park Service, Bureau of Land Management, U.S. Fish and Wildlife Service and USGS. Forest roads: USDA Forest Service. Campgrounds: USDA Forest Service and Colorado Parks and Wildlife. Burn scars: National Interagency Fire Center.'),
         h('li', {}, 'Map display: ', aLink('MapLibre GL JS', 'https://maplibre.org/'), ', open source.')),
       h('p', {class: 's'}, 'TopoTrout is a personal project and is not affiliated with or endorsed by any of these agencies.')];
   }
@@ -4829,9 +4954,11 @@ function start() {
     featBox(h('span', {class: 'b'}, 'SNOTEL snowpack'), h('h2', {}, x.name), h('div', {class: 'fv'}, x.swe != null ? `${fmt(x.swe, 1)} in` : 'No reading'), h('div', {class: 's'}, 'water held in the snowpack'), vs,
       meta ? h('div', {class: 's'}, meta) : null, x.id ? h('a', {href: `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(x.id)}`, target: '_blank', rel: 'noopener'}, 'NRCS station page') : null);
   }
+  // who runs a site: the forest when the Forest Service's list names it
+  const recBy = r => r.src === 'USFS' ? r.forest || 'Forest Service' : r.src;
   function recCard(r) {
     if (!r) return;
-    const where = [r.src === 'USFS' ? (r.forest || 'National Forest') : r.src, r.act && r.act !== REC[r.k].label ? r.act : ''].filter(Boolean).join(' · ');
+    const where = [recBy(r), r.act && r.act !== REC[r.k].label ? r.act : ''].filter(Boolean).join(' · ');
     const when = [r.status ? `status: ${String(r.status).toLowerCase()}` : '', r.season ? `season ${r.season}` : ''].filter(Boolean).join(' · ');
     featBox(h('span', {class: 'b ok'}, REC[r.k].label), h('h2', {}, r.name), where ? h('div', {class: 's'}, where) : null, when ? h('div', {class: 's'}, when) : null,
       r.sites ? h('div', {class: 's'}, `${r.sites} sites${yes(r.reserve) ? ', reservable' : ''}`) : null,
@@ -5164,7 +5291,7 @@ function start() {
     {kind: 'rec', states: null, load: async () => {
       const d = await prebuilt('rec');
       return (d ? RD.read.rec(d) : []).map(r => [r, r.ll ? RD.stateAt(...r.ll) : null]).filter(([r, st]) => st && REC[r.k])
-        .map(([r, st], i) => found({key: `r:${i}`, n: r.name, st, dist: pointDist(r.ll), text: () => [REC[r.k].label, r.src === 'USFS' ? r.forest : r.src].filter(Boolean).join(' · '), go: () => goRec(r)}, [r.name]));
+        .map(([r, st], i) => found({key: `r:${i}`, n: r.name, st, dist: pointDist(r.ll), text: () => [REC[r.k].label, recBy(r)].filter(Boolean).join(' · '), go: () => goRec(r)}, [r.name]));
     }},
     {kind: 'spot', states: ['co'], load: async () => {
       await dataReady.spots.p;
