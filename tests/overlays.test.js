@@ -229,7 +229,7 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     ok(!a.reqs.some(TRAILPIC), 'USGS trails picture asked for');
     await a.page.screenshot({path: path.join(__dirname, 'overlays-topo-all.png')});
   });
-  await test('"zoom in" where a layer really starts: regulations below 7, Public land below 5, Trails below 9, and not above; other agencies\' trails wait for zoom 12', async () => {
+  await test('"zoom in" where a layer really starts: regulations below 7, Trails below 9, Public land nowhere, and not above; other agencies\' trails wait for zoom 12', async () => {
     await zoomTo(a.page, 11.5);
     ok((await count(a.page, 't-tnm')) === 0 && (await count(a.page, 't-usfs')) > 0 && await note(a.page, 'trails') === '', `at 11.5: ${await count(a.page, 't-tnm')} ${await count(a.page, 't-usfs')} ${await note(a.page, 'trails')}`);
     await zoomTo(a.page, 8.5);
@@ -239,8 +239,8 @@ async function test(name, fn) { try { await fn(); console.log('PASS', name); } c
     // the map's Colorado bounds may not let it zoom out this far in this window
     await zoomTo(a.page, 5.5);
     const z = await a.page.evaluate(() => window.__map.getZoom());
-    if (z >= 5) ok(await note(a.page, 'land') === '', `at ${z}: ` + JSON.stringify(await note(a.page, 'land')));
-    ok(await a.page.evaluate(() => [window.__map.getSource('pmo-land').minzoom, window.__map.getSource('pmo-cpw').minzoom].join()) === '5,6', 'where the archives start');
+    ok(await note(a.page, 'land') === '', `at ${z}: ` + JSON.stringify(await note(a.page, 'land')));
+    ok(await a.page.evaluate(() => [window.__map.getSource('pmo-land').minzoom, window.__map.getSource('pmo-cpw').minzoom].join()) === '0,0', 'public land draws at every zoom, below 6 from the zoom 6 tiles');
     await zoomTo(a.page, 12);
     ok([await note(a.page, 'trails'), await note(a.page, 'regs'), await note(a.page, 'land')].every(t => t === ''), 'notes at 12');
   });
