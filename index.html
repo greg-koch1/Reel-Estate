@@ -156,8 +156,6 @@ dialog.tp{width:min(94vw,560px)}
 .mk.mvum{border:0;background:linear-gradient(#212529,#212529) center/100% 3px no-repeat}
 .mk.gold{border:0;background:linear-gradient(#f2c230,#f2c230) center/100% 5px no-repeat}
 .mk.regs{border:0;background:repeating-linear-gradient(90deg,#8e44ad 0 4px,transparent 4px 7px) center/100% 3px no-repeat}
-.mk.land{background:linear-gradient(90deg,#c9e6c2 0 50%,#fbe3a4 50%)}
-.mk.cpw{background:#b9dba5}
 .mk.spot{border:0;background:radial-gradient(circle,#fff 0 3px,#0b7a5a 3.5px 5.5px,transparent 6px)}
 .mk.satsnow{border:0;background:linear-gradient(90deg,#a5d8ff,#4dabf7,#1971c2)}
 .mk.cutt{border:0;background:linear-gradient(rgba(194,37,92,.5),rgba(194,37,92,.5)) center/100% 8px no-repeat}
@@ -170,6 +168,11 @@ dialog.tp{width:min(94vw,560px)}
 .wv{display:grid;grid-template-columns:18px 22px minmax(0,1fr);align-items:center;gap:9px;min-height:30px;font-size:13.5px;line-height:1.25;cursor:pointer}
 .wv input{width:16px;height:16px;margin:0;accent-color:var(--water)}
 .wv small{display:block;font-size:12px;color:var(--muted)}
+/* the kinds of public land: a row that is off is dimmed but still readable, and a finger gets a taller row */
+.wv.off{color:var(--muted)}
+.wv.off .mk{opacity:.45}
+@media (pointer:coarse){#landrows .wv{min-height:44px}}
+.it .cnt{margin-left:7px;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .b.vol{background:#fff1d6;border-color:#f2b45d;color:#6b4300}
 .b.ans{background:#f3e6d6;border-color:#d4a373;color:#5c3a0b}
 .b.regs{background:#f8e2e2;border-color:#d79e9e;color:#7d2626}
@@ -425,10 +428,11 @@ body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bot
           <div class="key" id="closkey"></div>
           <p class="cap">From the CPW Fishing Atlas. Closures past their end date are hidden. Check the CPW notice before you go.</p>
         </div>
-        <label class="it"><input type="checkbox" data-l="land"><i class="mk land"></i><span>Public land</span><em data-note="land"></em></label>
-        <div class="key" data-key="land" hidden></div>
-        <label class="it"><input type="checkbox" data-l="cpw"><i class="mk cpw"></i><span>CPW wildlife areas and access</span><em data-note="cpw"></em></label>
-        <div class="key" data-key="cpw" hidden></div>
+        <label class="it"><input type="checkbox" data-l="land"><i class="mk land"></i><span>Public land<small class="cnt" id="landcount"></small></span><em data-note="land"></em></label>
+        <div data-key="land" hidden>
+          <div id="landrows"></div>
+          <div id="landpics" hidden><div class="key" data-leg="land"></div><div class="key" data-leg="cpw"></div></div>
+        </div>
         <label class="it"><input type="checkbox" data-l="mvum"><i class="mk mvum"></i><span>Forest roads open today</span><em data-note="mvum"></em></label>
         <div data-key="mvum" hidden>
           <div class="key"><span class="chip"><i style="--c:#212529"></i>Cars</span><span class="chip"><i style="--c:#8d5a2b"></i>High-clearance only</span><span class="chip"><i class="dash" style="--c:#8d5a2b"></i>ATV or motorcycle only</span><span class="chip"><i class="dots" style="--c:#868e96"></i>Closed today</span></div>
@@ -1171,6 +1175,15 @@ var ReelData = (function () {
     const i = x.indexOf('='), n = i < 0 ? x : x.slice(0, i), p = i < 0 ? n.toLowerCase().replace(/ /g, '-') : x.slice(i + 1);
     return [n + nameEnd, p.startsWith('https://') ? p : base + p + urlEnd];
   })));
+  // ---------- public land the map colors: land the public can use, under its own rules ----------
+  // Each source is a layer of the map tiles, and each of its kinds is a row of the key: id is its short name in links (never change one),
+  // types the values of the source's field it takes. Anything else in a source isn't drawn. The look of a kind is its color only; the
+  // rest is one style in the page. National: BLM's land status map covers the federal land of every state. A state's own land is in STATES
+  const FEDLAND = {key: 'fed', where: 'national', arch: 'land', layer: 'sma', field: 'ADMIN_AGENCY_CODE', attribution: 'BLM Surface Management Agency', kinds: [
+    {id: 'fs', name: 'Forest Service', color: '#4fae3a', types: ['USFS']},
+    {id: 'blm', name: 'Bureau of Land Management', color: '#f7c600', types: ['BLM']},
+    {id: 'nps', name: 'National Park Service', color: '#8a4513', types: ['NPS']},
+    {id: 'fed', name: 'Other federal land', color: '#16c5cf', types: ['FWS', 'USFW', 'USBR', 'BOR', 'OTHFE']}]};
   // What belongs to one state's agency sits under that state's key, so another state is another entry here. ring is the state's border
   // (Colorado's surveyed lines run within a few hundred feet of these corners): stateAt says which state a point is in by it
   const STATES = {
@@ -1181,6 +1194,12 @@ var ReelData = (function () {
       regs: {src: 'cpw', field: 'LOC_ID', page: ['CPW rules and regulations', 'https://cpw.state.co.us/rules-and-regulations'],
         layers: {'regs-line': `${SVC.nd}/5`, 'regs-lake': `${SVC.nd}/12`, 'regs-prop': `${SVC.nd}/13`, 'regs-end': `${SVC.fish}/19`},
         lookup: id => `https://ndismaps.nrel.colostate.edu/FishingAtlas/IdentifyFishingRegsDB.aspx?v=1&key=${id}`, parse: cpwRules},
+      // the state agency's kinds of public land (see FEDLAND). Which land is open differs from state to state: Colorado's state trust land
+      // is closed unless CPW leases it, and Wyoming's is open. note is a sentence for the caption while that kind is on
+      land: {key: 'co', where: 'Colorado', arch: 'cpw', layer: 'cpw_land', field: 'PropType', attribution: 'Colorado Parks and Wildlife', kinds: [
+        {id: 'sp', name: 'State park or recreation area', color: '#2a74f5', types: ['SP', 'State Park', 'Recreation Area']},
+        {id: 'swa', name: 'State wildlife area or fishing access', color: '#5f16ab', types: ['SWA', 'Fishing Access']},
+        {id: 'stl', name: 'Leased state trust land', color: '#5b6b7d', types: ['STL'], note: 'Leased trust land is usually open only September through February, to people hunting or fishing.'}]},
       // the page of each federal land the spot card can name, by the name it shows. They sit with the state because some names repeat in others
       landLinks: linkTable([
         ['https://wilderness.net/visit-wilderness/?ID=', ' Wilderness', '', 'Black Canyon of the Gunnison=53; Black Ridge Canyons=58; Buffalo Peaks=86; Byers Peak=89; Cache La Poudre=92; Collegiate Peaks=131; ' +
@@ -2270,6 +2289,61 @@ var ReelData = (function () {
       const out = {...L, features};
       return encode(near ? [out, nameLines(out, near)] : [out]);
     }
+    // One tile made from the n × n tiles that cover it further in: parts are [tile, column, row], and of the layer's polygons only those
+    // keep(properties) accepts are used. Tiles overlap a little, so each is cut where the next begins; the outside edges keep the overlap.
+    // The new tile is n times as fine, so the boundaries are the smaller tiles' own
+    function join(parts, n, name, keep) {
+      const features = [];
+      let base = null;
+      // a ring cut along a vertical (axis 0) or horizontal (axis 1) line, keeping the side past it (dir 1) or before it (dir -1)
+      const cut = (ring, axis, at, dir) => {
+        const out = [];
+        ring.forEach((q, i) => {
+          const o = ring[i ? i - 1 : ring.length - 1], qin = (q[axis] - at) * dir >= 0;
+          if (qin !== ((o[axis] - at) * dir >= 0)) { const t = (at - o[axis]) / (q[axis] - o[axis]), c = o[1 - axis] + (q[1 - axis] - o[1 - axis]) * t; out.push(axis ? [c, at] : [at, c]); }
+          if (qin) out.push(q);
+        });
+        return out;
+      };
+      for (const [buf, col, row] of parts) {
+        const L = buf && decode(buf, name)[0];
+        if (!L) continue;
+        base = base || L;
+        const E = L.extent, k = base.extent / E;
+        for (const f of L.features) {
+          if (f.type !== 3 || !keep(f.props)) continue;
+          const geom = [];
+          let x = 0, y = 0, px = 0, py = 0, ring = [], hole = false;
+          for (let i = 0; i < f.geom.length;) {
+            const w = f.geom[i++], op = w & 7;
+            if (op !== 7) { if (op === 1) ring = []; for (let c = w >> 3; c > 0; c--) { x += zz(f.geom[i++]); y += zz(f.geom[i++]); ring.push([x, y]); } continue; }
+            let whole = 0;
+            ring.forEach((q, j) => { const o = ring[j ? j - 1 : ring.length - 1]; whole += o[0] * q[1] - q[0] * o[1]; });
+            // an outer ring that is gone takes its holes with it
+            if (whole < 0 && hole) continue;
+            for (const [axis, i2] of [[0, col], [1, row]]) {
+              if (i2 > 0 && ring.some(q => q[axis] < 0)) ring = cut(ring, axis, 0, 1);
+              if (i2 < n - 1 && ring.some(q => q[axis] > E)) ring = cut(ring, axis, E, -1);
+            }
+            const out = ring.map(q => [Math.round((q[0] + col * E) * k), Math.round((q[1] + row * E) * k)]).filter((q, j, a) => { const o = a[j ? j - 1 : a.length - 1]; return q[0] !== o[0] || q[1] !== o[1]; });
+            let area = 0;
+            out.forEach((q, j) => { const o = out[j ? j - 1 : out.length - 1]; area += o[0] * q[1] - q[0] * o[1]; });
+            const gone = out.length < 3 || area * whole <= 0;
+            if (whole > 0) hole = gone;
+            if (gone) continue;
+            out.forEach((q, j) => {
+              if (j < 2) geom.push(j ? (out.length - 1) * 8 + 2 : 9);
+              const dx = q[0] - px, dy = q[1] - py;
+              px = q[0]; py = q[1];
+              geom.push(dx < 0 ? -2 * dx - 1 : 2 * dx, dy < 0 ? -2 * dy - 1 : 2 * dy);
+            });
+            geom.push(15);
+          }
+          if (geom.length) features.push({...f, geom});
+        }
+      }
+      return base ? encode([{...base, extent: base.extent * n, features}]) : new Uint8Array(0);
+    }
     // where a point falls: its tile at a zoom, and how far across and down that tile, from 0 to 1
     function spot(lng, lat, z) {
       const n = 2 ** z, sin = Math.sin(lat * Math.PI / 180), fx = (lng + 180) / 360 * n, fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n;
@@ -2293,14 +2367,14 @@ var ReelData = (function () {
       }
       return c;
     }
-    return {tileId, header, directory, archive, decode, encode, pick, spot, covers};
+    return {tileId, header, directory, archive, decode, encode, pick, join, spot, covers};
   })();
 
   return {V, io, table, rows, read, pm, FRESH_READ,
     url: {SVC, USGS, DWR, DWR_TS, DWR_HOUR, NWPS, STATS, AWDB, FIRE_HIST, FIRE_NEW, GIBS, CO_BBOX, TILES},
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
-    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
+    gold, spots, snotel, rec, thName, thAgency, thSeason, newTrailheads, TRAILWHERE, trailLabel, burns, cutt, closures, ans, FEDLAND, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
     PADUS_WHERE, PADUS_SPOT, spotLand, unitsAt, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
@@ -2502,7 +2576,7 @@ function start() {
   const KEY = 'reel-estate-v1';
   const st = {base: 'topo', g: {top: true, elev: true, cond: true, fish: true, access: true, wild: true},
     l: {hill: true, contour: false, t3d: false, trails: false, hydro: true, gauges: false, wtemp: false, snotel: false, satsnow: false, gold: false, regs: false,
-      cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, cpw: false, mvum: false, rec: false, spots: false,
+      cutt: false, ans: false, ntemp: false, slope: false, burn: false, closures: false, land: false, mvum: false, rec: false, spots: false,
       // the Wildlife section's animals, on /hunt only (see HUNT)
       ...(HUNT ? {moose: false, elk: false, bear: false, lion: false, turkey: false, rattle: false} : {})},
     open: {cond: false, fish: false, access: false, wild: false, elev: false}, view: null, names: true};
@@ -2523,12 +2597,23 @@ function start() {
   // ---------- links to a view ----------
   // "Copy link" writes #zoom/lat/lng (with /bearing/pitch when turned), as MapLibre does, then what it can't hold:
   //   &on=hydro,hill,gauges  the layers showing   &wild=33,36  the picked CPW layers of the animals among them
+  //   &land=blm,swa  the kinds of public land showing, when some are switched off
   //   &base=sat  &names=off  Satellite, and its names switched off
   //   &pin=lat,lng  &card=gauges  the open spot card, and the map layer its feature came from
   // All of it sits after the #, which browsers don't send to any server. Unknown names are ignored, so an old link keeps working
   // when a layer is renamed or removed.
   // the trails were three layers until December 2026
-  const OLDLAYER = {usfs: 'trails', nps: 'trails', other: 'trails'};
+  const OLDLAYER = {usfs: 'trails', nps: 'trails', other: 'trails', cpw: 'land'};
+  // the kinds of public land, national then the state's (see RD.FEDLAND), and the ones showing: all of them at the start of every visit
+  const LANDSRC = [RD.FEDLAND, RD.STATES.co.land], LANDKINDS = LANDSRC.flatMap(S => S.kinds);
+  let landPick = new Set(LANDKINDS.map(k => k.id));
+  const landAll = () => landPick.size === LANDKINDS.length;
+  // a link's kinds: the ones it names, or all of them when it names none we know. CPW's properties were a layer of their own (cpw) until
+  // December 2026, so an old link with only those opens the state's kinds
+  function linkLand(on, named) {
+    const kinds = on.includes('land') ? LANDKINDS.filter(k => named.includes(k.id)) : on.includes('cpw') ? RD.STATES.co.land.kinds : [];
+    return (kinds.length ? kinds : LANDKINDS).map(k => k.id);
+  }
   function readLink(hash) {
     const [view, ...rest] = String(hash || '').replace(/^#/, '').split('&');
     if (!rest.length) return null;
@@ -2537,8 +2622,9 @@ function start() {
     const nums = (s, n, m) => { const a = String(s || '').split(m).map(x => x.trim() === '' ? NaN : Number(x)); return a.length >= n && a.every(Number.isFinite) ? a : null; };
     const list = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
     const v = nums(view, 3, '/'), pin = nums(q.get('pin'), 2, ',');
+    const on = list(q.get('on'));
     return {view: v && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? {zoom: v[0], center: [v[2], v[1]], bearing: v[3] || 0, pitch: v[4] || 0} : null,
-      on: [...new Set(list(q.get('on')).map(k => Object.hasOwn(OLDLAYER, k) ? OLDLAYER[k] : k))].filter(k => Object.hasOwn(st.l, k)), wild: list(q.get('wild')).map(Number),
+      on: [...new Set(on.map(k => Object.hasOwn(OLDLAYER, k) ? OLDLAYER[k] : k))].filter(k => Object.hasOwn(st.l, k)), wild: list(q.get('wild')).map(Number), land: linkLand(on, list(q.get('land'))),
       base: q.get('base') === 'sat' ? 'sat' : 'topo', names: q.get('names') !== 'off', pin: pin && inCO(pin[1], pin[0]) ? {lat: pin[0], lng: pin[1]} : null, card: q.get('card') || ''};
   }
   const link = readLink(location.hash), linkHash = location.hash;
@@ -2580,8 +2666,8 @@ function start() {
     slope: {g: 'fish', ids: ['slope']},
     burn: {g: 'cond', ids: ['burn-fill', 'burn-line', 'burn-label']},
     closures: {g: 'access', ids: ['clos-case', 'clos-line', 'clos-vol', 'clos-label', 'clos-pt']},
-    land: {g: 'access', ids: ['land']},
-    cpw: {g: 'access', ids: ['cpw']},
+    // BLM's and CPW's pictures, until the map tiles replace them (see OVL)
+    land: {g: 'access', ids: ['land', 'cpw']},
     mvum: {g: 'access', ids: ['mvum-case', 'mvum', 'mvum-ohv', 'mvum-closed', 'mvum-label']},
     rec: {g: 'access', ids: ['rec']},
     spots: {g: 'fish', ids: ['spots']},
@@ -2609,13 +2695,16 @@ function start() {
   let rivState = '';
   const RIV_IDS = ['riv', 'riv-int', 'riv-canal'];
   const rivMode = () => rivState === 'tiles' && (st.base === 'topo' || noNames());
-  // CPW properties and special regulations wait while their archive opens, so their server pictures aren't asked for too
+  // Public land and special regulations wait while their archive opens, so their server pictures aren't asked for too
   const ovlWait = {};
   // USGS's picture of its trails, for when the trails archive can't be read (see ensureTiles)
   let trailPic = false;
   const riverShown = id => id === 'hydro' ? !(rivState === 'tiles' && st.base === 'topo') : id === 'hydro-nl' ? noNames() && rivState !== 'tiles' : !RIV_IDS.includes(id) || rivMode();
+  // a public land layer with none of its kinds showing is off, so its tiles aren't downloaded
+  const LANDLAYER = Object.fromEntries(LANDSRC.flatMap(S => [[`land-${S.key}`, S], [`land-${S.key}-line`, S]]));
+  const landShown = id => !LANDLAYER[id] || LANDLAYER[id].kinds.some(k => landPick.has(k.id));
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
-  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && (owner[id] !== 'hydro' || riverShown(id)) && (id !== 't-tnm-pic' || trailPic) : true;
+  const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && landShown(id) && (owner[id] !== 'hydro' || riverShown(id)) && (id !== 't-tnm-pic' || trailPic) : true;
   const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
   const CONTOUR = b => b === 'sat' ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
   const HILL = b => b === 'topo' ? 0.2 : 0.45;
@@ -3067,7 +3156,7 @@ function start() {
 
   // ---------- notes, errors, legends ----------
   const errs = {}, errN = {}, busy = {};
-  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'cpw', hydro: 'hydro', 'hydro-nl': 'hydro', regs: 'regs', 't-tnm-pic': 'trails', contours: 'contour'};
+  const SRC2KEY = {hill: 'hill', terrain: 't3d', land: 'land', cpw: 'land', hydro: 'hydro', 'hydro-nl': 'hydro', regs: 'regs', 't-tnm-pic': 'trails', contours: 'contour'};
   map.on('error', e => {
     const k = e && e.sourceId ? SRC2KEY[e.sourceId] : null;
     if (!k) { if (e && e.error) console.warn(e.error.message || e.error); return; }
@@ -3093,6 +3182,7 @@ function start() {
     if (gaugesAt && gaugesState === 'ok') hint.gauges = `updated ${ago(gaugesAt)}`;
     for (const el of $$('[data-note]')) { const k = el.dataset.note; el.textContent = errs[k] || (isOn(k) ? ((busy[k] ? 'loading…' : '') || hint[k] || '') : ''); }
   }
+  // BLM's and CPW's own keys are for their pictures, so they're asked for only when the map tiles can't be read
   const LEG = {land: {svc: SVC.sma, ids: [23, 21, 22, 24, 25, 20, 26, 27, 28, 29], list: true}, cpw: {svc: SVC.land, ids: [0], list: true},
     regs: {svc: SVC.fish, ids: [30, 31]}};
   const legReq = {};
@@ -3112,7 +3202,7 @@ function start() {
       }
       if (!items.length) return;
       if (L.list) {
-        const box = $(`[data-key="${k}"]`);
+        const box = $(`[data-leg="${k}"]`);
         if (box) box.replaceChildren(...items.slice(0, 12).map(it => h('span', {class: 'chip'}, h('img', {src: it.src, alt: ''}), it.label)));
       } else {
         const sw = $(`[data-l="${k}"] ~ .mk`);
@@ -3136,7 +3226,7 @@ function start() {
     if (k === 't3d') set3d(on);
     for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
     if (WSPNAME[k]) { if (on) wildDefaults(k); applyWild(); }
-    if (on) ensureLegend(k);
+    if (on && k !== 'land') ensureLegend(k);
     if (on) for (const v of Object.keys(TILEKEYS)) if ((VEC[v].lay || v) === k) ensureTiles(v);
     if (on && OVL[k]) ensureOvl(k);
     if (on && k === 'hydro') ensureRivers();
@@ -3221,7 +3311,7 @@ function start() {
   // the live query's filter, where the archive holds more than the layer shows (small unnamed streams, from zoom 13)
   const TILEFILTER = {slope: ['any', ['has', 'gnis_name'], ['>=', ['get', 'streamorde'], 3]]};
   // reelpm:// keys whose tiles go to the map whole, and the archive each reads
-  const RAWTILES = {roads: 'roads', rivers: 'streams', cpwtiles: 'cpw'};
+  const RAWTILES = {roads: 'roads', rivers: 'streams', cpwtiles: 'cpw', landtiles: 'land'};
   const PM_OK = typeof maplibregl.addProtocol === 'function' && typeof DecompressionStream === 'function';
   const tileState = {}, pmArch = new Map(), pmTiles = new Map(), pmFresh = new Map();
   let tilesP = null, tilesMeta = null, pmReg = false;
@@ -3274,14 +3364,25 @@ function start() {
     while (pmTiles.size > 160) pmTiles.delete(pmTiles.keys().next().value);
     return p;
   }
+  // Public land zoomed out past zoom 6, as a phone showing the whole state is. CPW's archive starts at 6, and at 5 BLM's tile would be
+  // too big, so the tile builder merges crowded parcels into their neighbors, whoever runs them: in December 2026 that made a quarter
+  // of the tile a national park. So those tiles are made here from the ones at zoom 6
+  const LANDZ = 6;
+  async function landTile(S, z, x, y) {
+    const n = 2 ** (LANDZ - z), at = Array.from({length: n * n}, (_, i) => [i % n, Math.floor(i / n)]), types = new Set(S.kinds.flatMap(k => k.types));
+    const raw = await Promise.all(at.map(([c, r]) => pmTile(S.arch, LANDZ, x * n + c, y * n + r)));
+    return RD.pm.join(at.map(([c, r], i) => [raw[i], c, r]), n, S.layer, p => types.has(p[S.field]));
+  }
   // reelpm://<layer>/<z>/<x>/<y>: the layer's features from its archive's tile, with the properties its live query gives them
   function pmProtocol() {
     if (pmReg) return;
     pmReg = true;
     maplibregl.addProtocol('reelpm', async params => {
       const [, k, z, x, y] = /^reelpm:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url) || [];
-      // some archives' tiles go to the map as they are (roads, the rivers, CPW properties and regulations): the style
+      // some archives' tiles go to the map as they are (roads, the rivers, public land and regulations): the style
       // layers pick the tile layer they draw
+      const S0 = +z < LANDZ && LANDSRC.find(S => `${S.arch}tiles` === k);
+      if (S0) return {data: (await landTile(S0, +z, +x, +y)).buffer};
       if (RAWTILES[k]) { const raw = await pmTile(RAWTILES[k], +z, +x, +y); return {data: (raw || new Uint8Array(0)).slice().buffer}; }
       if (!TILEKEYS[k]) throw new Error(`no map tiles for ${params.url}`);
       const raw = await pmTile(TILEKEYS[k][0], +z, +x, +y), S = VEC[k];
@@ -3323,9 +3424,11 @@ function start() {
   // what the (i) note says about a layer drawn from the tiles
   function tilesInfo(k) {
     const v = Object.keys(TILEKEYS).find(x => (VEC[x].lay || x) === k && tileState[x] === 'tiles');
-    const arch = v ? TILEKEYS[v][0] : OVL[k] && ovlState[k] === 'tiles' ? OVL[k].arch : k === 'hydro' && rivMode() ? 'streams' : null;
-    const a = arch && tilesMeta && tilesMeta.archives[arch];
-    return a ? {feed: ['TopoTrout map tiles', `${RD.url.TILES}`], txt: `Drawn from TopoTrout's copy, made ${dateTxt(a.built)}${a.built.slice(0, 4) === String(new Date().getFullYear()) ? '' : `, ${a.built.slice(0, 4)}`}.`} : null;
+    const archs = v ? [TILEKEYS[v][0]] : OVL[k] && ovlState[k] === 'tiles' ? OVL[k].from.map(F => F.arch) : k === 'hydro' && rivMode() ? ['streams'] : [];
+    const made = archs.map(x => tilesMeta && tilesMeta.archives[x]).filter(Boolean).map(a => `${dateTxt(a.built)}${a.built.slice(0, 4) === String(new Date().getFullYear()) ? '' : `, ${a.built.slice(0, 4)}`}`);
+    if (!made.length) return null;
+    // a layer drawn from two archives gives both dates when they differ
+    return {feed: ['TopoTrout map tiles', `${RD.url.TILES}`], txt: `Drawn from TopoTrout's ${made.length > 1 ? 'copies' : 'copy'}, made ${[...new Set(made)].join(' and ')}.`};
   }
 
   // ---------- rivers drawn from the streams archive ----------
@@ -3371,25 +3474,28 @@ function start() {
     });
   }
 
-  // ---------- CPW properties and special regulations drawn from the map tiles ----------
-  // These were pictures CPW's servers drew on request, slow when zoomed out and stuck when a server struggles. With the
-  // archives they're vector layers in the services' own colors (read from their renderers in December 2026); without them, the
-  // pictures stay.
+  // ---------- public land and special regulations drawn from the map tiles ----------
+  // These were pictures BLM's and CPW's servers drew on request, slow when zoomed out and stuck when a server struggles. With the
+  // archives they're vector layers: the regulations in CPW's own colors (read from its renderers in December 2026), public land in
+  // one style of our own. Without them, the pictures stay.
   // CPW's special regulation end marker (FishingInfo2025 layers 19, 24 and 29: 9×19 pt to 12×26 pt, rotated by ANGLE clockwise from north)
   const REGS_END = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAaCAYAAACD+r1hAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABDklEQVQ4jcXRP04CURDH8U8CxgsYE2io9AJr4x3WxFNg4wG8ipzAHi9hsZWdgPgnLo1aYGEhRovdhWV5i1gYp3nz5s135vfLa/plNP8FiHCEFnpI1gH9BnEHz5jSxWU+YAXo7hKfoY1P9HFBjHOcrACneTM0cIwxrrJNS0AbUSdgaC8Dip60AFJ4w3YFmFbuZUnJgGin0jDKjkkxdAm4ITosFb5wm6X90IbeIDM3jxTviw0rgDt8YGtZTu2GZMZkTGs/LwxLb8ENuY+4AG4rzSEgHeTJDPcbAHPjDzI/SoaDkl7xImw4BJD/x3Axfa0k8h8fBfTXAb1ruk9Znm4CJI8cBOq1QFDKT0Bt/D3wDewUSrNWtsEuAAAAAElFTkSuQmCC';
-  const CPWTYPE = (pairs, other) => ['match', ['get', 'PropType'], ...pairs.flat(), other];
-  // CPW's map draws five property types (its renderer has no default symbol): not SFU, SAA, WWA, Other and the rest. Its 'State Park', a
-  // 199-acre piece of North Sterling State Park typed unlike every other 'SP', is drawn here too; search finds the same types
-  const CPWDRAWN = ['match', ['get', 'PropType'], Object.keys(RD.CPWKIND), true, false];
+  // The one style of public land, on Topo and Satellite alike: a kind differs from the others only by its color. Below zoom 8 there is
+  // no outline, because BLM's small parcels turn to speckle. MapLibre's smoothing of a fill's edge draws a faint ring around each parcel
+  // that does the same, so it is off
+  const LANDSTYLE = {fill: 0.3, line: 0.9, lineZoom: 8, width: ['interpolate', ['linear'], ['zoom'], 8, 0.5, 10, 1.2, 13, 1.8]};
+  const landColor = S => ['match', ['get', S.field], ...S.kinds.flatMap(k => [k.types, k.color]), 'rgba(0,0,0,0)'];
+  // only the kinds that are switched on; what isn't one of them (private, city and county, tribal, military and unleased state land) is never drawn
+  const landFilter = S => ['in', ['get', S.field], ['literal', S.kinds.filter(k => landPick.has(k.id)).flatMap(k => k.types)]];
+  // every source's fills, then every source's outlines, each time the national one first
+  const landLayers = () => [
+    ...LANDSRC.map(S => ({id: `land-${S.key}`, type: 'fill', source: `pmo-${S.arch}`, 'source-layer': S.layer, filter: landFilter(S), paint: {'fill-color': landColor(S), 'fill-opacity': LANDSTYLE.fill, 'fill-antialias': false}})),
+    ...LANDSRC.map(S => ({id: `land-${S.key}-line`, type: 'line', source: `pmo-${S.arch}`, 'source-layer': S.layer, minzoom: LANDSTYLE.lineZoom, filter: landFilter(S), layout: {'line-join': 'round'},
+      paint: {'line-color': landColor(S), 'line-opacity': LANDSTYLE.line, 'line-width': LANDSTYLE.width}}))];
+  // arch is the archive, key its name in reelpm:// addresses, and raster the picture it replaces; minzoom is for a source drawn further out than its archive goes. A layer needs all of its archives
   const OVL = {
-    cpw: {arch: 'cpw', key: 'cpwtiles', raster: 'cpw', attribution: 'Colorado Parks and Wildlife', layers: () => [
-      {id: 'cpw-fill', type: 'fill', 'source-layer': 'cpw_land', filter: CPWDRAWN, paint: {
-        'fill-color': CPWTYPE([['SP', '#73dfff'], ['State Park', '#73dfff'], ['Fishing Access', '#b4d79e'], ['SWA', '#a900e6'], ['Recreation Area', '#d68589']], '#bed2ff'),
-        'fill-opacity': CPWTYPE([['SWA', 0.16]], 0.4)}},
-      {id: 'cpw-line', type: 'line', 'source-layer': 'cpw_land', filter: CPWDRAWN, paint: {
-        'line-color': CPWTYPE([['Fishing Access', '#828282'], ['Recreation Area', '#894444']], '#343434'),
-        'line-width': CPWTYPE([['Fishing Access', 1.7], ['Recreation Area', 1.7]], 0.7), 'line-opacity': 0.8}}]},
-    regs: {arch: 'cpw', key: 'cpwtiles', raster: 'regs', attribution: 'Colorado Parks and Wildlife', icon: ['regs-end', REGS_END], layers: () => {
+    land: {from: LANDSRC.map(S => ({arch: S.arch, key: `${S.arch}tiles`, src: `pmo-${S.arch}`, raster: S.arch, attribution: S.attribution, minzoom: 0})), layers: landLayers},
+    regs: {from: [{arch: 'cpw', key: 'cpwtiles', src: 'pmo-regs', raster: 'regs', attribution: 'Colorado Parks and Wildlife'}], icon: ['regs-end', REGS_END], layers: () => {
       const area = sl => ({type: 'fill', 'source-layer': sl, minzoom: 7, paint: {'fill-color': '#d79e9e', 'fill-opacity': 0.9, 'fill-outline-color': ['step', ['zoom'], '#d79e9e', 9, '#828282']}});
       return [{id: 'regs-lake', ...area('regs_lakes')}, {id: 'regs-prop', ...area('regs_properties')},
         {id: 'regs-line', type: 'line', 'source-layer': 'regs_streams', minzoom: 7, layout: {'line-cap': 'round', 'line-join': 'round'},
@@ -3401,37 +3507,69 @@ function start() {
   };
   const ovlState = {};
   const loadImg = url => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
-  // swap the layer's picture for its vector layers, in the same place in the style
-  async function useOvl(k, a) {
-    const O = OVL[k], src = `pmo-${k}`;
+  // swap the layer's pictures for its vector layers, in the same place in the style
+  async function useOvl(k) {
+    const O = OVL[k];
     if (O.icon && !map.hasImage(O.icon[0])) map.addImage(O.icon[0], await loadImg(O.icon[1]));
     pmProtocol();
-    if (!map.getSource(src)) map.addSource(src, {type: 'vector', tiles: [`reelpm://${O.key}/{z}/{x}/{y}`], minzoom: a.minzoom, maxzoom: a.maxzoom, attribution: O.attribution});
-    SRC2KEY[src] = k;
+    for (const F of O.from) {
+      const a = tilesMeta.archives[F.arch];
+      if (!map.getSource(F.src)) map.addSource(F.src, {type: 'vector', tiles: [`reelpm://${F.key}/{z}/{x}/{y}`], minzoom: F.minzoom ?? a.minzoom, maxzoom: a.maxzoom, attribution: F.attribution});
+      SRC2KEY[F.src] = k;
+    }
     const ids = [];
     for (const L of O.layers()) {
       owner[L.id] = k; ids.push(L.id);
-      map.addLayer({...L, source: src, layout: {...(L.layout || {}), visibility: 'none'}}, O.raster);
+      map.addLayer({source: O.from[0].src, ...L, layout: {...(L.layout || {}), visibility: 'none'}}, O.from[0].raster);
     }
-    map.removeLayer(O.raster);
-    delete owner[O.raster];
+    for (const F of O.from) { map.removeLayer(F.raster); delete owner[F.raster]; }
     LAY[k].ids = ids;
-    for (const id of ids) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
   }
   function ensureOvl(k) {
-    if (!PM_OK || ovlState[k] || typeof map.getLayersOrder !== 'function') return;
+    if (ovlState[k] === 'live' && k === 'land') landPics();
+    if (ovlState[k]) return;
+    if (!PM_OK || typeof map.getLayersOrder !== 'function') { ovlState[k] = 'live'; if (k === 'land') landPics(); return; }
     ovlState[k] = 'pending';
     ovlWait[k] = true;
     for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'none');
-    pmOpen(OVL[k].arch).then(async ar => {
-      ovlState[k] = 'live';
-      if (ar && tilesMeta && map.getLayer(OVL[k].raster)) {
-        try { await useOvl(k, tilesMeta.archives[OVL[k].arch]); ovlState[k] = 'tiles'; } catch (e) { console.warn(`map tiles (${k}):`, e); }
+    Promise.all(OVL[k].from.map(F => pmOpen(F.arch))).then(async ars => {
+      let state = 'live';
+      if (ars.every(Boolean) && tilesMeta && OVL[k].from.every(F => map.getLayer(F.raster))) {
+        try { await useOvl(k); state = 'tiles'; } catch (e) { console.warn(`map tiles (${k}):`, e); }
       }
+      ovlState[k] = state;
       ovlWait[k] = false;
       for (const id of LAY[k].ids) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
+      if (k === 'land') { if (state === 'live') landPics(); syncUI(); }
       updateNotes();
     });
+  }
+
+  // ---------- the kinds of public land: a row each under the Public land checkbox, its swatch drawn as the map draws the land ----------
+  // the rows work only on the map tiles. BLM's and CPW's pictures can't be split, so without the tiles their own keys show instead
+  const landSplit = () => ovlState.land !== 'live';
+  function landPics() { ensureLegend('land'); ensureLegend('cpw'); }
+  const landTint = c => `linear-gradient(${hexA(c, LANDSTYLE.fill)},${hexA(c, LANDSTYLE.fill)}),#fff`;
+  function buildLandRows() {
+    const sw = $('[data-l="land"] ~ .mk'), three = ['fs', 'blm', 'swa'].map(id => hexA(LANDKINDS.find(k => k.id === id).color, 0.5));
+    if (sw) sw.style.background = `linear-gradient(90deg,${three.map((c, i) => `${c} ${i * 100 / 3}% ${(i + 1) * 100 / 3}%`).join()}),#fff`;
+    $('#landrows').replaceChildren(h('div', {class: 'wvl', role: 'group', 'aria-label': 'Public land'}, LANDKINDS.map(k =>
+      h('label', {class: 'wv'}, h('input', {type: 'checkbox', 'data-land': k.id}), h('i', {class: 'mk', style: `border:1.5px solid ${hexA(k.color, LANDSTYLE.line)};background:${landTint(k.color)}`}), h('span', {}, k.name)))),
+      h('p', {class: 'cap', id: 'landcap'}));
+  }
+  function syncLand() {
+    const split = landSplit(), some = split && !landAll(), main = $('[data-l="land"]');
+    for (const cb of $$('[data-land]')) { cb.checked = landPick.has(cb.dataset.land); cb.closest('.wv').classList.toggle('off', !cb.checked); }
+    main.indeterminate = !!st.l.land && some;
+    $('#landcount').textContent = isOn('land') && some ? ` ${landPick.size} of ${LANDKINDS.length}` : '';
+    $('#landrows').hidden = !split;
+    $('#landpics').hidden = split;
+    $('#landcap').textContent = [some ? 'Some public land is hidden.' : 'Blank land is private or usually closed to the public.', ...LANDKINDS.filter(k => k.note && landPick.has(k.id)).map(k => k.note)].join(' ');
+  }
+  // show the picked kinds: fill and outline together
+  function applyLand() {
+    for (const [id, S] of Object.entries(LANDLAYER)) if (map.getLayer(id)) map.setFilter(id, landFilter(S));
+    applyLayer('land');
   }
 
   // ---------- wildlife layers: each CPW layer loads statewide once, the first time it's picked, simplified to about 40 m ----------
@@ -3535,6 +3673,7 @@ function start() {
     }
     for (const cb of $$('[data-l]')) cb.checked = !!st.l[cb.dataset.l];
     for (const cb of $$('[data-wv]')) cb.checked = !!wv[cb.dataset.wv];
+    syncLand();
     for (const b of $$('[data-base]')) b.setAttribute('aria-checked', String(b.dataset.base === st.base));
     $('#namesw').hidden = st.base !== 'sat';
     $('#names').checked = st.names;
@@ -3654,7 +3793,7 @@ function start() {
     st.base = b;
     setNamesVis();
     map.setPaintProperty('hill', 'hillshade-exaggeration', HILL(b));
-    map.setPaintProperty('land', 'raster-opacity', LANDOP(b));
+    if (map.getLayer('land')) map.setPaintProperty('land', 'raster-opacity', LANDOP(b));
     if (map.getLayer('contour-line')) {
       const c = CONTOUR(b);
       map.setPaintProperty('contour-line', 'line-color', c.line);
@@ -3688,6 +3827,14 @@ function start() {
     wv[v.id] = cb.checked;
     wildErr(v.sp);
     applyWild(); updateNotes();
+  });
+  buildLandRows();
+  for (const cb of $$('[data-land]')) cb.addEventListener('change', () => {
+    if (cb.checked) landPick.add(cb.dataset.land); else landPick.delete(cb.dataset.land);
+    // the last one switched off turns the whole layer off, and the next time it comes on with all of them. The rows go away with it, so
+    // the keyboard moves to the layer's own checkbox
+    if (!landPick.size) { landPick = new Set(LANDKINDS.map(k => k.id)); st.l.land = false; $('[data-l="land"]').focus(); }
+    applyLand(); syncUI(); updateNotes();
   });
   // ---------- (i) buttons: what each layer shows, where it comes from, how fresh it is ----------
   const atlasLink = S => [`${S.short} ${S.atlas.name}`, S.atlas.url], ATLAS = atlasLink(RD.STATES.co);
@@ -3764,13 +3911,13 @@ function start() {
       src: [['National Interagency Fire Center open data', 'https://data-nifc.opendata.arcgis.com/']], feeds: [['Fire history service', FIRE_HIST], ['WFIGS perimeter service', FIRE_NEW]],
       upd: 'Current perimeters update during fire season. TopoTrout refreshes its copy daily.', note: 'For a few years after a fire, heavy rain on the burn can flush ash and debris into streams.',
       live: () => burns.length ? `${burns.length} fires on the map.${copyTxt('burns')}` : ''},
-    land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank. When you click federal land, the spot card adds its name, such as the national forest or wilderness, from TopoTrout's copy of USGS's PAD-US. Some federal land has no name listed. The name links to the land's page where there is one.",
-      src: [['BLM national SMA dataset', 'https://gbp-blm-egis.hub.arcgis.com/datasets/BLM-EGIS::blm-national-sma-surface-management-agency-area-polygons'], ['USGS PAD-US (names)', 'https://doi.org/10.5066/P96WBCHS']],
-      feeds: [['BLM SMA map service', SVC.sma], ['TopoTrout map tiles (names)', RD.url.TILES], ['PAD-US service (names, when TopoTrout\'s copy can\'t load)', SVC.padus]],
-      upd: 'Updated by BLM as land records change. TopoTrout refreshes its copy of the names every four weeks.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
-    cpw: {what: 'Colorado Parks and Wildlife properties open to the public: state wildlife areas, state parks, CPW fishing access areas and state trust land that CPW leases for access. When you click one, its name on the spot card links to its page where there is one.',
-      src: [ATLAS], feeds: [['CPW land access map service', SVC.land]], upd: 'Updated by CPW as properties change.',
-      note: "Each property has its own rules, and some close seasonally or need a license or pass."},
+    // one note for both sources: BLM's is national, CPW's is Colorado's
+    land: {what: "Land the public can use, with a color for each kind. National forest, BLM, national park and other federal land comes from BLM's national Surface Management Agency map. State parks, recreation areas, state wildlife areas, fishing accesses and the state trust land that Colorado Parks and Wildlife (CPW) leases come from CPW. Where a CPW property sits on federal land, the two colors mix. City and county land, tribal land, military land and state land CPW doesn't lease aren't colored. Click any spot to see what BLM's map says about it. On federal land the spot card adds a name, such as the national forest or wilderness, from TopoTrout's copy of USGS's PAD-US, though some federal land has no name listed. A name on the card links to the land's page where there is one.",
+      src: [['BLM national SMA dataset', 'https://gbp-blm-egis.hub.arcgis.com/datasets/BLM-EGIS::blm-national-sma-surface-management-agency-area-polygons'], [`${ATLAS[0]} (Colorado)`, ATLAS[1]], ['USGS PAD-US (names)', 'https://doi.org/10.5066/P96WBCHS']],
+      feeds: [['BLM SMA map service', SVC.sma], ['CPW land access map service', SVC.land], ['TopoTrout map tiles', RD.url.TILES], ['PAD-US service (names, when TopoTrout\'s copy can\'t load)', SVC.padus]],
+      upd: 'BLM updates its map as land records change, and CPW as its properties change. TopoTrout refreshes its copies of both weekly and its copy of the names every four weeks.',
+      note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing. Each property has its own rules, and some close seasonally or need a license or pass.",
+      live: () => landSplit() ? '' : "TopoTrout's copy didn't load, so the map shows BLM's and CPW's own pictures. They use the agencies' colors, include land that is closed to the public, and can't be switched one kind at a time."},
     mvum: {what: "Forest Service roads and the vehicles allowed on each one today, from Motor Vehicle Use Map (MVUM) data. The map applies today's date to each road's seasonal open dates.",
       src: [['Forest Service Motor Vehicle Use Maps', 'https://www.fs.usda.gov/r02/maps-guides/motor-vehicle-use-maps']], feeds: [['USFS MVUM map service', SVC.mvum]],
       upd: 'The Forest Service updates MVUMs about once a year.', note: "Roads that aren't on the MVUM are closed to public motor vehicles. Temporary closures for snow, fire or washouts aren't included, so check the forest's alerts."},
@@ -3838,7 +3985,7 @@ function start() {
   function infoKids(k) {
     // a layer drawn from Reel Estate's map tiles names them first among its feeds and says when its copy was made
     const I = INFO[k], T = tilesInfo(k), live = [I.live ? I.live() : '', T ? T.txt : ''].filter(Boolean).join(' ');
-    const feeds = T ? [T.feed, ...(I.feeds || [])] : I.feeds;
+    const feeds = T ? [T.feed, ...(I.feeds || []).filter(f => f[1] !== T.feed[1])] : I.feeds;
     return [h('p', {}, I.what),
       I.defs ? h('div', {class: 'defs'}, I.defs.map(([t, d]) => h('p', {}, h('b', {}, `${t}: `), d))) : null,
       I.src ? h('p', {}, h('b', {}, 'Source: '), infoList(I.src)) : null,
@@ -3851,7 +3998,7 @@ function start() {
   for (const cb of $$('[data-l]')) {
     const k = cb.dataset.l, lab = cb.closest('.it');
     if (!INFO[k] || !lab) continue;
-    const name = $('span', lab).textContent, box = h('div', {class: 'lyinfo', id: `about-${k}`, hidden: true});
+    const name = $('span', lab).firstChild.textContent, box = h('div', {class: 'lyinfo', id: `about-${k}`, hidden: true});
     const btn = h('button', {class: 'ib', type: 'button', 'aria-expanded': 'false', 'aria-controls': `about-${k}`, 'aria-label': `About ${name}`, title: 'About this data'},
       sv('svg', {viewBox: '0 0 20 20', 'aria-hidden': 'true'}, sv('circle', {cx: 10, cy: 10, r: 8.2, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6}),
         sv('circle', {cx: 10, cy: 6.3, r: 1.2, fill: 'currentColor'}), sv('path', {d: 'M10 9.2v5.6', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'round'})));
@@ -3954,7 +4101,7 @@ function start() {
         const k = cb.dataset.l, I = INFO[k], lab = cb.closest('label');
         if (!I || !lab) continue;
         const src = I.src || I.feeds;
-        rows.push(h('div', {class: 'lay'}, h('b', {}, $('span', lab).textContent),
+        rows.push(h('div', {class: 'lay'}, h('b', {}, $('span', lab).firstChild.textContent),
           src ? h('span', {class: 's'}, 'Source: ', ...infoList(src)) : null,
           I.upd ? h('span', {class: 's'}, I.upd) : null));
       }
@@ -3966,7 +4113,7 @@ function start() {
       h('h3', {}, 'Keep in mind'),
       h('ul', {},
         h('li', {}, 'Gauge, water temperature and snowpack readings are provisional. The agencies check and can revise them later.'),
-        h('li', {}, "Land status comes from the Bureau of Land Management's map, not a survey. Small private parcels can be missing, most state trust land is closed to the public unless CPW leases it, and private land needs the owner's permission. In Colorado that includes the streambed: where a stream runs through private land, wading or touching the bottom without permission is trespassing."),
+        h('li', {}, "Public land on the map comes from the Bureau of Land Management's and Colorado Parks and Wildlife's maps, not a survey. It colors land the public can use; city and county, tribal, military and most state land is left blank, like private land. Small private parcels inside public land can be missing, most state trust land is closed to the public unless CPW leases it, and private land needs the owner's permission. In Colorado that includes the streambed: where a stream runs through private land, wading or touching the bottom without permission is trespassing."),
         h('li', {}, 'Many CPW properties come with their own rules, such as walk-in access only, fishing only or set seasons. Check them before you go.'),
         h('li', {}, "Colorado Parks and Wildlife's printed regulations and closure notices are what count. The map can lag behind them."),
         h('li', {}, "Elevations aren't surveyed, and forecasts are the National Weather Service's, for the point you click."),
@@ -3989,7 +4136,7 @@ function start() {
       h('ul', {},
         h('li', {}, `${HUNT ? 'Fishing, access and wildlife layers' : 'Fishing and access layers'}: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.`),
         h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
-        h('li', {}, 'Land status: BLM Surface Management Agency data.'),
+        h('li', {}, 'Public land: federal land and the land status on the spot card from Bureau of Land Management Surface Management Agency data; state parks, wildlife areas, fishing accesses and leased trust land from Colorado Parks and Wildlife. TopoTrout’s copy simplifies BLM’s boundaries to about 2 m. Neither is a legal document or a land survey.'),
         h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS'), '. The spot card reads them from TopoTrout’s copy on its map tiles site. A name there links to the land’s page where there is one. Links for wilderness go to wilderness.net.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
@@ -4550,7 +4697,9 @@ function start() {
     if (PRIVATE.has(code)) { el.replaceChildren(...line('bad', 'Private land', `Private ${ON_BLM}. Ask the owner first.`)); return; }
     if (code === 'BIA') { el.replaceChildren(...line('warn', 'Tribal land', `Tribal ${ON_BLM}. Tribal permits and rules apply.`)); return; }
     const [agency, tone] = AG[code] || [code, 'warn'];
-    el.replaceChildren(...line(tone, 'Public land', `${agency}, ${ON_BLM}`, code === 'ST' || code === 'STATE' ? 'Most state trust land is closed to the public unless CPW leases it.' : ''));
+    // state land that isn't a CPW property is mostly closed, so it isn't called public
+    const state = code === 'ST' || code === 'STATE';
+    el.replaceChildren(...line(tone, state ? 'State land' : 'Public land', `${agency}, ${ON_BLM}`, state ? 'Most state trust land is closed to the public unless CPW leases it.' : ''));
     return code;
   }
   // the units' names on a federal land row, once they are looked up, each linked to its page if the state's table has one. Only the line
@@ -4984,6 +5133,7 @@ function start() {
     const on = Object.keys(LAY).filter(isOn), wild = WVAR.filter(v => isOn(v.sp) && wv[v.id]).map(v => v.id);
     let s = `#${r(z, 2)}/${r(c.lat, 5)}/${r(c.lng, 5)}${turn || tilt ? `/${r(turn, 1)}/${r(tilt, 0)}` : ''}&on=${on.join(',') || 'none'}`;
     if (wild.length) s += `&wild=${wild.join(',')}`;
+    if (isOn('land') && landSplit() && !landAll()) s += `&land=${LANDKINDS.filter(k => landPick.has(k.id)).map(k => k.id).join(',')}`;
     if (st.base === 'sat') s += `&base=sat${st.names ? '' : '&names=off'}`;
     if (lastLL && inCO(lastLL.lng, lastLL.lat)) s += `&pin=${r(lastLL.lat, 5)},${r(lastLL.lng, 5)}${cardOf && isOn(owner[cardOf]) ? `&card=${cardOf}` : ''}`;
     return `${DEV ? 'https://dev.topotrout.com/' : 'https://topotrout.com/'}${HUNT ? 'hunt' : ''}${s}`;
@@ -5006,6 +5156,7 @@ function start() {
   // switch on what the link had on, the way its checkboxes would, then open its spot
   function followLink() {
     for (const v of WVAR) if (link.on.includes(v.sp)) { wvSet.add(v.sp); wv[v.id] = link.wild.includes(v.id); }
+    landPick = new Set(link.land);
     for (const k of link.on) { const cb = $(`[data-l="${k}"]`); if (!(cb && cb.disabled)) { st.l[k] = true; applyLayer(k); } }
     syncUI(); updateNotes();
     if (link.pin) {

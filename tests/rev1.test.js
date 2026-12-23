@@ -153,7 +153,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
   await test('panel: property lines and owners are gone, and the access section keeps its other layers', async () => {
     ok(!(await page.$('[data-l="parcels"]')) && !(await page.$('[data-key="parcels"]')) && !(await page.$('button[aria-controls="about-parcels"]')), 'parcel layer still in the panel');
     const access = await page.$$eval('#gb-access [data-l]', l => l.map(x => x.dataset.l));
-    ok(access.join(',') === 'closures,land,cpw,mvum,trails,rec', access.join(','));
+    ok(access.join(',') === 'closures,land,mvum,trails,rec', access.join(','));
     const style = await page.evaluate(() => [Object.keys(window.__map.style.sources).filter(k => /parcel/.test(k)), window.__map.style.layers.map(l => l.id).filter(k => /parcel/.test(k))]);
     ok(!style[0].length && !style[1].length, 'parcels in the map style: ' + JSON.stringify(style));
     ok(!/county assessors/i.test(await text(page, '.src')), 'footer still credits county assessors');
@@ -229,7 +229,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     ok(t === `Public land\nBureau of Land Management, ${ON_BLM}`, JSON.stringify(t));
     ok(await dot(page) === 'ok', 'green dot');
     t = await clickSpot(page, SPOTS.trust);
-    ok(t === `Public land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, JSON.stringify(t));
+    ok(t === `State land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, JSON.stringify(t));
     ok(await dot(page) === 'warn', 'amber dot for state land');
     t = await clickSpot(page, SPOTS.tribal);
     ok(t === `Tribal land\nTribal ${ON_BLM}. Tribal permits and rules apply.`, JSON.stringify(t));
@@ -253,7 +253,7 @@ const dot = page => page.$eval('#r-land .dot', d => ['ok', 'warn', 'bad'].find(c
     await is('borIn', `Public land\nBureau of Reclamation, ${ON_BLM}`, 'ok');
     await is('privIn', `Private land\nPrivate ${ON_BLM}. Ask the owner first.`, 'bad');
     await is('undetIn', `Private land\nNo public agency ${ON_BLM}, so treat it as private.`, 'bad');
-    await is('stateIn', `Public land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, 'warn');
+    await is('stateIn', `State land\nState of Colorado, ${ON_BLM}\nMost state trust land is closed to the public unless CPW leases it.`, 'warn');
     await is('cpwIn', `Public access\nColorado Parks and Wildlife: Forest Lakes SWA\n${CPW_RULES}`, 'ok');
     // no unit in the tile, and no tile at all, both mean no name
     const n = log.tiles.length;

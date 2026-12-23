@@ -122,7 +122,7 @@ const section = (page, id) => page.evaluate(id => { const h = document.getElemen
     ok(/TopoTrout is a personal project and is not affiliated with or endorsed by any of these agencies\.$/.test(all), all.slice(-200));
     ok(/In Colorado that includes the streambed: where a stream runs through private land, wading or touching the bottom without permission is trespassing\./.test(all), 'streambed line');
     ok(/Many CPW properties come with their own rules, such as walk-in access only, fishing only or set seasons\. Check them before you go\./.test(all), 'CPW rules line');
-    for (const re of [/readings are provisional/, /Land status comes from the Bureau of Land Management's map, not a survey/, /printed regulations and closure notices are what count/, /Don't rely on the map for navigation or safety\./]) ok(re.test(all), re);
+    for (const re of [/readings are provisional/, /Public land on the map comes from the Bureau of Land Management's and Colorado Parks and Wildlife's maps, not a survey/, /printed regulations and closure notices are what count/, /Don't rely on the map for navigation or safety\./]) ok(re.test(all), re);
     ok(!/Reel[\s-]?Estate/i.test(all), 'About says Reel Estate');
     await A.page.keyboard.press('Escape');
   });
