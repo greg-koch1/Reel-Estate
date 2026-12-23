@@ -122,7 +122,7 @@ function ageFirst(body, hours) {
     const n = await A.page.$$eval('#panel .ib[aria-controls^="about-"]', b => b.length);
     const lays = await A.page.$$eval('#about .lay', l => l.map(x => x.innerText));
     // every layer with an (i) button, plus the rivers checkbox above the sections, which has none and comes first
-    ok(n > 20 && lays.length === n + 1 && /^Rivers, creeks and lakes/.test(lays[0]), `${lays.length} layers listed, ${n} (i) buttons; first ${lays[0]}`);
+    ok(n === 20 && lays.length === n + 1 && /^Rivers, creeks and lakes/.test(lays[0]), `${lays.length} layers listed, ${n} (i) buttons; first ${lays[0]}`);
     ok(lays.every(x => /Source: /.test(x)), 'a layer without a source: ' + lays.find(x => !/Source: /.test(x)));
     const groups = await A.page.$$eval('#about h4', h => h.map(x => x.textContent));
     const panel = await A.page.$$eval('#panel .gname', g => g.map(x => x.textContent));
@@ -132,11 +132,14 @@ function ageFirst(body, hours) {
     const t = await about(A.page);
     for (const re of [/Topo: USGS The National Map/, /Satellite: USDA NAIP aerial imagery \(1 m, taken 2017–2021\)/, /3DEP, SRTM and GMTED2010 courtesy of the U\.S\. Geological Survey, and ETOPO1 courtesy of NOAA/,
       /We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services \(GIBS\)/, /Colorado Parks and Wildlife\. CPW says its maps are a product and property of CPW/,
-      /Land status: BLM Surface Management Agency data\./, /The Place, road and lake names checkbox under Satellite turns the names off/, /readings are provisional/, /Land status comes from the Bureau of Land Management's map, not a survey/, /printed regulations and closure notices are what count/,
+      /Public land: federal land and the land status on the spot card from Bureau of Land Management Surface Management Agency data; state parks, wildlife areas, fishing accesses and leased trust land from Colorado Parks and Wildlife\./, /The Place, road and lake names checkbox under Satellite turns the names off/, /readings are provisional/, /Public land on the map comes from the Bureau of Land Management's and Colorado Parks and Wildlife's maps, not a survey/, /city and county, tribal, military and most state land is left blank/, /printed regulations and closure notices are what count/,
       /not affiliated with or endorsed by/]) ok(re.test(t), re);
     ok(!/Esri/.test(t), 'mentions Esri');
-    // the page draws BLM's own map, not the tiles site's simplified copy
-    ok(!/simplif/.test(t), 'says the land boundaries are simplified');
+    // the page draws the tiles site's copy of BLM's map, and BLM asks for changes to be described
+    ok(/TopoTrout’s copy simplifies BLM’s boundaries to about 2 m\. Neither is a legal document or a land survey\./.test(t), 'how the copy differs from BLM\'s map');
+    // one layer, named without its "5 of 7", with both sources
+    const land = await A.page.$$eval('#about .lay', l => l.map(x => x.innerText).filter(x => /^(Public land|CPW wildlife areas)/.test(x)));
+    ok(land.length === 1 && /^Public land\n/.test(land[0]) && /BLM national SMA dataset · CPW Fishing Atlas \(Colorado\)/.test(land[0]), JSON.stringify(land));
     const links = await A.page.$$eval('#about a', a => a.filter(x => x.target !== '_blank' || !/noopener/.test(x.rel)).length);
     ok(!links, `${links} links without target _blank and rel noopener`);
   });

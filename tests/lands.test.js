@@ -291,7 +291,7 @@ const cardOpen = page => page.$eval('#insp', e => !e.hidden);
   await test('switching the base map and a layer after a search still works', async () => {
     await search(page, 'rawah');
     for (const b of ['sat', 'topo']) { await page.evaluate(b => document.querySelector(`[data-base="${b}"]`).click(), b); await page.waitForTimeout(150); }
-    await page.evaluate(() => document.querySelector('[data-l="cpw"]').click());
+    await page.evaluate(() => document.querySelector('[data-l="land"]').click());
     await page.waitForTimeout(150);
     ok(!A.errors.length, A.errors.join(' | '));
   });
