@@ -2901,7 +2901,7 @@ function start() {
     ntemp: {type: 'geojson', data: EMPTY, attribution: 'USFS NorWeST stream temperatures'},
     slope: {type: 'geojson', data: EMPTY, attribution: 'USGS NHDPlus High Resolution'},
     mvum: {type: 'geojson', data: EMPTY, attribution: 'USFS Motor Vehicle Use Map'},
-    rec: {type: 'geojson', data: EMPTY, attribution: 'USFS recreation sites, CPW campgrounds'},
+    rec: {type: 'geojson', data: EMPTY, attribution: 'USFS recreation sites, USGS trailheads, CPW campgrounds'},
     snotel: {type: 'geojson', data: EMPTY, attribution: 'USDA NRCS SNOTEL'},
     cutt: {type: 'geojson', data: EMPTY, attribution: 'Colorado Parks and Wildlife'},
     cutt2: {type: 'geojson', data: EMPTY},
@@ -2985,7 +2985,8 @@ function start() {
       layout: {...vis(`b-place${r}`), 'text-field': ['get', 'n'], 'text-font': ['Open Sans Semibold'], 'text-size': size, 'text-max-width': 8,
         ...(r === 1 ? {'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 0.45, 'text-justify': 'auto'} : {})},
       paint: {'text-color': r > 3 ? '#4a3418' : '#1d2622', 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
-    ...TRAILS.map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 360, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK, 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
+    // a name every 240 px where there's room: further apart, a trail's only place for one is often under a trailhead's or campground's icon
+    ...TRAILS.map(k => ({id: `t-${k}-label`, type: 'symbol', source: `t-${k}`, minzoom: 12.5, layout: {...vis(`t-${k}-label`), 'symbol-placement': 'line', 'symbol-spacing': 240, 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': TRAILINK, 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}})),
     {id: 'gold-label', type: 'symbol', source: 'gold', minzoom: 9, layout: {...vis('gold-label'), 'symbol-placement': 'line', 'symbol-spacing': 420, 'text-field': 'Gold Medal', 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': '#4a3700', 'text-halo-color': '#fff3c4', 'text-halo-width': 1.6}},
     {id: 'clos-label', type: 'symbol', source: 'closures', minzoom: 9, filter: ['==', ['get', 'g'], 'l'], layout: {...vis('clos-label'), 'symbol-placement': 'line', 'symbol-spacing': 380, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 11}, paint: {'text-color': ['match', ['get', 'c'], 'm', '#8a1c14', '#6b4300'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.7}},
     {id: 'wild-label', type: 'symbol', source: 'wild', minzoom: 10, layout: {visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 460, 'text-field': ['get', 'lbl'], 'text-font': ['Open Sans Semibold'], 'text-size': 10.5, 'text-max-angle': 30}, paint: {'text-color': ['get', 'tc'], 'text-halo-color': '#ffffff', 'text-halo-width': 1.6}},
