@@ -2,6 +2,7 @@
 // answers from every service, plus a check of the GitHub workflow that runs the build. SITE defaults to the repository root (this folder's parent).
 const fs = require('fs'), path = require('path'), os = require('os');
 const {execFileSync} = require('child_process');
+const {pathToFileURL} = require('url');
 const {make, service} = require('./fixtures/services.js');
 const SITE = process.env.SITE || path.join(__dirname, '..');
 const HTML = fs.readFileSync(path.join(SITE, 'index.html'), 'utf8');
@@ -491,7 +492,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
   });
   await test('build from the command line: with every service out of reach it still finishes and says what is missing', async () => {
     const o = path.join(tmp, 'cli');
-    const txt = execFileSync('node', [path.join(SITE, 'build', 'build.mjs'), '--out', o, '--site', 'https://unreachable.invalid/'], {encoding: 'utf8', timeout: 120000});
+    const txt = execFileSync('node', ['--import', pathToFileURL(path.join(__dirname, 'fixtures', 'no-network.mjs')).href, path.join(SITE, 'build', 'build.mjs'), '--out', o, '--site', 'https://unreachable.invalid/'], {encoding: 'utf8', timeout: 120000});
     const st = read(o, 'status');
     ok([...HOURLY, ...DAILY].every(n => st.sets[n].state === 'missing') && /gauges +missing/.test(txt), txt);
   });
