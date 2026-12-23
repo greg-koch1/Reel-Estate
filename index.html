@@ -1293,8 +1293,9 @@ var ReelData = (function () {
   // how specific a unit is, for naming the one that says most where several overlap: a CPW property, wilderness, a park or monument, a
   // conservation area, a refuge, a forest or grassland. A river's corridor comes last, as it can take in private land
   const landRank = o => !o.f ? 0 : o.d === 'WA' || o.d === 'WSA' ? 1 : o.d === 'NCA' && o.f === 'Designation' ? 3 : o.d === 'NWR' ? 4 : o.d === 'NF' || o.d === 'NG' ? 5 : o.d === 'WSR' ? 6 : 2;
-  // The units the spot card asks about under a click: search's, plus land that has only its owner's office or purpose for a name, which are
-  // BLM's field offices (PUB), fish hatcheries (FOTH) and military bases (MIL)
+  // The units the spot card can name under a click: search's, plus land that has only its owner's office or purpose for a name, which are
+  // BLM's field offices (PUB), fish hatcheries (FOTH) and military bases (MIL). The fedland map tiles hold these records, so a change here
+  // needs the same change to PADUS_SPOT in the reel-estate-tiles repository
   const PADUS_SPOT = `(${PADUS_WHERE}) OR (FeatClass='Fee' AND ((Mang_Name='BLM' AND Des_Tp='PUB') OR (Mang_Name='FWS' AND Des_Tp='FOTH'))) OR (FeatClass='Proclamation' AND Mang_Name='DOD' AND Des_Tp='MIL')`;
   // the federal agencies whose land PAD-US can name, by the codes BLM's land status map and PAD-US use for them
   const FEDCODE = {USFS: 'USFS', BLM: 'BLM', NPS: 'NPS', FWS: 'FWS', USFW: 'FWS', BOR: 'USBR', USBR: 'USBR', DOD: 'DOD'};
@@ -1313,6 +1314,11 @@ var ReelData = (function () {
     us.sort((a, b) => landRank(a) - landRank(b) || (a.q < b.q ? -1 : a.q > b.q ? 1 : 0));
     us = us.filter((u, i) => us.findIndex(o => o.q === u.q) === i);
     return us.filter(u => !us.some(o => u.q.startsWith(`${o.q} `))).map(u => u.n);
+  }
+  // PAD-US's records at a spot (pm.spot's answer) from the fedland archive's tile there, for spotLand; buf is null where the archive has no tile
+  function unitsAt(buf, at) {
+    const L = buf && pm.decode(buf, 'fedland')[0];
+    return L ? L.features.filter(f => f.type === 3 && pm.covers(f.geom, at.u * L.extent, at.v * L.extent)).map(f => f.props) : [];
   }
   // the page of a federal land in a state (its key in STATES), null when the state's table has none
   const linkMaps = new Map();
@@ -2150,7 +2156,30 @@ var ReelData = (function () {
       }
       return encode([{...L, features}]);
     }
-    return {tileId, header, directory, archive, decode, encode, pick};
+    // where a point falls: its tile at a zoom, and how far across and down that tile, from 0 to 1
+    function spot(lng, lat, z) {
+      const n = 2 ** z, sin = Math.sin(lat * Math.PI / 180), fx = (lng + 180) / 360 * n, fy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n;
+      const x = Math.min(n - 1, Math.max(0, Math.floor(fx))), y = Math.min(n - 1, Math.max(0, Math.floor(fy)));
+      return {z, x, y, u: fx - x, v: fy - y};
+    }
+    // whether a polygon, as decode's command words, covers a point in tile units: inside an odd number of its rings, so a hole is outside
+    // it, and land inside a hole or in another of its parts is in it
+    function covers(geom, px, py) {
+      let c = false, x = 0, y = 0, x0 = 0, y0 = 0;
+      const side = (ax, ay, bx, by) => { if ((ay > py) !== (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax) c = !c; };
+      for (let i = 0; i < geom.length;) {
+        const w = geom[i++], op = w & 7;
+        if (op === 7) { side(x, y, x0, y0); continue; }
+        if (op !== 1 && op !== 2) throw new Error(`tile geometry command ${op}`);
+        for (let k = w >> 3; k > 0; k--) {
+          const nx = x + zz(geom[i++]), ny = y + zz(geom[i++]);
+          if (op === 1) { x0 = nx; y0 = ny; } else side(x, y, nx, ny);
+          x = nx; y = ny;
+        }
+      }
+      return c;
+    }
+    return {tileId, header, directory, archive, decode, encode, pick, spot, covers};
   })();
 
   return {V, io, table, rows, read, pm, FRESH_READ,
@@ -2158,7 +2187,7 @@ var ReelData = (function () {
     util: {pad2, safeUrl, bboxOf, yes, titleCase, capsFix, cleanTxt, fixCase, lc, envQ, isoZ, denverStamp, denverDay, dwrTime, trendOf, ANSORDER, ansCode, QBAD},
     gaugeList, gaugeNames, gaugeTemps, statsWanted, fetchStats, applyStats, gaugeTrends, nwps, gauges,
     gold, spots, snotel, rec, burns, cutt, closures, ans, STATES, inState, stateAt, regKey, cpwRules, regs, placeList, gnisQ, names,
-    PADUS_WHERE, PADUS_SPOT, spotLand, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
+    PADUS_WHERE, PADUS_SPOT, spotLand, unitsAt, landUrl, CPWLAND_WHERE, CPWKIND, whenBusy, landNorm, landName, landKind, landRank, lands, padusVersion, landOutline,
     geo: {hav, inPoly, ringsOf, inRings, lakeMiddle, streamPoints, ringIndex, ringsBox},
     match: {LONGW, CPWABBR, nameWords, dropNo, keysOf, prep, queryForms, prepQuery, anyOrder, keyRank, rankOf, within, inside, holds, goesOn, oneOff, typoWord, typoOf, TYPO},
     landRec, landId, landIndex, fedUnit, cpwUnit, nameLand, waterPoints, unitFinder, WATERLISTS, waterList, packParts, unpackParts, waters,
@@ -3608,10 +3637,10 @@ function start() {
       src: [['National Interagency Fire Center open data', 'https://data-nifc.opendata.arcgis.com/']], feeds: [['Fire history service', FIRE_HIST], ['WFIGS perimeter service', FIRE_NEW]],
       upd: 'Current perimeters update during fire season. TopoTrout refreshes its copy daily.', note: 'For a few years after a fire, heavy rain on the burn can flush ash and debris into streams.',
       live: () => burns.length ? `${burns.length} fires on the map.${copyTxt('burns')}` : ''},
-    land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank. When you click federal land, the spot card adds its name, such as the national forest or wilderness, from USGS's PAD-US. Some federal land has no name listed. The name links to the land's page where there is one.",
+    land: {what: "Which agency manages the land surface (Forest Service, BLM, Park Service, state agencies and others), from the BLM's national Surface Management Agency map. Private land is left blank. When you click federal land, the spot card adds its name, such as the national forest or wilderness, from TopoTrout's copy of USGS's PAD-US. Some federal land has no name listed. The name links to the land's page where there is one.",
       src: [['BLM national SMA dataset', 'https://gbp-blm-egis.hub.arcgis.com/datasets/BLM-EGIS::blm-national-sma-surface-management-agency-area-polygons'], ['USGS PAD-US (names)', 'https://doi.org/10.5066/P96WBCHS']],
-      feeds: [['BLM SMA map service', SVC.sma], ['PAD-US service (names)', SVC.padus]],
-      upd: 'Updated by BLM as land records change.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
+      feeds: [['BLM SMA map service', SVC.sma], ['TopoTrout map tiles (names)', RD.url.TILES], ['PAD-US service (names, when TopoTrout\'s copy can\'t load)', SVC.padus]],
+      upd: 'Updated by BLM as land records change. TopoTrout refreshes its copy of the names every four weeks.', note: "It's a guide, not a survey or an ownership record. Small private inholdings can be missing, and most state trust land is closed to the public unless CPW leases it."},
     cpw: {what: 'Colorado Parks and Wildlife properties open to the public: state wildlife areas, state parks, CPW fishing access areas and state trust land that CPW leases for access. When you click one, its name on the spot card links to its page where there is one.',
       src: [ATLAS], feeds: [['CPW land access map service', SVC.land]], upd: 'Updated by CPW as properties change.',
       note: "Each property has its own rules, and some close seasonally or need a license or pass."},
@@ -3836,7 +3865,7 @@ function start() {
         h('li', {}, `${HUNT ? 'Fishing, access and wildlife layers' : 'Fishing and access layers'}: Colorado Parks and Wildlife. CPW says its maps are a product and property of CPW, to be interpreted with care; they don’t replace field studies or the regulations.`),
         h('li', {}, 'Stream gauges: U.S. Geological Survey and the Colorado Division of Water Resources. River forecasts: NOAA’s National Water Prediction Service. Snowpack: USDA NRCS SNOTEL.'),
         h('li', {}, 'Land status: BLM Surface Management Agency data.'),
-        h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS'), '. On the spot card, a name links to the land’s page where there is one. Links for wilderness go to wilderness.net.'),
+        h('li', {}, 'Federal land names in search and on the spot card: ', h('span', {'data-padus': 'cite'}, padusCite()), aLink('https://doi.org/10.5066/P96WBCHS', 'https://doi.org/10.5066/P96WBCHS'), '. The spot card reads them from TopoTrout’s copy on its map tiles site. A name there links to the land’s page where there is one. Links for wilderness go to wilderness.net.'),
         h('li', {}, 'Summer water temperature: the NorWeST stream temperature model, USDA Forest Service Rocky Mountain Research Station.'),
         h('li', {}, "We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS), for snow cover."),
         h('li', {}, 'Trails, forest roads and campgrounds: USDA Forest Service, National Park Service and USGS. Burn scars: National Interagency Fire Center.'),
@@ -4348,10 +4377,9 @@ function start() {
       .then(() => { if (t === tok && $('#i-elev').textContent === '…') $('#i-elev').textContent = 'Elevation n/a'; });
     if (out) return;
 
-    // BLM's map has no unit names, so USGS's PAD-US is asked for them at the same time. The row never waits for it, and without an answer
-    // (the service is down, busy or slow) it stays as BLM's map has it
-    const units = arc(`${SVC.padus}/0/query`, 8000, {where: RD.PADUS_SPOT, geometry: JSON.stringify({x: +ll.lng.toFixed(6), y: +ll.lat.toFixed(6), spatialReference: {wkid: 4326}}), geometryType: 'esriGeometryPoint',
-      inSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: 'FeatClass,Mang_Name,Des_Tp,Unit_Nm', returnGeometry: 'false', f: 'geojson'}).then(j => (j.features || []).map(f => f.properties), () => []);
+    // BLM's map has no unit names, so they are looked up at the same time. The row never waits for them, and without an answer it stays as
+    // BLM's map has it
+    const units = fedUnits(ll, () => t === tok);
     Promise.allSettled([
       arc(qUrl(`${SVC.sma}/1`, ll, 0, 'ADMIN_AGENCY_CODE', false)),
       arc(qUrl(`${SVC.land}/0`, ll, 0, 'PropName,CPW_URL', false))
@@ -4359,6 +4387,20 @@ function start() {
       const code = t === tok && renderLand(a, b);
       if (code) units.then(recs => { if (t === tok) nameLandRow(code, recs, RD.stateAt(ll.lng, ll.lat)); });
     });
+  }
+  // PAD-US's records at a spot, from Reel Estate's own map tiles. USGS's service limits everyone's questions together, so it is asked, once,
+  // only when the tiles can't be read and the spot is still the one on the card (on). A tile without a unit there is an answer: no name
+  async function fedUnits(ll, on) {
+    try {
+      const ar = await pmOpen('fedland');
+      if (!ar) throw new Error("the fedland map tiles can't be opened");
+      const at = RD.pm.spot(ll.lng, ll.lat, (await ar.head()).maxzoom);
+      return RD.unitsAt(await pmTile('fedland', at.z, at.x, at.y), at);
+    } catch (e) {
+      if (!on()) return [];
+      return arc(`${SVC.padus}/0/query`, 8000, {where: RD.PADUS_SPOT, geometry: JSON.stringify({x: +ll.lng.toFixed(6), y: +ll.lat.toFixed(6), spatialReference: {wkid: 4326}}), geometryType: 'esriGeometryPoint',
+        inSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: 'FeatClass,Mang_Name,Des_Tp,Unit_Nm', returnGeometry: 'false', f: 'geojson'}).then(j => (j.features || []).map(f => f.properties), () => []);
+    }
   }
   // public or private, and for public land the agency, always worded as what the agencies' maps show rather than a ruling. A CPW property
   // (a state wildlife area, a state park, a fishing easement or lease on private land, leased state trust land) is open to the public
@@ -4386,7 +4428,7 @@ function start() {
     el.replaceChildren(...line(tone, 'Public land', `${agency}, ${ON_BLM}`, code === 'ST' || code === 'STATE' ? 'Most state trust land is closed to the public unless CPW leases it.' : ''));
     return code;
   }
-  // the units' names on a federal land row, once PAD-US has answered, each linked to its page if the state's table has one. Only the line
+  // the units' names on a federal land row, once they are looked up, each linked to its page if the state's table has one. Only the line
   // under the heading changes
   function nameLandRow(code, recs, state) {
     const names = RD.spotLand(code, recs), s = names.length && $('#r-land .s');
