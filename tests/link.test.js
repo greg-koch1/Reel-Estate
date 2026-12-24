@@ -32,8 +32,7 @@ async function open(browser, hash = '', o = {}) {
     reqs.push(url);
     const file = (f, extra) => { if (!fs.existsSync(f) || !fs.statSync(f).isFile()) return route.fulfill({status: 404, body: ''});
       return route.fulfill({contentType: TYPES[path.extname(f)] || 'application/octet-stream', body: extra ? Buffer.concat([fs.readFileSync(f), Buffer.from(extra)]) : fs.readFileSync(f)}); };
-    // topotrout.com/hunt is the same page (published as hunt.html), with the Wildlife section
-    if (u.host === 'topotrout.com') return file(path.join(SITE, p === '/' || p === '/hunt' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
+    if (u.host === 'topotrout.com') return file(path.join(SITE, p === '/' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : null);
     if (/USGSTopo|USGSImageryOnly/.test(p)) return file(path.join(FIX, 'topo.png'));
     if (/USGSHydroCached/.test(p)) return file(path.join(FIX, 'hydro.png'));
     if (/\/export$/.test(p)) return o.noPictures ? route.fulfill({status: 500, body: ''}) : file(path.join(FIX, 'hydro.png'));
@@ -43,9 +42,7 @@ async function open(browser, hash = '', o = {}) {
     if (/\/query$/.test(p)) return route.fulfill({contentType: 'application/json', body: JSON.stringify({type: 'FeatureCollection', features: []})});
     return route.fulfill({status: 404, contentType: 'application/json', body: '{}'});
   });
-  // o.lands: where the page should end up when it sends itself on (an old link with wildlife goes to /hunt)
-  await page.goto('https://topotrout.com/' + hash, o.lands ? {waitUntil: 'commit'} : undefined);
-  if (o.lands) await page.waitForURL(o.lands, {timeout: 30000});
+  await page.goto('https://topotrout.com/' + hash);
   await page.waitForFunction(() => window.__map && window.__map.loaded !== undefined && window.__map.isStyleLoaded(), null, {timeout: 90000});
   await started(page);
   return {ctx, page, errors, reqs};
@@ -57,7 +54,7 @@ async function started(page) {
   if (await page.evaluate(() => window.__linkOn)) await page.waitForFunction(() => /&on=/.test(location.hash), null, {timeout: 30000});
 }
 const state = page => page.evaluate(() => { const m = window.__map, c = m.getCenter(); return {z: +m.getZoom().toFixed(2), lat: +c.lat.toFixed(4), lng: +c.lng.toFixed(4), turn: +m.getBearing().toFixed(1), tilt: Math.round(m.getPitch()),
-  on: [...document.querySelectorAll('[data-l]')].filter(x => x.checked).map(x => x.dataset.l).sort().join(), wild: [...document.querySelectorAll('[data-wv]')].filter(x => x.checked).map(x => +x.dataset.wv).sort((a, b) => a - b).join(),
+  on: [...document.querySelectorAll('[data-l]')].filter(x => x.checked).map(x => x.dataset.l).sort().join(),
   base: document.querySelector('[data-base][aria-checked="true"]').dataset.base, names: document.querySelector('#names').checked, card: document.querySelector('#insp').hidden ? null : document.querySelector('#i-ll').textContent,
   feat: document.querySelector('#i-feat').innerText.trim(), hash: location.hash, toast: (document.querySelector('.toast') || {}).innerText || ''}; });
 const tick = (page, k) => page.evaluate(k => document.querySelector(`[data-l="${k}"]`).click(), k);
@@ -78,25 +75,23 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     ok(/Link copied/.test(s.toast) && /same layers\.$/.test(s.toast.trim()), s.toast);
     await A.page.screenshot({path: path.join(__dirname, 'link-laptop.png')});
   });
-  // the wildlife layers are on topotrout.com/hunt, and a link copied there opens there
   let full;
-  const W = await open(browser, 'hunt' + BIG);
-  await test('on /hunt: layers, hidden sections, picked wildlife layers, Satellite without names, tilt and turn all go in the link', async () => {
-    for (const k of ['gauges', 'land', 'elk', 'gold']) await tick(W.page, k);
-    await W.page.evaluate(() => { document.querySelector('[data-wv="36"]').click(); document.querySelector('[data-g="fish"]').click(); document.querySelector('[data-base="sat"]').click(); document.querySelector('#names').click();
+  const W = await open(browser, BIG);
+  await test('layers, hidden sections, Satellite without names, tilt and turn all go in the link', async () => {
+    for (const k of ['gauges', 'land', 'gold']) await tick(W.page, k);
+    await W.page.evaluate(() => { document.querySelector('[data-g="fish"]').click(); document.querySelector('[data-base="sat"]').click(); document.querySelector('#names').click();
       window.__map.jumpTo({bearing: 30, pitch: 45}); window.__clip = null; });
     full = await copy(W.page);
     const q = new URLSearchParams(full.split('#')[1].split('&').slice(1).join('&')), on = q.get('on').split(',').sort().join();
-    ok(full.startsWith('https://topotrout.com/hunt#12.5/40.6281/-105.8045/30/45&on='), full);
-    ok(on === 'elk,gauges,hill,hydro,land', 'a layer in a switched-off section should stay out: ' + on);
-    ok(q.get('wild').split(',').includes('36') && q.get('wild').split(',').length === 2 && q.get('base') === 'sat' && q.get('names') === 'off' && !q.has('pin'), full);
+    ok(full.startsWith('https://topotrout.com/#12.5/40.6281/-105.8045/30/45&on='), full);
+    ok(on === 'gauges,hill,hydro,land', 'a layer in a switched-off section should stay out: ' + on);
+    ok(q.get('base') === 'sat' && q.get('names') === 'off' && !q.has('pin'), full);
   });
-  await test('opening that link brings all of it back, on /hunt', async () => {
+  await test('opening that link brings all of it back', async () => {
     const before = await state(W.page), B = await open(browser, hashOf(full)), s = await state(B.page);
-    ok(await B.page.evaluate(() => location.pathname) === '/hunt', 'not on /hunt');
-    for (const k of ['z', 'lat', 'lng', 'turn', 'tilt', 'wild', 'base', 'names']) ok(s[k] === before[k], `${k}: ${s[k]} not ${before[k]}`);
-    ok(s.on === 'elk,gauges,hill,hydro,land', s.on);
-    ok(await B.page.evaluate(() => ['gauges', 'land', 'hydro-nl', 'wild-hatch'].every(id => window.__map.getLayoutProperty(id, 'visibility') !== 'none') && window.__map.getLayoutProperty('gold', 'visibility') === 'none'), 'map layers');
+    for (const k of ['z', 'lat', 'lng', 'turn', 'tilt', 'base', 'names']) ok(s[k] === before[k], `${k}: ${s[k]} not ${before[k]}`);
+    ok(s.on === 'gauges,hill,hydro,land', s.on);
+    ok(await B.page.evaluate(() => ['gauges', 'land', 'hydro-nl'].every(id => window.__map.getLayoutProperty(id, 'visibility') !== 'none') && window.__map.getLayoutProperty('gold', 'visibility') === 'none'), 'map layers');
     ok(await B.page.evaluate(() => { const s = window.__map.getStyle().sources.gauges.data; return s && s.features.length > 3; }), 'gauges loaded');
     ok(s.hash === '#' + full.split('#')[1], 'the address should keep the whole link: ' + s.hash);
     ok(!B.errors.length, B.errors.join(' | '));
@@ -105,7 +100,7 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
   await test('a reload keeps the layers; moving the map shortens the address again', async () => {
     const B = await open(browser, hashOf(full));
     await B.page.reload(); await B.page.waitForFunction(() => window.__map && window.__map.isStyleLoaded(), null, {timeout: 90000}); await started(B.page);
-    ok((await state(B.page)).on === 'elk,gauges,hill,hydro,land', 'after a reload');
+    ok((await state(B.page)).on === 'gauges,hill,hydro,land', 'after a reload');
     await B.page.evaluate(() => window.__map.panBy([60, 0], {duration: 0})); await B.page.waitForTimeout(700);
     ok(!/&on=/.test((await state(B.page)).hash), (await state(B.page)).hash);
     await B.ctx.close();
@@ -126,22 +121,6 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
     await B.ctx.close();
   });
   await A.ctx.close(); await W.ctx.close();
-
-  await test('a link made with wildlife layers on before they moved to /hunt opens there, with them on', async () => {
-    const R = await open(browser, BIG + '&on=elk,hydro,hill,gauges&wild=36,44', {lands: /\/hunt#12\.5\/40\.6281\/-105\.8045&on=elk,hydro,hill,gauges&wild=36,44$/}), s = await state(R.page);
-    ok(s.on === 'elk,gauges,hill,hydro' && s.wild === '36,44', JSON.stringify([s.on, s.wild]));
-    ok(!R.errors.length, R.errors.join(' | '));
-    await R.ctx.close();
-  });
-  await test('without /hunt, a link has no wildlife to carry and nothing to switch on', async () => {
-    const P = await open(browser, BIG + '&on=hydro,hill,gauges&wild=36');
-    ok(await P.page.evaluate(() => location.pathname) === '/' && !(await P.page.$('[data-l="elk"], [data-wv]')), 'wildlife on the plain page');
-    await tick(P.page, 'land');
-    const u = await copy(P.page);
-    ok(u === 'https://topotrout.com/#12.5/40.6281/-105.8045&on=hill,hydro,gauges,land', u);
-    ok(!P.errors.length, P.errors.join(' | '));
-    await P.ctx.close();
-  });
 
   let gaugeUrl, at;
   await test('from a gauge card, the link marks the gauge, and opening it shows the same card', async () => {
@@ -215,7 +194,7 @@ const hashOf = u => u.slice('https://topotrout.com/'.length);
   await test('plain links, odd links and later links', async () => {
     const P = await open(browser, BIG), s = await state(P.page);
     ok(s.on === 'hill,hydro' && s.z === 12.5 && s.base === 'topo', 'a plain link changed: ' + JSON.stringify(s));
-    const O = await open(browser, '#12/40.6/-105.8&on=gauges,nosuch,constructor,__proto__&wild=abc&pin=51.5,-0.1&card=<b>x'), o = await state(O.page);
+    const O = await open(browser, '#12/40.6/-105.8&on=gauges,nosuch,constructor,__proto__&nosuch=abc&pin=51.5,-0.1&card=<b>x'), o = await state(O.page);
     ok(o.on === 'gauges' && o.card === null && !O.errors.length, JSON.stringify([o.on, o.card, O.errors]));
     const N = await open(browser, '#12/40.6/-105.8&on=none'); ok((await state(N.page)).on === '', 'none'); await N.ctx.close();
     // pasted into a page that is already open: only the part after the # changes
