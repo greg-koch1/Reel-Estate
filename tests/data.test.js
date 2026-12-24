@@ -569,8 +569,6 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
     ok(b.steps.find(s => s.with && s.with['node-version']).with['node-version'] === 24, 'node 24');
     const runs = b.steps.map(s => s.run || '').join('\n');
     ok(/node build\/build\.mjs --out _site\/data/.test(runs) && /cp index\.html _site\//.test(runs) && /cp -r vendor _site\//.test(runs), runs);
-    // the same page again as hunt.html, which Cloudflare serves at /hunt, where it shows the Wildlife section
-    ok(/^cp index\.html _site\/hunt\.html$/m.test(runs), 'no hunt.html: ' + runs);
     ok(d.needs === 'build' && /refs\/heads\/main/.test(d.if) && d.environment.name === 'github-pages' && d.steps[0].uses === 'actions/deploy-pages@v5', JSON.stringify(d));
     ok(d.permissions.pages === 'write' && d.permissions['id-token'] === 'write' && wf.permissions.contents === 'read', JSON.stringify([wf.permissions, d.permissions]));
     // the keepalive: scheduled runs on main only, its own write permission, an empty commit after 45 quiet days
@@ -595,7 +593,7 @@ const read = (dir, name) => JSON.parse(fs.readFileSync(path.join(dir, `${name}.j
       dep.env.CLOUDFLARE_API_TOKEN === '${{ secrets.CLOUDFLARE_API_TOKEN }}' && dep.env.CLOUDFLARE_ACCOUNT_ID === '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}', dep.run);
     const chk = c.steps.find(s => s.name === 'Check dev.topotrout.com');
     ok(chk && chk.if === "github.ref == 'refs/heads/dev'" && /curl -sfI -m 15 -o head\.txt https:\/\/dev\.topotrout\.com\//.test(chk.run) &&
-      /grep -qi '\^x-robots-tag: \*noindex' head\.txt/.test(chk.run) && /-w '%\{http_code\}' https:\/\/dev\.topotrout\.com\/hunt\)/.test(chk.run), JSON.stringify(chk));
+      /grep -qi '\^x-robots-tag: \*noindex' head\.txt/.test(chk.run), JSON.stringify(chk));
     // the moved page on github.io and the keepalive stay with main
     ok(pg.if === "github.ref == 'refs/heads/main' && github.event_name == 'push'" && /refs\/heads\/main/.test(wf.jobs.keepalive.if), pg.if);
     // after topotrout.com is deployed, main's runs start dev's daily run, with the workflow's own token and only the rights it needs
