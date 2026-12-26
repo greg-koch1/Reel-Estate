@@ -150,6 +150,9 @@ function share(page, ll, hex, r = 12, dx = 0) {
     return near / (d.length / 4);
   }, [ll, hex, r, dx]);
 }
+// the county's east edge: imagery just inside it, the Topo map just outside, though the tiles there hold both
+const EDGE = [COUNTY[2], 40.69], FAR = 'USGS imagery · 2017–2021 | Zoom in for the 2023 photos', BEYOND = 'Topo map | Aerial covers Larimer County only';
+const cutAtEdge = async (page, what) => { for (const [dx, w] of [[-14, what], [14, 'topo']]) { const s = await share(page, EDGE, COLOR[w], 6, dx); ok(s > 0.8, `${dx} px from the edge ${Math.round(s * 100)}% is the ${w} color`); } };
 const isColor = async (page, ll, what) => { const s = await share(page, ll, COLOR[what]); ok(s > 0.8, `${Math.round(s * 100)}% of the pixels are the ${what} color`); };
 // what the map draws, apart from the base imagery itself: each layer's visibility and the colors that depend on the base map
 const drawn = page => page.evaluate(() => {
@@ -171,7 +174,7 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     const b = await T.page.$$eval('[data-base]', bs => bs.map(x => `${x.textContent.trim()}:${x.getAttribute('aria-checked')}`));
     same(b, ['Topo:false', 'Satellite:true'], 'buttons');
     same(await shown(T.page), ['b-sat'], 'base layers');
-    ok(await T.page.evaluate(() => !window.__map.getLayer('b-aer-sat') && !window.__map.getLayer('b-aer-topo') && !document.querySelector('#aertag')), 'something of Aerial is on the page');
+    ok(await T.page.evaluate(() => !window.__map.getLayer('b-aer-sat') && !window.__map.getSource('aer-sat') && !document.querySelector('#aertag')), 'something of Aerial is on the page');
     await isColor(T.page, IN, 'sat');
     ok(!aerial(T.reqs).length, JSON.stringify(aerial(T.reqs)[0]));
   });
@@ -199,23 +202,29 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     ok(!aerial(reqs).length && await label(page) === null, 'aerial/ asked for, or the label is there');
     await go(page, IN, 13);
   });
-  await test('zoomed out: aerial.json, the outline and the footprints come once; USGS\'s imagery shows with no photo tiles', async () => {
+  await test('zoomed out: aerial.json, the outline and the footprints come once; USGS\'s imagery shows in the county only, over Topo, with no photo tiles', async () => {
     await pick(page, 'topo');
     const n = reqs.length;
     await pick(page, 'aerial');
-    await says(page, 'USGS imagery · 2017–2021');
+    await says(page, FAR);
     await go(page, [IN[0] + 0.01, IN[1]], 13); await go(page, IN, 14.9); await go(page, IN, 13);
     same(aerial(reqs).map(r => r.path.slice(8)), ['aerial.json', 'larimer.geojson', 'photos-larimer.geojson'], 'asked for');
-    ok(usgs(reqs.slice(n), 'USGSImageryOnly').length, 'no USGS imagery');
+    const pics = usgs(reqs.slice(n), 'USGSImageryOnly').map(r => r.path.split('/').slice(-3).map(Number));
+    ok(pics.length && pics.every(([z, y, x]) => x >= tx(COUNTY[0], z) && x <= tx(COUNTY[2], z) && y >= ty(COUNTY[3], z) && y <= ty(COUNTY[1], z)), 'USGS imagery asked for: ' + JSON.stringify(pics));
     await isColor(page, IN, 'sat');
-    await says(page, 'USGS imagery · 2017–2021');
+    await go(page, EDGE, 13);
+    await cutAtEdge(page, 'sat');
+    await go(page, EDGE, 10);
+    await isColor(page, OUT, 'topo');
+    await go(page, IN, 13);
+    await says(page, FAR);
   });
   await test('the county line is drawn over the imagery and land shading and under contours, labels and points', async () => {
     const at = [COUNTY[0], 40.69];
     ok(await share(page, at, '#ffe066', 4) > 0.1, 'no light line');
     ok(await share(page, at, '#14201b', 6) > 0.05, 'no dark casing');
     const o = await page.evaluate(() => window.__map.getLayersOrder()), i = id => o.indexOf(id);
-    ok(['b-aer-sat', 'b-aer-topo', 'b-aer-17', 'b-aer-18', 'b-aer-19', 'hill', 'b-roads', 'land', 'cpw', 'b-aer-case', 'b-aer-line', 'contour-line', 'contour-label', 'hydro', 'b-place1', 'gauges'].every((id, k, a) => i(id) >= 0 && (!k || i(id) > i(a[k - 1]))), o.join());
+    ok(['b-topo', 'b-aer-sat', 'b-aer-17', 'b-aer-18', 'b-aer-19', 'hill', 'b-roads', 'land', 'cpw', 'b-aer-case', 'b-aer-line', 'contour-line', 'contour-label', 'hydro', 'b-place1', 'gauges'].every((id, k, a) => i(id) >= 0 && (!k || i(id) > i(a[k - 1]))), o.join());
   });
   await test('from zoom 15.5 in the county: zoom 17 photos by 206 byte ranges, over the strip and beside it', async () => {
     const n = reqs.length;
@@ -224,6 +233,9 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     ok(photos(got, 17).length > 5 && got.every(r => r.range && r.status === 206), JSON.stringify(got.filter(r => r.status !== 206)[0] || got.length));
     ok(!photos(got, 18).length, 'zoom 18 asked for at zoom 16');
     await isColor(page, IN, 17);
+    await go(page, EDGE, 16);
+    await cutAtEdge(page, 17);
+    await go(page, IN, 16);
     ok(!usgs(reqs.slice(n), 'USGSImageryOnly').length, 'USGS imagery asked for too');
     ok(/USDA NAIP 2023/.test(await page.$eval('.maplibregl-ctrl-attrib', e => e.textContent)), 'no credit');
   });
@@ -248,15 +260,13 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     await isColor(page, [edge - 0.0006, 40.69], 17);
     ok(!D.errors.length && !D.warns.slice(w).filter(t => /aerial|tile/i.test(t)).length, [...D.errors, ...D.warns.slice(w)].join('\n'));
   });
-  await test('from zoom 15.5 outside the county: the Topo map, with no USGS imagery asked for', async () => {
+  await test('outside the county: the Topo map at every zoom, with no imagery asked for', async () => {
     const n = reqs.length;
     await go(page, OUT, 16);
     await isColor(page, OUT, 'topo');
-    await says(page, 'Topo map · outside the Aerial test area');
+    await says(page, BEYOND);
     ok(usgs(reqs.slice(n), 'USGSTopo').length && !usgs(reqs.slice(n), 'USGSImageryOnly').length && !photos(reqs.slice(n)).length, 'the wrong tiles were asked for');
-    await go(page, OUT, 13);
-    await says(page, 'USGS imagery · 2017–2021');
-    await isColor(page, OUT, 'sat');
+    for (const z of [14, 12]) { await go(page, OUT, z); await says(page, BEYOND); await isColor(page, OUT, 'topo'); }
   });
   await test('Aerial shows what Satellite shows: the same layers, colors, names switch and road labels, with names on and off', async () => {
     const look = async base => {
@@ -319,29 +329,29 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
 
   // ---------- when the files can't be read ----------
   const F = await open(browser, 'dev.topotrout.com', {saved: {base: 'aerial', view: {c: IN, z: 13}}, mode: 'no-json'});
-  const GONE = "USGS imagery · the 2023 test photos couldn't load";
-  // USGS's imagery at every zoom, the label that says so, and no line or photo layers
-  const usgsOnly = async () => {
+  const GONE = "Topo map · the Aerial photos couldn't load";
+  // the Topo map at every zoom, the label that says so, and no line or photo layers
+  const topoOnly = async () => {
     for (const z of [16, 13]) {
       await go(F.page, IN, z);
-      await isColor(F.page, IN, 'sat');
+      await isColor(F.page, IN, 'topo');
       await says(F.page, GONE);
     }
-    same(await shown(F.page), ['b-aer-sat'], 'layers');
+    same(await shown(F.page), ['b-topo'], 'layers');
     ok(!F.errors.length, F.errors.join('\n'));
   };
   // choosing Aerial again, once the files are in another state, tries them again
   const again = async mode => { F.srv.mode = mode; await pick(F.page, 'topo'); await pick(F.page, 'aerial'); };
-  await test('without aerial.json: USGS\'s imagery at every zoom and a label that says so, with no errors', async () => {
+  await test('without aerial.json: the Topo map at every zoom and a label that says so, with no errors', async () => {
     ok(!photos(F.reqs).length, 'archives asked for');
-    await usgsOnly();
+    await topoOnly();
   });
-  await test('without the outline: the same', async () => { await again('no-outline'); await usgsOnly(); });
+  await test('without the outline: the same', async () => { await again('no-outline'); await topoOnly(); });
   await test('from a tiles site that ignores byte ranges: the same, as soon as a photo is needed', async () => {
     await again('no-ranges');
     await go(F.page, IN, 16);
     ok(photos(F.reqs).length && photos(F.reqs).every(r => r.status === 200), 'no archive was tried');
-    await usgsOnly();
+    await topoOnly();
   });
   await test('without the footprints the photos still show; the label only leaves out the date. Choosing Aerial again got them back', async () => {
     await again('no-photos');

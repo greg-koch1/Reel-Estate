@@ -2861,9 +2861,10 @@ function start() {
   for (const id in REGLAY) owner[id] = 'regs';
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
   // Aerial's own layers (see "Aerial" below). aerState: '' (not chosen yet), 'pending', 'on', or 'off' (its files couldn't be read)
-  const SWITCH = 15.5, AER_Z = [17, 18, 19], AER_IDS = ['b-aer-sat', 'b-aer-topo', ...AER_Z.map(z => `b-aer-${z}`), 'b-aer-case', 'b-aer-line'];
+  const SWITCH = 15.5, AER_Z = [17, 18, 19], AER_IDS = ['b-aer-sat', ...AER_Z.map(z => `b-aer-${z}`), 'b-aer-case', 'b-aer-line'];
   let aerState = '';
-  const aerVis = id => st.base === 'aerial' && AER_IDS.includes(id) && (id !== 'b-aer-topo' || aerState !== 'off');
+  // Aerial lies on the Topo map, which is what shows outside its area
+  const aerVis = id => st.base === 'aerial' && (id === 'b-topo' || AER_IDS.includes(id));
   const baseVis = id => id === 'b-' + st.base || aerVis(id) || (isSat(st.base) && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
   const noNames = () => isSat(st.base) && !st.names;
@@ -3057,8 +3058,6 @@ function start() {
     {id: 'bg', type: 'background', paint: {'background-color': '#dfe6e2'}},
     {id: 'b-topo', type: 'raster', source: 'b-topo', layout: vis('b-topo')},
     {id: 'b-sat', type: 'raster', source: 'b-sat', layout: vis('b-sat')},
-    // Aerial: USGS's imagery zoomed out, and Topo close up, under the 2023 photos
-    ...(DEV ? [{id: 'b-aer-sat', type: 'raster', source: 'b-sat', maxzoom: SWITCH, layout: vis('b-aer-sat')}, {id: 'b-aer-topo', type: 'raster', source: 'b-topo', minzoom: SWITCH, layout: vis('b-aer-topo')}] : []),
     {id: 'hill', type: 'hillshade', source: 'hill', layout: vis('hill'), paint: {'hillshade-exaggeration': HILL(st.base), 'hillshade-shadow-color': '#33423c', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#33423c'}},
     {id: 'b-roads', type: 'raster', source: 'b-roads', layout: vis('b-roads')},
     {id: 'land', type: 'raster', source: 'land', layout: vis('land'), paint: {'raster-opacity': LANDOP(st.base)}},
@@ -3752,19 +3751,20 @@ function start() {
     syncUI(); save();
   }
   // ---------- Aerial: a test on dev.topotrout.com only ----------
-  // Zoomed out it is Satellite's USGS imagery. From zoom 15.5, where MapLibre starts asking a 256 px source for zoom 17, it is USDA's 2023
-  // photos of Larimer County over Topo: three archives, one per zoom, each on top of the one before. Zoom 17 covers the whole county, 18 and 19 only
-  // strips along the water, so a missing tile there lets 17 show through. The files are in aerial/ on tiles.topotrout.com, whatever TILES is
-  // (made and uploaded by aerial/ in the reel-estate-tiles repository), and nothing there is asked for until Aerial is chosen. When its
-  // files can't be read, Aerial is USGS's imagery at every zoom and its label says so
+  // The Topo map everywhere, with imagery only inside Larimer County, cut to the county's outline: zoomed out it is Satellite's USGS imagery,
+  // and from zoom 15.5, where MapLibre starts asking a 256 px source for zoom 17, USDA's 2023 photos. Those are three archives, one per
+  // zoom, each on top of the one before. Zoom 17 covers the whole county, 18 and 19 only strips along the water, so a missing tile there
+  // lets 17 show through. The files are in aerial/ on tiles.topotrout.com, whatever TILES is (made and uploaded by aerial/ in the
+  // reel-estate-tiles repository), and nothing there is asked for until Aerial is chosen. When they can't be read, Aerial is the Topo map
+  // alone and its label says so
   const AERIAL = 'https://tiles.topotrout.com/aerial/';
   let aer = null, aerReg = false, aerTag = null, aerSeq = 0;
   function aerFail(run, what, e) {
     if (run !== aer) return;
     console.warn(`Aerial (${what}):`, (e && e.message) || e);
     aerState = 'off';
-    for (const id of AER_IDS.slice(2)) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ['aer-edge', ...AER_Z.map(z => `aer-${z}`)]) if (map.getSource(id)) map.removeSource(id);
+    for (const id of AER_IDS) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ['aer-edge', 'aer-sat', ...AER_Z.map(z => `aer-${z}`)]) if (map.getSource(id)) map.removeSource(id);
     applyAerial();
   }
   // one zoom's archive; its first read proves byte ranges work
@@ -3783,28 +3783,54 @@ function start() {
     run.edge = edge;
     run.rings = edge.features.flatMap(f => ringsOf(f.geometry));
     if (!run.rings.length) throw new Error('the county has no outline');
+    run.merc = run.rings.map(r => r.map(([lng, lat]) => [(lng + 180) / 360, (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2]));
     run.shots = ((shots && shots.features) || []).map(f => {
       const b = bboxOf(f.geometry);
       return {rings: ringsOf(f.geometry), date: f.properties.date, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]};
     });
   }
-  // aerialtile://<z>/<x>/<y>: that zoom's archive has the picture as WebP, handed over as it is. MapLibre draws an empty answer as nothing
+  // how a tile sits on the county: true inside it, false outside, or, when the edge may cross it, the county's shape in the tile's 256 px
+  function aerCut(run, z, x, y) {
+    const n = 2 ** z, rings = run.merc.map(r => r.map(([u, v]) => [(u * n - x) * 256, (v * n - y) * 256]));
+    const near = (a, b) => Math.min(a[0], b[0]) <= 256 && Math.max(a[0], b[0]) >= 0 && Math.min(a[1], b[1]) <= 256 && Math.max(a[1], b[1]) >= 0;
+    return rings.some(r => r.some((p, i) => i && near(r[i - 1], p))) ? rings : inRings([128, 128], rings);
+  }
+  // aerialtile://<sat or photo>/<z>/<x>/<y>: USGS's imagery, or that zoom's archive's photo (WebP), handed over as it is inside the county
+  // and with everything past the edge cleared on it. Outside, nothing is downloaded. MapLibre draws an empty answer as nothing
+  async function aerTile(url, signal) {
+    const [, kind, ...at] = /^aerialtile:\/\/(sat|photo)\/(\d+)\/(\d+)\/(\d+)$/.exec(url), [z, x, y] = at.map(Number), run = aer, cut = aerCut(run, z, x, y);
+    let b = null;
+    if (cut && kind === 'photo') { const ar = await aerOpen(run, z); b = ar && await ar.tile(z, x, y); }
+    else if (cut) {
+      const res = await fetch(`${TNM_BASE}/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`, {signal});
+      if (!res.ok) throw new Error(`USGS imagery: ${res.status}`);
+      b = new Uint8Array(await res.arrayBuffer());
+    }
+    if (!b || !b.length) return new ArrayBuffer(0);
+    if (cut === true) return b.buffer;
+    const pic = await createImageBitmap(new Blob([b])), c = h('canvas', {width: 256, height: 256}), g = c.getContext('2d');
+    g.beginPath();
+    for (const r of cut) { r.forEach(([u, v], i) => i ? g.lineTo(u, v) : g.moveTo(u, v)); g.closePath(); }
+    g.clip('evenodd');
+    g.drawImage(pic, 0, 0, 256, 256);
+    pic.close();
+    return createImageBitmap(c);
+  }
   function aerAdd(run) {
     if (!aerReg) {
       aerReg = true;
-      maplibregl.addProtocol('aerialtile', async params => {
-        const [, z, x, y] = /^aerialtile:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url), ar = await aerOpen(aer, +z), b = ar && await ar.tile(+z, +x, +y);
-        return {data: b ? b.buffer : new ArrayBuffer(0)};
-      });
+      maplibregl.addProtocol('aerialtile', async (params, abort) => ({data: await aerTile(params.url, abort && abort.signal)}));
     }
-    for (const z of AER_Z) {
-      map.addSource(`aer-${z}`, {type: 'raster', tiles: ['aerialtile://{z}/{x}/{y}'], tileSize: 256, minzoom: z, maxzoom: z, bounds: run.meta.bounds, attribution: 'USDA NAIP 2023'});
-      map.addLayer({id: `b-aer-${z}`, type: 'raster', source: `aer-${z}`, minzoom: SWITCH, layout: vis(`b-aer-${z}`)}, 'hill');
-    }
+    const add = (id, kind, source, layer) => {
+      map.addSource(id, {type: 'raster', tiles: [`aerialtile://${kind}/{z}/{x}/{y}`], tileSize: 256, bounds: run.meta.bounds, ...source});
+      map.addLayer({id: `b-${id}`, type: 'raster', source: id, layout: vis(`b-${id}`), ...layer}, 'hill');
+    };
+    add('aer-sat', 'sat', {maxzoom: 16, attribution: 'USDA NAIP imagery, USGS The National Map'}, {maxzoom: SWITCH});
+    for (const z of AER_Z) add(`aer-${z}`, 'photo', {minzoom: z, maxzoom: z, attribution: 'USDA NAIP 2023'}, {minzoom: SWITCH});
     // the edge of the test area, over the imagery and land shading and under contours, rivers, labels and points
     const above = map.getLayer('contour-line') ? 'contour-line' : 'hydro', w = (a, b) => ['interpolate', ['linear'], ['zoom'], 8, a, 14, b];
     map.addSource('aer-edge', {type: 'geojson', data: run.edge});
-    map.addLayer({id: 'b-aer-case', type: 'line', source: 'aer-edge', layout: {...vis('b-aer-case'), 'line-join': 'round'}, paint: {'line-color': '#14201b', 'line-opacity': 0.8, 'line-width': w(3, 5)}}, above);
+    map.addLayer({id: 'b-aer-case', type: 'line', source: 'aer-edge', layout: {...vis('b-aer-case'), 'line-join': 'round'}, paint: {'line-color': '#14201b', 'line-width': w(3, 5)}}, above);
     map.addLayer({id: 'b-aer-line', type: 'line', source: 'aer-edge', layout: {...vis('b-aer-line'), 'line-join': 'round'}, paint: {'line-color': '#ffe066', 'line-width': w(1, 1.8)}}, above);
   }
   // match the map to the base map and to what could be read. again: Aerial was just chosen, so files that couldn't be read get another try
@@ -3815,7 +3841,6 @@ function start() {
       (PM_OK ? aerLoad(run) : Promise.reject(new Error("this browser can't read the archives")))
         .then(() => { if (run === aer) { aerAdd(run); aerState = 'on'; applyAerial(); } }).catch(e => aerFail(run, 'files', e));
     }
-    map.setLayerZoomRange('b-aer-sat', 0, aerState === 'off' ? 24 : SWITCH);
     for (const id of AER_IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
     aerLabel();
   }
@@ -3832,11 +3857,11 @@ function start() {
       aerTag.hidden = !a;
     };
     if (st.base !== 'aerial') { if (aerTag) aerTag.hidden = true; return; }
-    if (aerState === 'off') return say("USGS imagery · the 2023 test photos couldn't load");
-    if (map.getZoom() < SWITCH) return say('USGS imagery · 2017–2021');
+    if (aerState === 'off') return say("Topo map · the Aerial photos couldn't load");
     if (aerState !== 'on') return say('');
     const c = map.getCenter(), p = [c.lng, c.lat], run = aer;
-    if (!inRings(p, run.rings)) return say('Topo map · outside the Aerial test area');
+    if (!inRings(p, run.rings)) return say('Topo map', 'Aerial covers Larimer County only');
+    if (map.getZoom() < SWITCH) return say('USGS imagery · 2017–2021', 'Zoom in for the 2023 photos');
     const s = aerShot(p), top = AER_Z[2], at = RD.pm.spot(...p, top), txt = `USDA aerial photo · 2023${s ? ` · flown ${dateTxt(s.date)}` : ''}`;
     say(txt);
     aerOpen(run, top).then(ar => ar && ar.has(top, at.x, at.y)).then(full => {
@@ -4115,7 +4140,7 @@ function start() {
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
           aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by TopoTrout, one label each, from a copy updated weekly). Route numbers and road names are drawn by TopoTrout from its copy of the National Transportation Dataset on its map tiles site. The Place, road and lake names checkbox under Satellite turns the names off.'),
-        ...(DEV ? [h('li', {}, h('b', {}, 'Aerial (test): '), 'USDA NAIP 2023 aerial photos, 30 cm, flown August 21 to September 25, 2023, Larimer County only. Full detail within about 100 m of mapped streams and lakes; the rest of the county at a lower zoom. Close up outside Larimer, the USGS Topo map; zoomed out, USGS imagery. Public domain, via Microsoft Planetary Computer.')] : []),
+        ...(DEV ? [h('li', {}, h('b', {}, 'Aerial (test): '), 'USDA NAIP 2023 aerial photos, 30 cm, flown August 21 to September 25, 2023, Larimer County only. Full detail within about 100 m of mapped streams and lakes; the rest of the county at a lower zoom. Zoomed out, USGS imagery. Everywhere outside the county line, the USGS Topo map. Public domain, via Microsoft Planetary Computer.')] : []),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
