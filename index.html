@@ -228,6 +228,11 @@ body.nomap>:not(.fatal){display:none!important}
 @media (prefers-color-scheme:dark){.fatal{background-image:linear-gradient(rgba(14,20,18,.72),rgba(14,20,18,.72)),url("map-view.jpg")}}
 .toast{left:50%;top:70px;transform:translateX(-50%);width:min(90vw,380px);padding:10px 14px;font-size:14px;z-index:5}
 .toast b{display:block}
+/* which imagery Aerial shows (dev.topotrout.com only): beside the layers panel on a laptop, under the title bar on a phone */
+#aertag{position:absolute;z-index:2;left:364px;right:150px;bottom:66px;width:fit-content;margin:0 auto;padding:5px 12px;font-size:13px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;pointer-events:none}
+#aertag b{display:block;font-weight:600}
+#aertag span{display:block;color:var(--muted)}
+#aertag[hidden]{display:none}
 .toast input{width:100%;height:40px;margin-top:8px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:16px}
 .maplibregl-ctrl-group button.copyview{display:flex;align-items:center;gap:6px;width:auto;height:32px;padding:0 10px 0 8px;color:#333;font-size:13px;font-weight:600}
 .copyview svg{flex:none;width:16px;height:16px}
@@ -281,6 +286,7 @@ body.nomap>:not(.fatal){display:none!important}
 .brand{gap:8px}
 #insp{top:auto;left:8px;right:8px;bottom:8px;width:auto;max-height:46%}
 #status{display:none}
+#aertag{left:8px;right:8px;top:74px;bottom:auto}
 body.insp-open .maplibregl-ctrl-bottom-right,body.insp-open .maplibregl-ctrl-bottom-left{display:none}
 }
 @media (prefers-reduced-motion:reduce){.tog,.tog::after,.chev{transition:none}}
@@ -2278,25 +2284,29 @@ var ReelData = (function () {
         if (h.rootOff + h.rootLen <= b.length) dirs.set(`${h.rootOff}/${h.rootLen}`, inflate(b.subarray(h.rootOff, h.rootOff + h.rootLen), h.icomp).then(directory));
         return h;
       }).catch(e => { hp = null; throw e; }));
+      // a tile's entry in the directories, or null where the archive has none
+      async function entry(h, z, x, y) {
+        if (z < h.minzoom || z > h.maxzoom) return null;
+        const id = tileId(z, x, y);
+        let off = h.rootOff, len = h.rootLen;
+        for (let depth = 0; depth < 4; depth++) {
+          const e = find(await dir(h, off, len), id);
+          if (!e || e.run > 0) return e;
+          off = h.leafOff + e.off; len = e.len;
+        }
+        throw new Error('directories nested too deep');
+      }
       return {
         head,
+        // whether the archive has a tile, from its directories alone
+        async has(z, x, y) { return !!await entry(await head(), z, x, y); },
         // a tile's bytes, uncompressed, or null where the archive has none
         async tile(z, x, y) {
-          const h = await head();
-          if (z < h.minzoom || z > h.maxzoom) return null;
-          const id = tileId(z, x, y);
-          let off = h.rootOff, len = h.rootLen;
-          for (let depth = 0; depth < 4; depth++) {
-            const e = find(await dir(h, off, len), id);
-            if (!e) return null;
-            if (e.run > 0) {
-              const b = await read(h.dataOff + e.off, e.len);
-              if (b.length !== e.len) throw new Error('a tile came back short');
-              return inflate(b, h.tcomp);
-            }
-            off = h.leafOff + e.off; len = e.len;
-          }
-          throw new Error('directories nested too deep');
+          const h = await head(), e = await entry(h, z, x, y);
+          if (!e) return null;
+          const b = await read(h.dataOff + e.off, e.len);
+          if (b.length !== e.len) throw new Error('a tile came back short');
+          return inflate(b, h.tcomp);
         }
       };
     }
@@ -2648,6 +2658,10 @@ const IN_PREVIEW = /(^|\.)claudeusercontent\.com$/.test(location.hostname) || bl
 // say so, links copied there open there, and About the data expects the daily update
 const DEV = location.hostname === 'dev.topotrout.com';
 if (DEV) { document.title = 'TopoTrout (dev) · Colorado trout water'; $('#devtag').hidden = false; }
+// Aerial, a third base map, is a test on the development copy only. Anywhere else a saved or linked "aerial" opens as Satellite
+const baseOf = b => b === 'aerial' && DEV ? 'aerial' : b === 'sat' || b === 'aerial' ? 'sat' : 'topo';
+// Aerial is drawn over like Satellite: the same roads, names, rivers and colors
+const isSat = b => b === 'sat' || b === 'aerial';
 const openIt = () => fatal("This preview can't run the map", 'Open topotrout.com in your browser instead.', null, h('a', {class: 'go', href: 'https://topotrout.com/', target: '_blank', rel: 'noopener'}, 'Open topotrout.com'));
 
 if (IN_PREVIEW) openIt();
@@ -2750,7 +2764,7 @@ function start() {
     const s = JSON.parse(localStorage.getItem(KEY) || localStorage.getItem('cutbank-v1') || localStorage.getItem('co-fishing-scout-v1') || 'null');
     if (s && typeof s === 'object') {
       // the Esri street map ('map') is gone; Topo is the nearest
-      if (['map', 'topo', 'sat'].includes(s.base)) st.base = s.base === 'map' ? 'topo' : s.base;
+      st.base = baseOf(s.base);
       for (const k in st.open) if (typeof (s.open || {})[k] === 'boolean') st.open[k] = s.open[k];
       // Trails was its own section until December 2026; its layers are under Access now
       if (s.open && s.open.trails === true) st.open.access = true;
@@ -2765,7 +2779,7 @@ function start() {
   // "Copy link" writes #zoom/lat/lng (with /bearing/pitch when turned), as MapLibre does, then what it can't hold:
   //   &on=hydro,hill,gauges  the layers showing
   //   &land=blm,swa  the kinds of public land showing, when some are switched off
-  //   &base=sat  &names=off  Satellite, and its names switched off
+  //   &base=sat  &names=off  Satellite, and its names switched off (base=aerial, on dev.topotrout.com, is the Aerial test)
   //   &pin=lat,lng  &card=gauges  the open spot card, and the map layer its feature came from
   // All of it sits after the #, which browsers don't send to any server. Unknown names are ignored, so an old link keeps working
   // when a layer is renamed or removed.
@@ -2792,7 +2806,7 @@ function start() {
     const on = list(q.get('on'));
     return {view: v && Math.abs(v[1]) <= 90 && Math.abs(v[2]) <= 180 ? {zoom: v[0], center: [v[2], v[1]], bearing: v[3] || 0, pitch: v[4] || 0} : null,
       on: [...new Set(on.map(k => Object.hasOwn(OLDLAYER, k) ? OLDLAYER[k] : k))].filter(k => Object.hasOwn(st.l, k)), land: linkLand(on, list(q.get('land'))),
-      base: q.get('base') === 'sat' ? 'sat' : 'topo', names: q.get('names') !== 'off', pin: pin && inCO(pin[1], pin[0]) ? {lat: pin[0], lng: pin[1]} : null, card: q.get('card') || ''};
+      base: baseOf(q.get('base')), names: q.get('names') !== 'off', pin: pin && inCO(pin[1], pin[0]) ? {lat: pin[0], lng: pin[1]} : null, card: q.get('card') || ''};
   }
   const link = readLink(location.hash), linkHash = location.hash;
   // a link's base map and names setting last for the visit; the visitor's own choice stays saved until they pick one themselves
@@ -2805,7 +2819,7 @@ function start() {
   // another such link pasted into an open page changes only the part after the #, so the page has to start over to follow it
   window.addEventListener('hashchange', () => { if (readLink(location.hash)) location.reload(); });
   // a visitor who last used Satellite with names on: start loading the place names with the page
-  if (st.base === 'sat' && st.names) prebuilt('names');
+  if (isSat(st.base) && st.names) prebuilt('names');
   let saveT = 0;
   const saved = () => JSON.stringify({base: (own || st).base, open: st.open, view: st.view, names: (own || st).names});
   const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { saveT = 0; try { localStorage.setItem(KEY, saved()); } catch (e) { /* ignore */ } }, 300); };
@@ -2846,9 +2860,13 @@ function start() {
   const REGLAY = Object.fromEntries(Object.entries(RD.STATES).flatMap(([s, S]) => S.regs ? Object.keys(S.regs.layers).map(id => [id, s]) : []));
   for (const id in REGLAY) owner[id] = 'regs';
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
-  const baseVis = id => id === 'b-' + st.base || (st.base === 'sat' && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
+  // Aerial's own layers (see "Aerial" below). aerState: '' (not chosen yet), 'pending', 'on', or 'off' (its files couldn't be read)
+  const SWITCH = 15.5, AER_Z = [17, 18, 19], AER_IDS = ['b-aer-sat', 'b-aer-topo', ...AER_Z.map(z => `b-aer-${z}`), 'b-aer-case', 'b-aer-line'];
+  let aerState = '';
+  const aerVis = id => st.base === 'aerial' && AER_IDS.includes(id) && (id !== 'b-aer-topo' || aerState !== 'off');
+  const baseVis = id => id === 'b-' + st.base || aerVis(id) || (isSat(st.base) && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
-  const noNames = () => st.base === 'sat' && !st.names;
+  const noNames = () => isSat(st.base) && !st.names;
   // Rivers drawn from Reel Estate's streams archive (see addRivers): on Topo, which prints its own stream names, and on Satellite with
   // names off. rivState is '', 'pending', 'tiles' (the archive is in use) or 'live' (it couldn't be read; the USGS drawings stay)
   let rivState = '';
@@ -2865,9 +2883,9 @@ function start() {
   // MapLibre still downloads a layer hidden only by its zoom range, so the nameless rivers are switched off outright when not in use
   const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && landShown(id) && (owner[id] !== 'hydro' || riverShown(id)) && (id !== 't-tnm-pic' || trailPic) : true;
   const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
-  const CONTOUR = b => b === 'sat' ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
+  const CONTOUR = b => isSat(b) ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
   const HILL = b => b === 'topo' ? 0.2 : 0.45;
-  const LANDOP = b => b === 'sat' ? 0.28 : 0.45;
+  const LANDOP = b => isSat(b) ? 0.28 : 0.45;
   const TRAILCOL = '#e8590c', TRAILINK = '#7a2e00';
   const FLOWCOL = {mlow: '#b2182b', low: '#f08c00', norm: '#2f9e44', high: '#22b8cf', mhigh: '#1c3f94'};
   const FLOWTXT = {mlow: 'Much below normal', low: 'Below normal', norm: 'Normal', high: 'Above normal', mhigh: 'Much above normal'};
@@ -3039,6 +3057,8 @@ function start() {
     {id: 'bg', type: 'background', paint: {'background-color': '#dfe6e2'}},
     {id: 'b-topo', type: 'raster', source: 'b-topo', layout: vis('b-topo')},
     {id: 'b-sat', type: 'raster', source: 'b-sat', layout: vis('b-sat')},
+    // Aerial: USGS's imagery zoomed out, and Topo close up, under the 2023 photos
+    ...(DEV ? [{id: 'b-aer-sat', type: 'raster', source: 'b-sat', maxzoom: SWITCH, layout: vis('b-aer-sat')}, {id: 'b-aer-topo', type: 'raster', source: 'b-topo', minzoom: SWITCH, layout: vis('b-aer-topo')}] : []),
     {id: 'hill', type: 'hillshade', source: 'hill', layout: vis('hill'), paint: {'hillshade-exaggeration': HILL(st.base), 'hillshade-shadow-color': '#33423c', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#33423c'}},
     {id: 'b-roads', type: 'raster', source: 'b-roads', layout: vis('b-roads')},
     {id: 'land', type: 'raster', source: 'land', layout: vis('land'), paint: {'raster-opacity': LANDOP(st.base)}},
@@ -3454,7 +3474,7 @@ function start() {
   // off, the page draws the streams itself from its copy of NHDPlus HR (zoom 9 in; small unnamed streams from 13), without names:
   // perennial streams solid, intermittent and ephemeral ones dashed, wider for bigger streams. Below zoom 9 Topo's own rivers show,
   // and Satellite with names off keeps the USGS rivers. Satellite with names keeps the USGS rivers and their names.
-  const RIVCOL = b => b === 'sat' ? '#6cc0ff' : '#2f7fc6';
+  const RIVCOL = b => isSat(b) ? '#6cc0ff' : '#2f7fc6';
   const RIVW = ['interpolate', ['linear'], ['zoom'],
     9, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.5, 4, 0.8, 7, 2],
     13, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.8, 4, 1.5, 7, 3],
@@ -3603,7 +3623,7 @@ function start() {
     for (const cb of $$('[data-l]')) cb.checked = !!st.l[cb.dataset.l];
     syncLand();
     for (const b of $$('[data-base]')) b.setAttribute('aria-checked', String(b.dataset.base === st.base));
-    $('#namesw').hidden = st.base !== 'sat';
+    $('#namesw').hidden = !isSat(st.base);
     $('#names').checked = st.names;
     for (const box of $$('[data-key]')) box.hidden = !isOn(box.dataset.key);
   }
@@ -3712,7 +3732,7 @@ function start() {
     for (const l of L) if (!map.getLayer(l.id)) map.addLayer({type: 'symbol', source: 'rd', ...l, layout: {...l.layout, visibility: baseVis(l.id) ? 'visible' : 'none'}}, before);
   }
   function setNamesVis() {
-    for (const id of ['b-topo', 'b-sat', 'b-roads', ...NAME_IDS, ...ROAD_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    for (const id of ['b-topo', 'b-sat', 'b-roads', ...AER_IDS, ...NAME_IDS, ...ROAD_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
     applyRivers();
     ensureRivers();
     refreshLabels(true);
@@ -3728,7 +3748,107 @@ function start() {
       map.setPaintProperty('contour-label', 'text-color', c.text);
       map.setPaintProperty('contour-label', 'text-halo-color', c.halo);
     }
+    if (DEV) applyAerial(true);
     syncUI(); save();
+  }
+  // ---------- Aerial: a test on dev.topotrout.com only ----------
+  // Zoomed out it is Satellite's USGS imagery. From zoom 15.5, where MapLibre starts asking a 256 px source for zoom 17, it is USDA's 2023
+  // photos of Larimer County over Topo: three archives, one per zoom, each on top of the one before. Zoom 17 covers the whole county, 18 and 19 only
+  // strips along the water, so a missing tile there lets 17 show through. The files are in aerial/ on tiles.topotrout.com, whatever TILES is
+  // (made and uploaded by aerial/ in the reel-estate-tiles repository), and nothing there is asked for until Aerial is chosen. When its
+  // files can't be read, Aerial is USGS's imagery at every zoom and its label says so
+  const AERIAL = 'https://tiles.topotrout.com/aerial/';
+  let aer = null, aerReg = false, aerTag = null, aerSeq = 0;
+  function aerFail(run, what, e) {
+    if (run !== aer) return;
+    console.warn(`Aerial (${what}):`, (e && e.message) || e);
+    aerState = 'off';
+    for (const id of AER_IDS.slice(2)) if (map.getLayer(id)) map.removeLayer(id);
+    for (const id of ['aer-edge', ...AER_Z.map(z => `aer-${z}`)]) if (map.getSource(id)) map.removeSource(id);
+    applyAerial();
+  }
+  // one zoom's archive; its first read proves byte ranges work
+  function aerOpen(run, z) {
+    if (!run.arch.has(z)) {
+      const ar = RD.pm.archive((o, n) => pmRange(new URL(run.meta.archives[z].file, AERIAL).href, o, n));
+      run.arch.set(z, ar.head().then(() => ar, e => { aerFail(run, `zoom ${z}`, e); return null; }));
+    }
+    return run.arch.get(z);
+  }
+  // aerial.json, then the county's outline and the photos' footprints (without those, the label only leaves out the flight date)
+  async function aerLoad(run) {
+    const m = run.meta = await fetchJSON(`${AERIAL}aerial.json`, 10000), at = f => new URL(f, AERIAL).href;
+    if (!m || !m.archives || !AER_Z.every(z => m.archives[z] && m.archives[z].file)) throw new Error("aerial.json doesn't name the three archives");
+    const [edge, shots] = await Promise.all([fetchJSON(at(m.outline), 15000), fetchJSON(at(m.photos), 15000).catch(e => { console.warn('Aerial (photos):', e.message || e); return null; })]);
+    run.edge = edge;
+    run.rings = edge.features.flatMap(f => ringsOf(f.geometry));
+    if (!run.rings.length) throw new Error('the county has no outline');
+    run.shots = ((shots && shots.features) || []).map(f => {
+      const b = bboxOf(f.geometry);
+      return {rings: ringsOf(f.geometry), date: f.properties.date, c: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]};
+    });
+  }
+  // aerialtile://<z>/<x>/<y>: that zoom's archive has the picture as WebP, handed over as it is. MapLibre draws an empty answer as nothing
+  function aerAdd(run) {
+    if (!aerReg) {
+      aerReg = true;
+      maplibregl.addProtocol('aerialtile', async params => {
+        const [, z, x, y] = /^aerialtile:\/\/(\d+)\/(\d+)\/(\d+)$/.exec(params.url), ar = await aerOpen(aer, +z), b = ar && await ar.tile(+z, +x, +y);
+        return {data: b ? b.buffer : new ArrayBuffer(0)};
+      });
+    }
+    for (const z of AER_Z) {
+      map.addSource(`aer-${z}`, {type: 'raster', tiles: ['aerialtile://{z}/{x}/{y}'], tileSize: 256, minzoom: z, maxzoom: z, bounds: run.meta.bounds, attribution: 'USDA NAIP 2023'});
+      map.addLayer({id: `b-aer-${z}`, type: 'raster', source: `aer-${z}`, minzoom: SWITCH, layout: vis(`b-aer-${z}`)}, 'hill');
+    }
+    // the edge of the test area, over the imagery and land shading and under contours, rivers, labels and points
+    const above = map.getLayer('contour-line') ? 'contour-line' : 'hydro', w = (a, b) => ['interpolate', ['linear'], ['zoom'], 8, a, 14, b];
+    map.addSource('aer-edge', {type: 'geojson', data: run.edge});
+    map.addLayer({id: 'b-aer-case', type: 'line', source: 'aer-edge', layout: {...vis('b-aer-case'), 'line-join': 'round'}, paint: {'line-color': '#14201b', 'line-opacity': 0.8, 'line-width': w(3, 5)}}, above);
+    map.addLayer({id: 'b-aer-line', type: 'line', source: 'aer-edge', layout: {...vis('b-aer-line'), 'line-join': 'round'}, paint: {'line-color': '#ffe066', 'line-width': w(1, 1.8)}}, above);
+  }
+  // match the map to the base map and to what could be read. again: Aerial was just chosen, so files that couldn't be read get another try
+  function applyAerial(again) {
+    if (st.base === 'aerial' && (!aerState || (again && aerState === 'off'))) {
+      const run = aer = {arch: new Map()};
+      aerState = 'pending';
+      (PM_OK ? aerLoad(run) : Promise.reject(new Error("this browser can't read the archives")))
+        .then(() => { if (run === aer) { aerAdd(run); aerState = 'on'; applyAerial(); } }).catch(e => aerFail(run, 'files', e));
+    }
+    map.setLayerZoomRange('b-aer-sat', 0, aerState === 'off' ? 24 : SWITCH);
+    for (const id of AER_IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    aerLabel();
+  }
+  // which photo a point is on, as the tiles were cut: of the photos that hold it, the one whose middle is nearest
+  function aerShot(p) {
+    const k = Math.cos(p[1] * Math.PI / 180), d = s => Math.hypot((s.c[0] - p[0]) * k, s.c[1] - p[1]);
+    return aer.shots.filter(s => inRings(p, s.rings)).sort((a, b) => d(a) - d(b))[0];
+  }
+  // the label says which imagery is at the middle of the map
+  function aerLabel() {
+    const seq = ++aerSeq, say = (a, b) => {
+      if (!aerTag) document.body.append(aerTag = h('div', {id: 'aertag', role: 'note', 'aria-label': 'Imagery showing'}));
+      aerTag.replaceChildren(...(a ? [h('b', {}, a)] : []), ...(b ? [h('span', {}, b)] : []));
+      aerTag.hidden = !a;
+    };
+    if (st.base !== 'aerial') { if (aerTag) aerTag.hidden = true; return; }
+    if (aerState === 'off') return say("USGS imagery · the 2023 test photos couldn't load");
+    if (map.getZoom() < SWITCH) return say('USGS imagery · 2017–2021');
+    if (aerState !== 'on') return say('');
+    const c = map.getCenter(), p = [c.lng, c.lat], run = aer;
+    if (!inRings(p, run.rings)) return say('Topo map · outside the Aerial test area');
+    const s = aerShot(p), top = AER_Z[2], at = RD.pm.spot(...p, top), txt = `USDA aerial photo · 2023${s ? ` · flown ${dateTxt(s.date)}` : ''}`;
+    say(txt);
+    aerOpen(run, top).then(ar => ar && ar.has(top, at.x, at.y)).then(full => {
+      if (seq === aerSeq && full != null) say(txt, full ? 'Full detail here' : 'Less detail here (outside the fishing strips)');
+    }).catch(e => console.warn('Aerial (detail):', e.message || e));
+  }
+  if (DEV) {
+    const seg = $('.seg');
+    seg.append(h('button', {type: 'button', role: 'radio', 'data-base': 'aerial', 'aria-checked': 'false'}, 'Aerial'));
+    seg.style.gridTemplateColumns = 'repeat(3,minmax(0,1fr))';
+    map.on('style.load', () => applyAerial());
+    map.on('moveend', aerLabel);
   }
   for (const b of $$('[data-base]')) b.addEventListener('click', () => { own = null; setBase(b.dataset.base); });
   $('#names').addEventListener('change', e => { own = null; st.names = e.target.checked; setNamesVis(); syncUI(); save(); });
@@ -3995,6 +4115,7 @@ function start() {
         h('li', {}, h('b', {}, 'Topo: '), aLink('USGS The National Map', 'https://www.usgs.gov/programs/national-geospatial-program/national-map'), ' (USGS Topo).'),
         h('li', {}, h('b', {}, 'Satellite: '), aLink('USDA NAIP aerial imagery', 'https://naip-usdaonline.hub.arcgis.com/'), ' (1 m, taken 2017–2021) from USGS The National Map, with roads from the USGS National Transportation Dataset and place names from the USGS ',
           aLink('Geographic Names Information System', 'https://www.usgs.gov/tools/geographic-names-information-system-gnis'), ' (drawn by TopoTrout, one label each, from a copy updated weekly). Route numbers and road names are drawn by TopoTrout from its copy of the National Transportation Dataset on its map tiles site. The Place, road and lake names checkbox under Satellite turns the names off.'),
+        ...(DEV ? [h('li', {}, h('b', {}, 'Aerial (test): '), 'USDA NAIP 2023 aerial photos, 30 cm, flown August 21 to September 25, 2023, Larimer County only. Full detail within about 100 m of mapped streams and lakes; the rest of the county at a lower zoom. Close up outside Larimer, the USGS Topo map; zoomed out, USGS imagery. Public domain, via Microsoft Planetary Computer.')] : []),
         h('li', {}, h('b', {}, 'Shading, contours, 3D and elevation under the cursor: '), aLink('Terrain Tiles on AWS', 'https://registry.opendata.aws/terrain-tiles/'),
           ', made from 3DEP, SRTM and GMTED2010 courtesy of the U.S. Geological Survey, and ETOPO1 courtesy of NOAA.'),
         h('li', {}, h('b', {}, 'Elevation on the spot card: '), aLink('USGS Elevation Point Query Service', 'https://apps.nationalmap.gov/epqs/'), '.'),
@@ -5080,7 +5201,7 @@ function start() {
     const on = Object.keys(LAY).filter(isOn);
     let s = `#${r(z, 2)}/${r(c.lat, 5)}/${r(c.lng, 5)}${turn || tilt ? `/${r(turn, 1)}/${r(tilt, 0)}` : ''}&on=${on.join(',') || 'none'}`;
     if (isOn('land') && landSplit() && !landAll()) s += `&land=${LANDKINDS.filter(k => landPick.has(k.id)).map(k => k.id).join(',')}`;
-    if (st.base === 'sat') s += `&base=sat${st.names ? '' : '&names=off'}`;
+    if (isSat(st.base)) s += `&base=${st.base}${st.names ? '' : '&names=off'}`;
     if (lastLL && inCO(lastLL.lng, lastLL.lat)) s += `&pin=${r(lastLL.lat, 5)},${r(lastLL.lng, 5)}${cardOf && isOn(owner[cardOf]) ? `&card=${cardOf}` : ''}`;
     return `${DEV ? 'https://dev.topotrout.com/' : 'https://topotrout.com/'}${s}`;
   }
