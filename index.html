@@ -2861,10 +2861,10 @@ function start() {
   for (const id in REGLAY) owner[id] = 'regs';
   const isOn = k => !!(st.g[LAY[k].g] && st.l[k]);
   // Aerial's own layers (see "Aerial" below). aerState: '' (not chosen yet), 'pending', 'on', or 'off' (its files couldn't be read)
-  const SWITCH = 15.5, AER_Z = [17, 18, 19], AER_IDS = ['b-aer-sat', ...AER_Z.map(z => `b-aer-${z}`), 'b-aer-case', 'b-aer-line'];
+  const SWITCH = 15.5, AER_Z = [17, 18, 19], AER_IDS = ['b-aer-sat', 'b-aer-topo', ...AER_Z.map(z => `b-aer-${z}`), 'b-aer-case', 'b-aer-line'];
   let aerState = '';
-  // Aerial lies on the Topo map, which is what shows outside its area
-  const aerVis = id => st.base === 'aerial' && (id === 'b-topo' || AER_IDS.includes(id));
+  // the whole Topo map only stands in for Aerial's own layers: until they are ready, and when they can't be read
+  const aerVis = id => st.base === 'aerial' && (id === 'b-topo' ? aerState !== 'on' : AER_IDS.includes(id));
   const baseVis = id => id === 'b-' + st.base || aerVis(id) || (isSat(st.base) && (id === 'b-roads' || ((NAME_IDS.includes(id) || ROAD_IDS.includes(id)) && st.names && (id !== 'b-rlbl' || roadState !== 'tiles'))));
   // Satellite with names off swaps the rivers for a nameless drawing from zoom 10 in (the NHD service draws nothing farther out)
   const noNames = () => isSat(st.base) && !st.names;
@@ -2872,7 +2872,9 @@ function start() {
   // names off. rivState is '', 'pending', 'tiles' (the archive is in use) or 'live' (it couldn't be read; the USGS drawings stay)
   let rivState = '';
   const RIV_IDS = ['riv', 'riv-int', 'riv-canal'];
-  const rivMode = () => rivState === 'tiles' && (st.base === 'topo' || noNames());
+  const rivMode = () => rivState === 'tiles' && (st.base !== 'sat' || noNames());
+  // Close up on Aerial the photo shows the water, which USGS's rivers picture would cover: from SWITCH the archive's lines take its place
+  const aerRivers = () => st.base === 'aerial' && rivState !== 'live';
   // Public land and special regulations wait while their archive opens, so their server pictures aren't asked for too
   const ovlWait = {};
   // USGS's picture of its trails, for when the trails archive can't be read (see ensureTiles)
@@ -2885,7 +2887,8 @@ function start() {
   const shown = id => id.slice(0, 2) === 'b-' ? baseVis(id) : owner[id] ? isOn(owner[id]) && !ovlWait[owner[id]] && landShown(id) && (owner[id] !== 'hydro' || riverShown(id)) && (id !== 't-tnm-pic' || trailPic) : true;
   const vis = id => ({visibility: shown(id) ? 'visible' : 'none'});
   const CONTOUR = b => isSat(b) ? {line: 'rgba(255,240,214,0.75)', text: '#fff1d6', halo: 'rgba(25,20,15,0.85)'} : {line: 'rgba(122,76,34,0.62)', text: '#6a3f17', halo: 'rgba(255,255,255,0.9)'};
-  const HILL = b => b === 'topo' ? 0.2 : 0.45;
+  // the photos have shadows of their own, so on Aerial the relief fades out as they come in
+  const HILL = b => b === 'topo' ? 0.2 : b === 'aerial' ? ['interpolate', ['linear'], ['zoom'], 15, 0.45, SWITCH, 0] : 0.45;
   const LANDOP = b => isSat(b) ? 0.28 : 0.45;
   const TRAILCOL = '#e8590c', TRAILINK = '#7a2e00';
   const FLOWCOL = {mlow: '#b2182b', low: '#f08c00', norm: '#2f9e44', high: '#22b8cf', mhigh: '#1c3f94'};
@@ -3071,7 +3074,7 @@ function start() {
     {id: 'contour-label', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 11, filter: ['>', ['get', 'level'], 0], layout: {...vis('contour-label'), 'symbol-placement': 'line', 'text-size': 10, 'text-field': ['concat', ['number-format', ['get', 'ele'], {}], "'"], 'text-font': ['Open Sans Semibold']}, paint: {'text-color': cc.text, 'text-halo-color': cc.halo, 'text-halo-width': 1.2}}
   );
   layers.push(
-    {id: 'hydro', type: 'raster', source: 'hydro', maxzoom: noNames() ? 10 : 24, layout: vis('hydro')},
+    {id: 'hydro', type: 'raster', source: 'hydro', maxzoom: noNames() ? 10 : aerRivers() ? SWITCH : 24, layout: vis('hydro')},
     {id: 'hydro-nl', type: 'raster', source: 'hydro-nl', minzoom: 10, layout: vis('hydro-nl')},
     {id: 'regs', type: 'raster', source: 'regs', layout: vis('regs'), paint: {'raster-opacity': 0.9}},
     {id: 'cutt2-fill', type: 'fill', source: 'cutt2', layout: vis('cutt2-fill'), paint: {'fill-color': CUTCOL.ns, 'fill-opacity': 0.16}},
@@ -3472,21 +3475,30 @@ function start() {
   // nameless USGS drawing used on Satellite with names off is drawn by a server that can stall. So on Topo and on Satellite with names
   // off, the page draws the streams itself from its copy of NHDPlus HR (zoom 9 in; small unnamed streams from 13), without names:
   // perennial streams solid, intermittent and ephemeral ones dashed, wider for bigger streams. Below zoom 9 Topo's own rivers show,
-  // and Satellite with names off keeps the USGS rivers. Satellite with names keeps the USGS rivers and their names.
+  // and Satellite with names off keeps the USGS rivers. Satellite with names keeps the USGS rivers and their names. Aerial does as Satellite
+  // up to SWITCH, and from there draws these, thinner and a little transparent, names or not
   const RIVCOL = b => isSat(b) ? '#6cc0ff' : '#2f7fc6';
   const RIVW = ['interpolate', ['linear'], ['zoom'],
     9, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.5, 4, 0.8, 7, 2],
     13, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.8, 4, 1.5, 7, 3],
     16, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 1.3, 4, 2.4, 7, 4.5]];
+  // on Aerial, thin over the photos and as elsewhere zoomed further out
+  const RIVW_AER = [...RIVW.slice(0, 7), SWITCH - 0.01, RIVW[8], SWITCH, ['interpolate', ['linear'], ['coalesce', ['get', 'streamorde'], 1], 1, 0.8, 4, 1.4, 7, 2]], rivMin = {};
   // NHD feature codes: 46003 intermittent and 46007 ephemeral streams; canals and ditches (33600s), named and so in the archive from
   // zoom 9, crowd the plains, so they're drawn thinner and only from zoom 12; underground conduits and pipelines (42000s) aren't drawn
   const RIVINT = ['match', ['get', 'fcode'], [46003, 46007], true, false];
   const RIVCANAL = ['all', ['>=', ['get', 'fcode'], 33600], ['<', ['get', 'fcode'], 33700]];
   const RIVSKIP = ['all', ['>=', ['get', 'fcode'], 42000], ['<', ['get', 'fcode'], 43000]];
   function applyRivers() {
-    map.setLayerZoomRange('hydro', 0, noNames() ? (rivState === 'tiles' ? 9 : 10) : 24);
+    map.setLayerZoomRange('hydro', 0, noNames() ? (rivState === 'tiles' ? 9 : 10) : aerRivers() ? SWITCH : 24);
+    const from = aerRivers() && !noNames() ? SWITCH : 0;
     for (const id of ['hydro', 'hydro-nl', ...RIV_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown(id) ? 'visible' : 'none');
-    for (const id of RIV_IDS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', RIVCOL(st.base));
+    for (const id of RIV_IDS) if (map.getLayer(id)) {
+      map.setLayerZoomRange(id, Math.max(from, rivMin[id]), 24);
+      map.setPaintProperty(id, 'line-color', RIVCOL(st.base));
+      map.setPaintProperty(id, 'line-opacity', st.base === 'aerial' ? ['step', ['zoom'], 1, SWITCH, 0.6] : 1);
+      if (id !== 'riv-canal') map.setPaintProperty(id, 'line-width', st.base === 'aerial' ? RIVW_AER : RIVW);
+    }
   }
   function addRivers(a) {
     pmProtocol();
@@ -3496,10 +3508,10 @@ function start() {
     map.addLayer({...base, id: 'riv-canal', minzoom: Math.max(12, a.minzoom), filter: RIVCANAL, paint: {'line-color': RIVCOL(st.base), 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 1.4]}}, 'hydro');
     map.addLayer({...base, id: 'riv', filter: ['all', ['!', RIVINT], ['!', RIVSKIP], ['!', RIVCANAL]], paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW}}, 'hydro');
     map.addLayer({...base, id: 'riv-int', layout: {...base.layout, 'line-cap': 'butt'}, filter: RIVINT, paint: {'line-color': RIVCOL(st.base), 'line-width': RIVW, 'line-dasharray': [3, 2]}}, 'hydro');
-    for (const id of RIV_IDS) { owner[id] = 'hydro'; LAY.hydro.ids.push(id); }
+    for (const id of RIV_IDS) { owner[id] = 'hydro'; LAY.hydro.ids.push(id); rivMin[id] = map.getLayer(id).minzoom; }
   }
   function ensureRivers() {
-    if (rivState || !PM_OK || typeof map.getLayersOrder !== 'function' || !isOn('hydro') || !(st.base === 'topo' || noNames())) return;
+    if (rivState || !PM_OK || typeof map.getLayersOrder !== 'function' || !isOn('hydro') || (st.base === 'sat' && !noNames())) return;
     rivState = 'pending';
     pmOpen('streams').then(ar => {
       rivState = 'live';
@@ -3751,10 +3763,11 @@ function start() {
     syncUI(); save();
   }
   // ---------- Aerial: a test on dev.topotrout.com only ----------
-  // The Topo map everywhere, with imagery only inside Larimer County, cut to the county's outline: zoomed out it is Satellite's USGS imagery,
-  // and from zoom 15.5, where MapLibre starts asking a 256 px source for zoom 17, USDA's 2023 photos. Those are three archives, one per
-  // zoom, each on top of the one before. Zoom 17 covers the whole county, 18 and 19 only strips along the water, so a missing tile there
-  // lets 17 show through. The files are in aerial/ on tiles.topotrout.com, whatever TILES is (made and uploaded by aerial/ in the
+  // Imagery inside Larimer County and the Topo map outside it, cut at the county's outline. Zoomed out the imagery is Satellite's, from
+  // USGS; from zoom 15.5, where MapLibre starts asking a 256 px source for zoom 17, USDA's 2023 photos lie on it. Those are three
+  // archives, one per zoom, each on top of the one before. Zoom 17 covers the whole county, 18 and 19 only strips along the water, so a
+  // missing tile there lets 17 show through. A tilted view asks for smaller zooms in the distance, where there are no photos, so USGS's
+  // imagery stays on under them. The files are in aerial/ on tiles.topotrout.com, whatever TILES is (made and uploaded by aerial/ in the
   // reel-estate-tiles repository), and nothing there is asked for until Aerial is chosen. When they can't be read, Aerial is the Topo map
   // alone and its label says so
   const AERIAL = 'https://tiles.topotrout.com/aerial/';
@@ -3764,7 +3777,7 @@ function start() {
     console.warn(`Aerial (${what}):`, (e && e.message) || e);
     aerState = 'off';
     for (const id of AER_IDS) if (map.getLayer(id)) map.removeLayer(id);
-    for (const id of ['aer-edge', 'aer-sat', ...AER_Z.map(z => `aer-${z}`)]) if (map.getSource(id)) map.removeSource(id);
+    for (const id of ['aer-edge', 'aer-sat', 'aer-topo', ...AER_Z.map(z => `aer-${z}`)]) if (map.getSource(id)) map.removeSource(id);
     applyAerial();
   }
   // one zoom's archive; its first read proves byte ranges work
@@ -3795,38 +3808,56 @@ function start() {
     const near = (a, b) => Math.min(a[0], b[0]) <= 256 && Math.max(a[0], b[0]) >= 0 && Math.min(a[1], b[1]) <= 256 && Math.max(a[1], b[1]) >= 0;
     return rings.some(r => r.some((p, i) => i && near(r[i - 1], p))) ? rings : inRings([128, 128], rings);
   }
-  // aerialtile://<sat or photo>/<z>/<x>/<y>: USGS's imagery, or that zoom's archive's photo (WebP), handed over as it is inside the county
-  // and with everything past the edge cleared on it. Outside, nothing is downloaded. MapLibre draws an empty answer as nothing
-  async function aerTile(url, signal) {
-    const [, kind, ...at] = /^aerialtile:\/\/(sat|photo)\/(\d+)\/(\d+)\/(\d+)$/.exec(url), [z, x, y] = at.map(Number), run = aer, cut = aerCut(run, z, x, y);
-    let b = null;
-    if (cut && kind === 'photo') { const ar = await aerOpen(run, z); b = ar && await ar.tile(z, x, y); }
-    else if (cut) {
-      const res = await fetch(`${TNM_BASE}/USGSImageryOnly/MapServer/tile/${z}/${y}/${x}`, {signal});
-      if (!res.ok) throw new Error(`USGS imagery: ${res.status}`);
-      b = new Uint8Array(await res.arrayBuffer());
-    }
-    if (!b || !b.length) return new ArrayBuffer(0);
-    if (cut === true) return b.buffer;
+  // the last tiles asked for, up to max of them; one that couldn't be read is asked for again
+  function aerKeep(kept, max, key, get) {
+    const p = kept.get(key) || get();
+    kept.delete(key); kept.set(key, p);
+    p.catch(() => kept.delete(key));
+    while (kept.size > max) kept.delete(kept.keys().next().value);
+    return p;
+  }
+  // a tile's picture with what lies outside the county cleared, or (hole) what lies inside it
+  async function aerClip(b, rings, hole) {
     const pic = await createImageBitmap(new Blob([b])), c = h('canvas', {width: 256, height: 256}), g = c.getContext('2d');
-    g.beginPath();
-    for (const r of cut) { r.forEach(([u, v], i) => i ? g.lineTo(u, v) : g.moveTo(u, v)); g.closePath(); }
-    g.clip('evenodd');
     g.drawImage(pic, 0, 0, 256, 256);
     pic.close();
-    return createImageBitmap(c);
+    g.globalCompositeOperation = hole ? 'destination-out' : 'destination-in';
+    g.beginPath();
+    for (const r of rings) { r.forEach(([u, v], i) => i ? g.lineTo(u, v) : g.moveTo(u, v)); g.closePath(); }
+    g.fill('evenodd');
+    return new Uint8Array(await (await new Promise(done => c.toBlob(done, 'image/png'))).arrayBuffer());
+  }
+  async function aerUsgs(service, z, x, y, signal) {
+    const res = await fetch(`${TNM_BASE}/${service}/MapServer/tile/${z}/${y}/${x}`, {signal});
+    if (!res.ok) throw new Error(`${service}: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  // aerialtile://<sat, topo or photo>/<z>/<x>/<y>: USGS's imagery, for every tile that touches the county; the Topo map, cut to what is
+  // outside it; or that zoom's archive's photo (WebP), cut to what is inside. A tile with nothing to show isn't downloaded, and a Topo tile
+  // that can't be is left out. MapLibre draws an empty answer as nothing
+  async function aerTile(url, signal) {
+    const [, kind, ...at] = /^aerialtile:\/\/(sat|topo|photo)\/(\d+)\/(\d+)\/(\d+)$/.exec(url), [z, x, y] = at.map(Number), run = aer, cut = aerCut(run, z, x, y), key = at.join('/');
+    if (cut === (kind === 'topo')) return null;
+    if (kind === 'sat') return aerUsgs('USGSImageryOnly', z, x, y, signal);
+    if (kind === 'topo') {
+      return (cut ? aerKeep(run.cuts, 160, key, () => aerUsgs('USGSTopo', z, x, y).then(b => aerClip(b, cut, true))) : aerUsgs('USGSTopo', z, x, y, signal)).catch(() => null);
+    }
+    const b = await aerKeep(run.photos, 600, key, async () => { const ar = await aerOpen(run, z); return ar && ar.tile(z, x, y); });
+    return b && cut !== true ? aerClip(b, cut) : b;
   }
   function aerAdd(run) {
     if (!aerReg) {
       aerReg = true;
-      maplibregl.addProtocol('aerialtile', async (params, abort) => ({data: await aerTile(params.url, abort && abort.signal)}));
+      maplibregl.addProtocol('aerialtile', async (params, abort) => { const b = await aerTile(params.url, abort && abort.signal); return {data: b ? b.slice().buffer : new ArrayBuffer(0)}; });
     }
     const add = (id, kind, source, layer) => {
-      map.addSource(id, {type: 'raster', tiles: [`aerialtile://${kind}/{z}/{x}/{y}`], tileSize: 256, bounds: run.meta.bounds, ...source});
+      map.addSource(id, {type: 'raster', tiles: [`aerialtile://${kind}/{z}/{x}/{y}`], tileSize: 256, ...source});
       map.addLayer({id: `b-${id}`, type: 'raster', source: id, layout: vis(`b-${id}`), ...layer}, 'hill');
     };
-    add('aer-sat', 'sat', {maxzoom: 16, attribution: 'USDA NAIP imagery, USGS The National Map'}, {maxzoom: SWITCH});
-    for (const z of AER_Z) add(`aer-${z}`, 'photo', {minzoom: z, maxzoom: z, attribution: 'USDA NAIP 2023'}, {minzoom: SWITCH});
+    const bounds = run.meta.bounds;
+    add('aer-sat', 'sat', {maxzoom: 16, bounds, attribution: 'USDA NAIP'});
+    add('aer-topo', 'topo', {maxzoom: 16, attribution: 'USGS The National Map'});
+    for (const z of AER_Z) add(`aer-${z}`, 'photo', {minzoom: z, maxzoom: z, bounds, attribution: 'USDA NAIP 2023'}, {minzoom: SWITCH});
     // the edge of the test area, over the imagery and land shading and under contours, rivers, labels and points
     const above = map.getLayer('contour-line') ? 'contour-line' : 'hydro', w = (a, b) => ['interpolate', ['linear'], ['zoom'], 8, a, 14, b];
     map.addSource('aer-edge', {type: 'geojson', data: run.edge});
@@ -3836,12 +3867,12 @@ function start() {
   // match the map to the base map and to what could be read. again: Aerial was just chosen, so files that couldn't be read get another try
   function applyAerial(again) {
     if (st.base === 'aerial' && (!aerState || (again && aerState === 'off'))) {
-      const run = aer = {arch: new Map()};
+      const run = aer = {arch: new Map(), photos: new Map(), cuts: new Map()};
       aerState = 'pending';
       (PM_OK ? aerLoad(run) : Promise.reject(new Error("this browser can't read the archives")))
         .then(() => { if (run === aer) { aerAdd(run); aerState = 'on'; applyAerial(); } }).catch(e => aerFail(run, 'files', e));
     }
-    for (const id of AER_IDS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
+    for (const id of ['b-topo', ...AER_IDS]) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', baseVis(id) ? 'visible' : 'none');
     aerLabel();
   }
   // which photo a point is on, as the tiles were cut: of the photos that hold it, the one whose middle is nearest

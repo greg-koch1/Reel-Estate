@@ -1,7 +1,7 @@
 // The Aerial base map, a test on the development copy (dev.topotrout.com), with the real, self-hosted MapLibre. The page is loaded as
 // dev.topotrout.com and as topotrout.com. The tiles site is a stand-in that answers byte ranges, with a small made-up county near
 // Poudre Park: zoom 17 photos (red) all over it, zooms 18 (green) and 19 (blue) only along a strip, as the real archives are. The
-// archives are written here, with a leaf directory in the deepest one. USGS's imagery is plain gray and its Topo plain tan, so a pixel
+// archives are written here, with a leaf directory in the deepest one, and so is a streams archive with a river across every tile. USGS's imagery is plain gray and its Topo plain tan, so a pixel
 // says which map is showing. SITE defaults to the repository root (this folder's parent).
 const {chromium} = require(process.env.PLAYWRIGHT || 'playwright');
 const {idle, unhurried} = require('./fixtures/idle.js');
@@ -19,7 +19,7 @@ async function test(name, fn) { const t0 = Date.now(); try { await fn(); console
 
 // ---------- the made-up county, its photos and its archives ----------
 const COUNTY = [-105.32, 40.675, -105.28, 40.705], STRIP = [-105.302, 40.675, -105.296, 40.705];
-const IN = [-105.299, 40.69], DRY = [-105.312, 40.69], OUT = [-105.24, 40.69];  // in the strip, in the county off the strip, outside it
+const IN = [-105.299, 40.69], DRY = [-105.312, 40.69], OUT = [-105.24, 40.69], HOLE = [-105.287, 40.68];  // in the strip, in the county off the strip, outside it, and where the zoom 17 photos have a gap
 const ring = ([w, s, e, n]) => [[w, s], [e, s], [e, n], [w, n], [w, s]];
 const area = (b, properties) => ({type: 'Feature', properties, geometry: {type: 'Polygon', coordinates: [ring(b)]}});
 const fc = (...features) => ({type: 'FeatureCollection', features});
@@ -43,9 +43,9 @@ function tileId(z, x, y) {
 }
 const varint = n => { const o = []; while (n > 127) { o.push(n % 128 + 128); n = Math.floor(n / 128); } o.push(n); return Buffer.from(o); };
 const directory = es => zlib.gzipSync(Buffer.concat([varint(es.length), ...es.map((e, i) => varint(e.id - (i ? es[i - 1].id : 0))), ...es.map(e => varint(e.run)), ...es.map(e => varint(e.len)), ...es.map(e => varint(e.off + 1))]));
-function archive(z, [w, s, e, n], data, leaves) {
+function archive(z, [w, s, e, n], data, leaves, gap) {
   const ids = [];
-  for (let x = tx(w, z); x <= tx(e, z); x++) for (let y = ty(n, z); y <= ty(s, z); y++) ids.push(tileId(z, x, y));
+  for (let x = tx(w, z); x <= tx(e, z); x++) for (let y = ty(n, z); y <= ty(s, z); y++) if (!gap || x !== tx(gap[0], z) || y !== ty(gap[1], z)) ids.push(tileId(z, x, y));
   const entries = ids.sort((a, b) => a - b).map((id, i) => ({id, run: 1, len: data.length, off: i * data.length}));
   let root = directory(entries), leaf = Buffer.alloc(0);
   if (leaves) {
@@ -59,10 +59,17 @@ function archive(z, [w, s, e, n], data, leaves) {
   h[96] = 1; h[97] = 2; h[98] = 1; h[99] = 4; h[100] = h[101] = z;  // clustered, gzipped directories, tiles as they are, WebP
   return Object.assign(Buffer.concat([h, root, leaf, body]), {dataOff, tiles: entries.length});
 }
-const FILES = Object.fromEntries([17, 18, 19].map(z => [`aerial-test-z${z}-20261225-0442.pmtiles`, archive(z, z === 17 ? COUNTY : STRIP, WEBP[z], z === 19)]));
+const FILES = Object.fromEntries([17, 18, 19].map(z => [`aerial-test-z${z}-20261225-0442.pmtiles`, archive(z, z === 17 ? COUNTY : STRIP, WEBP[z], z === 19, z === 17 && HOLE)]));
 const nameOf = z => Object.keys(FILES).find(f => f.includes(`z${z}-`));
 const MANIFEST = {built: '2026-12-25T04:42:00Z', area: 'Larimer County', imagery: 'USDA NAIP 2023', resolution_m: 0.3, flown: ['2023-08-21', '2023-09-25'], credit: 'USDA NAIP 2023 imagery', bounds: COUNTY,
   archives: Object.fromEntries([17, 18, 19].map(z => [z, {file: nameOf(z), bytes: FILES[nameOf(z)].length, tiles: FILES[nameOf(z)].tiles}])), outline: 'larimer.geojson', photos: 'photos-larimer.geojson'};
+
+// a vector tile with one perennial stream from its west side to its east side, and tiles.json naming the archive full of it
+const pb = (field, v) => Buffer.isBuffer(v) ? Buffer.concat([varint(field * 8 + 2), varint(v.length), v]) : Buffer.concat([varint(field * 8), varint(v)]);
+const RIVER = pb(3, Buffer.concat([pb(15, 2), pb(1, Buffer.from('flowlines')), pb(2, Buffer.concat([pb(2, Buffer.from([0, 0, 1, 1])), pb(3, 2), pb(4, Buffer.concat([9, 0, 4096, 10, 8192, 0].map(varint)))])),
+  pb(3, Buffer.from('fcode')), pb(3, Buffer.from('streamorde')), pb(4, pb(5, 46006)), pb(4, pb(5, 4)), pb(5, 4096)]));
+const STREAMS = 'streams-20261205-1725.pmtiles', STREAMTILES = archive(14, [-105.4, 40.6, -105.2, 40.8], RIVER);
+const TILESJSON = {v: 1, built: '2026-12-05T17:25:00Z', archives: {streams: {file: STREAMS, built: '2026-12-05T17:25:00Z', minzoom: 14, maxzoom: 14}}};
 
 // a plain 256 px PNG
 function png(hex) {
@@ -71,11 +78,11 @@ function png(hex) {
   const head = Buffer.from([0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]), row = Buffer.concat([Buffer.from([0]), ...Array(256).fill(Buffer.from(hex.slice(1), 'hex'))]);
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
 }
-const SAT = png(COLOR.sat), TOPO = png(COLOR.topo);
+const SAT = png(COLOR.sat), TOPO = png(COLOR.topo), FLAT = png('#87d000');  // FLAT: ground at 2,000 m, for 3D terrain (the shared fixture's hills repeat in every tile)
 
 // ---------- the page, on a given host ----------
 // mode (srv.mode, changeable while the page is open): 'ok', 'no-json' (aerial.json is missing), 'no-ranges' (whole files instead of ranges),
-// 'no-outline' or 'no-photos'
+// 'no-outline', 'no-photos', 'no-topo' (USGS's Topo tiles are missing) or 'flat' (level ground)
 async function open(browser, host, {saved, hash = '', phone, size = {width: 660, height: 420}, mode = 'ok'} = {}) {
   const ctx = await browser.newContext({viewport: phone ? {width: 390, height: 844} : size, isMobile: !!phone, hasTouch: !!phone, deviceScaleFactor: 1, timezoneId: 'America/Denver'});
   await ctx.addInitScript(s => {
@@ -95,21 +102,25 @@ async function open(browser, host, {saved, hash = '', phone, size = {width: 660,
     const file = (f, extra) => fs.existsSync(f) && fs.statSync(f).isFile() ? answer({contentType: TYPES[path.extname(f)] || 'application/octet-stream', body: Buffer.concat([fs.readFileSync(f), Buffer.from(extra || '')])}) : answer({status: 404, body: ''});
     if (u.host === host) return file(path.join(SITE, p === '/' ? 'index.html' : p), /maplibre-gl\.js$/.test(p) ? EXPOSE : '');
     const cors = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Range'}, json = j => answer({contentType: 'application/json', headers: cors, body: JSON.stringify(j)});
+    const part = (buf, whole) => {
+      const r = /^bytes=(\d+)-(\d+)$/.exec(range || '');
+      if (!r || whole) return answer({status: 200, headers: {...cors, 'Content-Type': 'application/octet-stream'}, body: buf});
+      const a = +r[1], b = Math.min(+r[2], buf.length - 1);
+      return answer({status: 206, headers: {...cors, 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${a}-${b}/${buf.length}`}, body: buf.subarray(a, b + 1)});
+    };
     if (u.host === 'tiles.topotrout.com' && p.startsWith('/aerial/')) {
       const name = p.slice(8), gone = answer.bind(null, {status: 404, headers: cors, body: 'not found'});
       if (name === 'aerial.json') return srv.mode === 'no-json' ? gone() : json(MANIFEST);
       if (name === 'larimer.geojson') return srv.mode === 'no-outline' ? gone() : json(fc(area(COUNTY, {})));
       if (name === 'photos-larimer.geojson') return srv.mode === 'no-photos' ? gone() : json(PHOTOS);
-      const buf = FILES[name], r = /^bytes=(\d+)-(\d+)$/.exec(range || '');
-      if (!buf) return gone();
-      if (!r || srv.mode === 'no-ranges') return answer({status: 200, headers: {...cors, 'Content-Type': 'application/octet-stream'}, body: buf});
-      const a = +r[1], b = Math.min(+r[2], buf.length - 1);
-      return answer({status: 206, headers: {...cors, 'Content-Type': 'application/octet-stream', 'Content-Range': `bytes ${a}-${b}/${buf.length}`}, body: buf.subarray(a, b + 1)});
+      return FILES[name] ? part(FILES[name], srv.mode === 'no-ranges') : gone();
     }
-    if (/USGSTopo/.test(p)) return answer({contentType: 'image/png', body: TOPO});
+    if (u.host === 'tiles.topotrout.com' && p === '/tiles.json') return json(TILESJSON);
+    if (u.host === 'tiles.topotrout.com' && p === `/${STREAMS}`) return part(STREAMTILES);
+    if (/USGSTopo/.test(p)) return srv.mode === 'no-topo' ? answer({status: 404, headers: cors, body: ''}) : answer({contentType: 'image/png', body: TOPO});
     if (/USGSImageryOnly/.test(p)) return answer({contentType: 'image/png', body: SAT});
     if (/USGSHydroCached|\/export$/.test(p)) return file(path.join(FIX, 'empty.png'));
-    if (/elevation-tiles-prod\/terrarium/.test(p)) return file(path.join(FIX, 'dem.png'));
+    if (/elevation-tiles-prod\/terrarium/.test(p)) return srv.mode === 'flat' ? answer({contentType: 'image/png', body: FLAT}) : file(path.join(FIX, 'dem.png'));
     if (/\/query$/.test(p)) return json(fc());
     return answer({status: 404, contentType: 'application/json', body: '{}'});
   });
@@ -136,6 +147,9 @@ const label = page => page.evaluate(() => { const t = document.querySelector('#a
 const says = async (page, want) => { await page.waitForFunction(w => { const t = document.querySelector('#aertag'); return (t && !t.hidden ? [...t.children].map(e => e.textContent).join(' | ') : null) === w; }, want, {timeout: 5000}).catch(() => {}); const l = await label(page); ok(l === want, `label: ${l}`); };
 const aerial = reqs => reqs.filter(r => r.host === 'tiles.topotrout.com' && r.path.startsWith('/aerial/'));
 const photos = (reqs, z) => aerial(reqs).filter(r => r.path.endsWith(z ? nameOf(z) : '.pmtiles'));
+// USGS tiles as [z, y, x], and whether one lies wholly inside the county
+const tilesOf = (reqs, what) => usgs(reqs, what).map(r => r.path.split('/').slice(-3).map(Number));
+const inside = ([z, y, x]) => x > tx(COUNTY[0], z) && x < tx(COUNTY[2], z) && y > ty(COUNTY[3], z) && y < ty(COUNTY[1], z);
 const usgs = (reqs, what) => reqs.filter(r => r.path.includes(what));
 // the share of pixels of a color in a box of 2r around a point on the ground (or dx px beside it)
 function share(page, ll, hex, r = 12, dx = 0) {
@@ -209,7 +223,7 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     await says(page, FAR);
     await go(page, [IN[0] + 0.01, IN[1]], 13); await go(page, IN, 14.9); await go(page, IN, 13);
     same(aerial(reqs).map(r => r.path.slice(8)), ['aerial.json', 'larimer.geojson', 'photos-larimer.geojson'], 'asked for');
-    const pics = usgs(reqs.slice(n), 'USGSImageryOnly').map(r => r.path.split('/').slice(-3).map(Number));
+    const pics = tilesOf(reqs.slice(n), 'USGSImageryOnly');
     ok(pics.length && pics.every(([z, y, x]) => x >= tx(COUNTY[0], z) && x <= tx(COUNTY[2], z) && y >= ty(COUNTY[3], z) && y <= ty(COUNTY[1], z)), 'USGS imagery asked for: ' + JSON.stringify(pics));
     await isColor(page, IN, 'sat');
     await go(page, EDGE, 13);
@@ -224,7 +238,7 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     ok(await share(page, at, '#ffe066', 4) > 0.1, 'no light line');
     ok(await share(page, at, '#14201b', 6) > 0.05, 'no dark casing');
     const o = await page.evaluate(() => window.__map.getLayersOrder()), i = id => o.indexOf(id);
-    ok(['b-topo', 'b-aer-sat', 'b-aer-17', 'b-aer-18', 'b-aer-19', 'hill', 'b-roads', 'land', 'cpw', 'b-aer-case', 'b-aer-line', 'contour-line', 'contour-label', 'hydro', 'b-place1', 'gauges'].every((id, k, a) => i(id) >= 0 && (!k || i(id) > i(a[k - 1]))), o.join());
+    ok(['b-topo', 'b-aer-sat', 'b-aer-topo', 'b-aer-17', 'b-aer-18', 'b-aer-19', 'hill', 'b-roads', 'land', 'cpw', 'b-aer-case', 'b-aer-line', 'contour-line', 'contour-label', 'hydro', 'b-place1', 'gauges'].every((id, k, a) => i(id) >= 0 && (!k || i(id) > i(a[k - 1]))), o.join());
   });
   await test('from zoom 15.5 in the county: zoom 17 photos by 206 byte ranges, over the strip and beside it', async () => {
     const n = reqs.length;
@@ -236,8 +250,69 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     await go(page, EDGE, 16);
     await cutAtEdge(page, 17);
     await go(page, IN, 16);
-    ok(!usgs(reqs.slice(n), 'USGSImageryOnly').length, 'USGS imagery asked for too');
     ok(/USDA NAIP 2023/.test(await page.$eval('.maplibregl-ctrl-attrib', e => e.textContent)), 'no credit');
+  });
+  await test('close up where there is no zoom 17 photo: USGS\'s imagery, not Topo; and no Topo tile wholly inside the county is asked for', async () => {
+    const n = reqs.length;
+    for (const z of [16, 17]) { await go(page, HOLE, z); await isColor(page, HOLE, 'sat'); }
+    await go(page, IN, 17);
+    await go(page, EDGE, 14);
+    const topo = tilesOf(reqs.slice(n), 'USGSTopo');
+    ok(topo.length && !topo.some(inside), 'Topo tiles: ' + JSON.stringify(topo.filter(inside)[0] || topo.length));
+  });
+  await test('a Topo tile across the county line is clear inside it', async () => {
+    const only = on => page.evaluate(on => {
+      const m = window.__map, was = window.__was = window.__was || Object.fromEntries(['b-aer-sat', 'b-aer-17', 'b-aer-18', 'b-aer-19'].map(id => [id, m.getLayoutProperty(id, 'visibility')])), bg = window.__bg = window.__bg || m.getPaintProperty('bg', 'background-color');
+      for (const id in was) m.setLayoutProperty(id, 'visibility', on ? 'none' : was[id]);
+      m.setPaintProperty('bg', 'background-color', on ? '#ff00ff' : bg);
+    }, on);
+    await go(page, EDGE, 16);
+    await only(true); await settle(page);
+    const clear = await share(page, EDGE, '#ff00ff', 6, -14), topo = await share(page, EDGE, COLOR.topo, 6, 14);
+    await only(false); await settle(page);
+    ok(clear > 0.8 && topo > 0.8, `clear inside ${clear}, Topo outside ${topo}`);
+    await cutAtEdge(page, 17);
+  });
+  await test('rivers: from zoom 15.5 the archive\'s lines, thin and see-through, instead of USGS\'s picture; below it, and on Satellite, the picture', async () => {
+    const rivers = () => page.evaluate(() => {
+      const m = window.__map, z = m.getZoom(), L = m.getLayer('hydro');
+      return {usgs: m.getLayoutProperty('hydro', 'visibility') !== 'none' && z < L.maxzoom, lines: m.queryRenderedFeatures({layers: ['riv', 'riv-int', 'riv-canal']}).length > 0};
+    });
+    await go(page, IN, 15);
+    same(await rivers(), {usgs: true, lines: false}, 'zoom 15');
+    await go(page, IN, 16);
+    const n = reqs.length;
+    same(await rivers(), {usgs: false, lines: true}, 'zoom 16');
+    await go(page, [IN[0], IN[1] + 0.004], 16); await go(page, IN, 16);
+    ok(!usgs(reqs.slice(n), 'USGSHydroCached').length, "USGS's rivers asked for");
+    const look = await page.evaluate(() => { const p = window.__map.getLayer('riv').paint; return p.get('line-opacity').constantOr(null); });
+    ok(look === 0.6, `opacity ${look}`);
+    await pick(page, 'sat');
+    same(await rivers(), {usgs: true, lines: false}, 'Satellite, zoom 16');
+    await pick(page, 'topo');
+    same(await rivers(), {usgs: false, lines: true}, 'Topo, zoom 16');
+    ok(await page.evaluate(() => window.__map.getLayer('riv').paint.get('line-opacity').constantOr(null)) === 1, 'see-through on Topo');
+    await pick(page, 'aerial');
+  });
+  await test('shaded relief: as on Satellite up to zoom 15, gone from 15.5; Satellite and Topo keep their own', async () => {
+    const hill = () => page.evaluate(() => Math.round(window.__map.getLayer('hill').paint.get('hillshade-exaggeration') * 100) / 100);
+    await page.evaluate(() => { const b = document.querySelector('[data-l="hill"]'), g = document.querySelector('[data-g="elev"]'); window.__elev = g.checked; if (!g.checked) g.click(); if (!b.checked) b.click(); });
+    const got = [];
+    for (const z of [13, 15, 15.25, 15.5, 16]) { await go(page, IN, z); got.push(await hill()); }
+    ok(JSON.stringify(got.filter((_, i) => i !== 2)) === '[0.45,0.45,0,0]' && got[2] > 0.15 && got[2] < 0.3, got.join());
+    for (const [b, v] of [['sat', 0.45], ['topo', 0.2]]) { await pick(page, b); ok(await hill() === v, `${b}: ${await hill()}`); await pick(page, 'aerial'); }
+    await isColor(page, IN, 17);
+    await page.evaluate(() => { document.querySelector('[data-l="hill"]').click(); if (!window.__elev) document.querySelector('[data-g="elev"]').click(); });
+    await settle(page);
+  });
+  await test('a Topo tile that is missing leaves its place empty, with nothing in the console', async () => {
+    const w = D.warns.length;
+    D.srv.mode = 'no-topo';
+    await go(page, [-105.26, 40.66], 15);
+    D.srv.mode = 'ok';
+    await go(page, IN, 16);
+    ok(reqs.some(r => /USGSTopo/.test(r.path) && r.status === 404), 'none was missing');
+    ok(!D.errors.length && D.warns.length === w, [...D.errors, ...D.warns.slice(w)].join('\n'));
   });
   await test('its label gives the flight date of the photo under the middle, and whether there is full detail, from the directory alone', async () => {
     await says(page, 'USDA aerial photo · 2023 · flown Sep 25 | Full detail here');
@@ -282,8 +357,11 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     const sat = await look('sat');
     await pick(page, 'topo');
     const aer = await look('aerial');
+    // apart from the rivers and the relief, which change close up (tested above)
+    same([aer.on.hydro, sat.on.hydro, aer.off.hydro, sat.off.hydro], [15.5, 24, 9, 9], "how far in USGS's rivers go");
+    for (const l of [aer, sat]) { for (const id of ['riv', 'riv-int', 'riv-canal']) delete l.on.vis[id]; for (const d of [l.on, l.off]) d.look[0] = null; l.on.hydro = null; }
     same(aer, sat, 'aerial / satellite');
-    ok(aer.on.vis['b-roads'] === 'visible' && aer.on.vis['b-rlbl'] === 'visible' && aer.on.vis['b-place1'] === 'visible' && aer.off.vis['b-place1'] === 'none' && aer.off.vis['hydro-nl'] === 'visible' && !aer.on.names[0], JSON.stringify(aer));
+    ok(aer.on.vis['b-roads'] === 'visible' && aer.on.vis['b-rlbl'] === 'visible' && aer.on.vis['b-place1'] === 'visible' && aer.off.vis['b-place1'] === 'none' && aer.off.vis.riv === 'visible' && !aer.on.names[0], JSON.stringify(aer));
   });
   await test('About the data describes the test on dev', async () => {
     await page.evaluate(() => document.querySelector('#about-link').click());
@@ -326,6 +404,18 @@ const ROADPIC = /transportation\/MapServer\/export\?.*layers=show:2,3,16,17/;
     ok(!D.errors.length, D.errors.join('\n'));
   });
   await D.ctx.close();
+
+  // ---------- tilted, with 3D terrain ----------
+  const G = await open(browser, 'dev.topotrout.com', {hash: '#16/40.678/-105.3/0/60&on=hydro,t3d&base=aerial', mode: 'flat'});
+  await test('tilted, with 3D terrain: USGS\'s imagery in the distance inside the county, no Topo there, and no errors', async () => {
+    const far = [-105.3, 40.6855], at = await G.page.evaluate(ll => { const m = window.__map, p = m.project(ll); return {p, pitch: m.getPitch(), terrain: !!m.getTerrain()}; }, far);
+    await G.page.screenshot({path: path.join(__dirname, 'aerial-tilted.png')});
+    ok(at.pitch > 55 && at.terrain && at.p.y > 5 && at.p.y < 150, JSON.stringify(at));
+    const sat = await share(G.page, far, COLOR.sat, 4), topo = await share(G.page, far, COLOR.topo, 4), near = await share(G.page, [-105.3, 40.678], COLOR[17], 6);
+    ok(sat > 0.6 && topo < 0.05 && near > 0.6, `in the distance: imagery ${sat}, Topo ${topo}; in the middle: photo ${near}`);
+    ok(!G.errors.length, G.errors.join('\n'));
+  });
+  await G.ctx.close();
 
   // ---------- when the files can't be read ----------
   const F = await open(browser, 'dev.topotrout.com', {saved: {base: 'aerial', view: {c: IN, z: 13}}, mode: 'no-json'});
